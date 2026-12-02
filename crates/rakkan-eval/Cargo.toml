@@ -1,0 +1,17 @@
+[package]
+name = "rakkan-eval"
+version = "0.0.0"
+description = "Evaluation harness for the rakkan watermark PoC"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rakkan-format = { path = "../rakkan-format" }
+rakkan-detect = { path = "../rakkan-detect" }
+rakkan-embed = { path = "../rakkan-embed" }
+evident-kernels.workspace = true
+sha2 = "0.10"
+# Decoding (PNG, JPEG), PNG encoding and resampling.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# JPEG encoding: unlike image's encoder, it lets the chroma subsampling be chosen.
+jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }

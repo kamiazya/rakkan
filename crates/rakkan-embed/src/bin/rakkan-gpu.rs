@@ -1,0 +1,461 @@
+// Runs the embedding shader `shaders/embed.wesl` with wgpu on the Vulkan backend and
+// compares every byte of its output with `rakkan_embed::embed_coded` (the CPU reference) on
+// the same image, ID, seed, amplitude, chip size, channel and packet code, in four sets:
+//
+// 1. the default packet code, that of the default level `rakkan_format::Level::default()`
+//    (level L, the parity code since 2026-12-01), over the uniform image set;
+// 2. the default level itself: the cases of set 1 with the level's amplitude, chip size and
+//    channel, against `rakkan_embed::embed`, the CPU default, so the GPU default encodes the
+//    same packet as the CPU default;
+// 3. the masked embedding, `shaders/embed_masked.wesl` against `rakkan_embed::embed_masked`;
+// 4. the plain packet code (code 0, the default before 2026-12-01) over the uniform image
+//    set, against `rakkan_embed::embed_with`.
+//
+// Usage: rakkan-gpu [SHADER_DIR]
+//
+// SHADER_DIR (default: shaders/ of this crate) holds `embed.wesl` and `embed_masked.wesl`.
+// Each is linked with the wesl compiler through `evident_kernels::shaders::PACKAGE`, and the
+// linked WGSL is passed to wgpu. The image sets are fixed and built here (see `cases` and
+// `masked_cases`).
+//
+// Prints the adapter, the number of cases and bytes, the number of bytes the CPU changed,
+// the number of mismatched bytes, and FNV-1a 64 hashes of all inputs and outputs, for each
+// of the four comparisons. Exit code 0 if every byte matched, 1 if one did not, 2 on a usage or
+// setup error.
+use std::num::NonZeroU32;
+use std::path::{Path, PathBuf};
+use std::process::exit;
+
+use evident_kernels::random::xorshift32::xorshift32_step;
+use rakkan_embed::{embed, embed_coded, embed_masked, Masking};
+use rakkan_format::{Channel, Code, Key, Level, Pattern};
+use wgpu::util::DeviceExt;
+
+const WORKGROUP: u32 = 64;
+const MAX_GROUPS_X: u32 = 1024;
+
+fn fail(msg: String) -> ! {
+    eprintln!("{msg}");
+    exit(2);
+}
+
+/// One embedding: the image and every parameter of `embed_with`.
+struct Case {
+    seed: u32,
+    id: u32,
+    /// The amplitude, or the gain in sixteenths of a level when `masking` is set.
+    amplitude: u8,
+    masking: Option<Masking>,
+    /// The packet code; the masked shader supports only [`Code::Plain`].
+    code: Code,
+    /// The CPU reference is `rakkan_embed::embed`, the default level, instead of
+    /// `embed_coded` with the parameters above (which must then be the default level's).
+    default_api: bool,
+    chip: usize,
+    channel: Channel,
+    width: usize,
+    height: usize,
+    channels: usize,
+    content: &'static str,
+    pixels: Vec<u8>,
+}
+
+/// `n` bytes of the given content kind, from xorshift32 started at `state` (nonzero).
+fn content(kind: &str, n: usize, state: u32) -> Vec<u8> {
+    let mut x = state;
+    let mut next = || {
+        x = xorshift32_step(x);
+        (x >> 24) as u8
+    };
+    match kind {
+        "random" => (0..n).map(|_| next()).collect(),
+        "zero" => vec![0; n],
+        "full" => vec![255; n],
+        // Noise around 128 whose spread changes every 97 bytes, from ±128 down to ±1, so
+        // that the window variance of the masked embedding varies across the image.
+        "patches" => (0..n).map(|i| (128 + ((next() as i32 - 128) >> ((i / 97) % 8))) as u8).collect(),
+        // Values within 4 of 0 or 255, where the clamp acts.
+        "edges" => (0..n)
+            .map(|_| {
+                let v = next();
+                if v & 0x80 == 0 { v & 3 } else { 252 | (v & 3) }
+            })
+            .collect(),
+        _ => unreachable!(),
+    }
+}
+
+/// The image set. Small images: every combination of 6 sizes, 4 content kinds, 3 or 4
+/// bytes per pixel, chip sizes 1, 2, 3, 4, 8, both channels and amplitudes 0, 1, 2, 4,
+/// 255. Large images: 512 × 512 random content, every combination of the chip sizes,
+/// channels, bytes per pixel and amplitudes 1, 2, 4. Case `i` takes seed `SEEDS[i % 8]`
+/// and ID `IDS[(i / 8) % 8]`, so every seed meets every ID.
+fn cases() -> Vec<Case> {
+    const SEEDS: [u32; 8] = [0xd597_6a94, 1, 0xffff_ffff, 0x8000_0000, 0xb663_51fb, 0x1234_5678, 0xdead_beef, 42];
+    const IDS: [u32; 8] = [0, 1, 0x1234_5678, 0xffff_ffff, 0x8000_0000, 0x0000_ffff, 0xcafe_f00d, 0x2026_1130];
+    let small = [(1, 1), (7, 5), (8, 8), (13, 17), (64, 64), (257, 129)];
+    let chips = [1, 2, 3, 4, 8];
+    let channels_kinds = [Channel::Blue, Channel::Luma];
+    let mut params = Vec::new();
+    for &(w, h) in &small {
+        for kind in ["random", "zero", "full", "edges"] {
+            for bpp in [3, 4] {
+                for &chip in &chips {
+                    for &ch in &channels_kinds {
+                        for a in [0u8, 1, 2, 4, 255] {
+                            params.push((w, h, kind, bpp, chip, ch, a));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for bpp in [3, 4] {
+        for &chip in &chips {
+            for &ch in &channels_kinds {
+                for a in [1u8, 2, 4] {
+                    params.push((512, 512, "random", bpp, chip, ch, a));
+                }
+            }
+        }
+    }
+    params
+        .into_iter()
+        .enumerate()
+        .map(|(i, (width, height, kind, channels, chip, channel, amplitude))| Case {
+            seed: SEEDS[i % 8],
+            id: IDS[(i / 8) % 8],
+            amplitude,
+            masking: None,
+            code: Level::default().code(),
+            default_api: false,
+            chip,
+            channel,
+            width,
+            height,
+            channels,
+            content: kind,
+            pixels: content(kind, width * height * channels, 0x0005_eed5 ^ (i as u32 + 1)),
+        })
+        .collect()
+}
+
+/// The image set of the masked shader. Small images: every combination of 5 sizes, 5
+/// content kinds, 3 or 4 bytes per pixel, chip sizes 1, 3 and 8, both channels and 8
+/// settings of (gain, knee, largest amplitude). Large images: 512 × 512 `patches`, every
+/// combination of 3 or 4 bytes per pixel, chip sizes 1 and 4, both channels and gains 16,
+/// 24 and 40 with knee 29 and largest amplitude 8. Seeds and IDs as in `cases`.
+fn masked_cases() -> Vec<Case> {
+    const SEEDS: [u32; 8] = [0xd597_6a94, 1, 0xffff_ffff, 0x8000_0000, 0xb663_51fb, 0x1234_5678, 0xdead_beef, 42];
+    const IDS: [u32; 8] = [0, 1, 0x1234_5678, 0xffff_ffff, 0x8000_0000, 0x0000_ffff, 0xcafe_f00d, 0x2026_1130];
+    let small = [(1, 1), (7, 5), (13, 17), (64, 64), (257, 129)];
+    let settings: [(u8, u32, u8); 8] =
+        [(0, 29, 8), (12, 29, 8), (16, 29, 8), (40, 29, 8), (255, 29, 8), (16, 1, 255), (255, 255, 255), (200, 7, 0)];
+    let mut params = Vec::new();
+    for &(w, h) in &small {
+        for kind in ["random", "zero", "full", "edges", "patches"] {
+            for bpp in [3, 4] {
+                for chip in [1, 3, 8] {
+                    for ch in [Channel::Blue, Channel::Luma] {
+                        for &s in &settings {
+                            params.push((w, h, kind, bpp, chip, ch, s));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for bpp in [3, 4] {
+        for chip in [1, 4] {
+            for ch in [Channel::Blue, Channel::Luma] {
+                for gain in [16u8, 24, 40] {
+                    params.push((512, 512, "patches", bpp, chip, ch, (gain, 29, 8)));
+                }
+            }
+        }
+    }
+    params
+        .into_iter()
+        .enumerate()
+        .map(|(i, (width, height, kind, channels, chip, channel, (gain, knee, max)))| Case {
+            seed: SEEDS[i % 8],
+            id: IDS[(i / 8) % 8],
+            amplitude: gain,
+            masking: Some(Masking { knee, max }),
+            code: Code::Plain,
+            default_api: false,
+            chip,
+            channel,
+            width,
+            height,
+            channels,
+            content: kind,
+            pixels: content(kind, width * height * channels, 0x00ba_5eed ^ (i as u32 + 1)),
+        })
+        .collect()
+}
+
+fn fnv1a(h: &mut u64, bytes: &[u8]) {
+    for &b in bytes {
+        *h = (*h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+/// Runs the linked WGSL on one case and returns the embedded image.
+fn run_gpu(device: &wgpu::Device, queue: &wgpu::Queue, pipeline: &wgpu::ComputePipeline, case: &Case) -> Vec<u8> {
+    let len = case.pixels.len();
+    assert!(len < 1 << 31, "the image is too large for u32 indices");
+    let mut padded = case.pixels.clone();
+    padded.resize(len.div_ceil(4) * 4, 0);
+    let luma = match case.channel {
+        Channel::Blue => 0,
+        Channel::Luma => 1,
+    };
+    let mut words = vec![
+        case.seed,
+        case.id,
+        case.amplitude as u32,
+        case.chip as u32,
+        luma,
+        case.width as u32,
+        case.height as u32,
+        case.channels as u32,
+    ];
+    match case.masking {
+        // knee, largest amplitude, and two words of padding to a multiple of 16 bytes.
+        Some(m) => words.extend([m.knee, m.max as u32, 0, 0]),
+        // The packet code, and three words of padding to a multiple of 16 bytes.
+        None => words.extend([
+            match case.code {
+                Code::Plain => 0,
+                Code::Parity => 1,
+            },
+            0,
+            0,
+            0,
+        ]),
+    }
+    let params: Vec<u8> = words
+        .iter()
+    .flat_map(|w| w.to_le_bytes())
+    .collect();
+    let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: &params,
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let image_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: &padded,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+    });
+    // The masked shader reads the original from a separate buffer; its output buffer starts
+    // as a copy too, but every word of it is overwritten.
+    let source_buf = case.masking.map(|_| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &padded,
+            usage: wgpu::BufferUsages::STORAGE,
+        })
+    });
+    let size = padded.len() as u64;
+    let read_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let entries = match &source_buf {
+        None => vec![
+            wgpu::BindGroupEntry { binding: 0, resource: params_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: image_buf.as_entire_binding() },
+        ],
+        Some(source) => vec![
+            wgpu::BindGroupEntry { binding: 0, resource: params_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: source.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: image_buf.as_entire_binding() },
+        ],
+    };
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &entries,
+    });
+    let groups = ((padded.len() / 4) as u32).div_ceil(WORKGROUP);
+    let (gx, gy) = if groups <= MAX_GROUPS_X { (groups, 1) } else { (MAX_GROUPS_X, groups.div_ceil(MAX_GROUPS_X)) };
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.dispatch_workgroups(gx, gy, 1);
+    }
+    encoder.copy_buffer_to_buffer(&image_buf, 0, &read_buf, 0, size);
+    queue.submit([encoder.finish()]);
+    let slice = read_buf.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |r| r.expect("mapping the output buffer failed"));
+    device
+        .poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
+        .unwrap_or_else(|e| fail(format!("waiting for the GPU failed: {e}")));
+    let mut out = slice
+        .get_mapped_range()
+        .unwrap_or_else(|e| fail(format!("cannot read the output buffer: {e}")))
+        .to_vec();
+    read_buf.unmap();
+    out.truncate(len);
+    out
+}
+
+/// Links `SHADER_DIR/name` with the WESL package of Evident and builds its pipeline.
+fn pipeline(device: &wgpu::Device, shaders: &Path, name: &str) -> wgpu::ComputePipeline {
+    let entry = shaders.join(name);
+    let mut options = wesl::CompileOptions::default();
+    options.dependencies = vec![&evident_kernels::shaders::PACKAGE];
+    let wgsl = wesl::Compiler::new(options)
+        .compile(&entry)
+        .unwrap_or_else(|e| fail(format!("{}: wesl failed to link:\n{e}", entry.display())))
+        .to_string();
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    });
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &module,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    })
+}
+
+/// Runs every case on the GPU and on the CPU, prints the counts and hashes, and returns the
+/// number of mismatched bytes.
+fn compare(device: &wgpu::Device, queue: &wgpu::Queue, pipeline: &wgpu::ComputePipeline, cases: &[Case]) -> usize {
+    let (mut bytes, mut changed, mut mismatched, mut failed_cases) = (0usize, 0usize, 0usize, 0usize);
+    let (mut h_in, mut h_cpu, mut h_gpu) = (0xcbf2_9ce4_8422_2325u64, 0xcbf2_9ce4_8422_2325u64, 0xcbf2_9ce4_8422_2325u64);
+    for (i, case) in cases.iter().enumerate() {
+        let key = Key::from_seed(NonZeroU32::new(case.seed).expect("seeds are nonzero"));
+        let mut cpu = case.pixels.clone();
+        let pattern = Pattern { chip: case.chip, channel: case.channel };
+        match case.masking {
+            None if case.default_api => {
+                let l = Level::default();
+                assert_eq!((case.amplitude, pattern, case.code), (l.amplitude(), l.pattern(), l.code()), "case {i}");
+                embed(&key, case.id, &mut cpu, case.width, case.height, case.channels)
+            }
+            None => embed_coded(&key, case.id, case.code, case.amplitude, pattern, &mut cpu, case.width, case.height, case.channels),
+            Some(m) => embed_masked(&key, case.id, case.amplitude, m, pattern, &mut cpu, case.width, case.height, case.channels),
+        }
+        let gpu = run_gpu(device, queue, pipeline, case);
+        fnv1a(&mut h_in, &case.pixels);
+        fnv1a(&mut h_cpu, &cpu);
+        fnv1a(&mut h_gpu, &gpu);
+        bytes += cpu.len();
+        changed += cpu.iter().zip(&case.pixels).filter(|(a, b)| a != b).count();
+        let bad: Vec<usize> = (0..cpu.len()).filter(|&j| cpu[j] != gpu[j]).collect();
+        if !bad.is_empty() {
+            failed_cases += 1;
+            mismatched += bad.len();
+            if failed_cases <= 5 {
+                let masking = case.masking.map_or(String::new(), |m| format!(" knee {} max {}", m.knee, m.max));
+                println!(
+                    "  case {i}: {}x{}x{} {} seed {:#010x} id {:#010x} A {}{masking} c {} {}: {} mismatched bytes, first at byte {}: input {}, cpu {}, gpu {}",
+                    case.width,
+                    case.height,
+                    case.channels,
+                    case.content,
+                    case.seed,
+                    case.id,
+                    case.amplitude,
+                    case.chip,
+                    case.channel.name(),
+                    bad.len(),
+                    bad[0],
+                    case.pixels[bad[0]],
+                    cpu[bad[0]],
+                    gpu[bad[0]]
+                );
+            }
+        }
+    }
+    println!(
+        "{} cases, {bytes} bytes, {changed} bytes changed by the CPU embedding, {failed_cases} cases and {mismatched} bytes mismatched",
+        cases.len()
+    );
+    println!("input fnv1a64 {h_in:016x}, cpu output fnv1a64 {h_cpu:016x}, gpu output fnv1a64 {h_gpu:016x}");
+    mismatched
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() > 2 {
+        fail("usage: rakkan-gpu [SHADER_DIR]".to_string());
+    }
+    let shaders = match args.get(1) {
+        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders"),
+        Some(d) => PathBuf::from(d),
+    };
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
+        .unwrap_or_else(|e| fail(format!("no Vulkan adapter: {e}")));
+    let info = adapter.get_info();
+    println!(
+        "adapter: name {:?}, device type {:?}, driver {:?}, driver info {:?}, backend {:?}, vendor {:#x}, device {:#x}",
+        info.name, info.device_type, info.driver, info.driver_info, info.backend, info.vendor, info.device
+    );
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
+        .unwrap_or_else(|e| fail(format!("cannot create the device: {e}")));
+
+    let level = Level::default();
+    let uniform = pipeline(&device, &shaders, "embed.wesl");
+    println!("default packet code (embed.wesl, code {} of level {}, the uniform image set):", level.code().name(), level.name());
+    let default_code = compare(&device, &queue, &uniform, &cases());
+    if default_code > 0 {
+        println!("FAILED: some GPU output bytes differ from rakkan_embed::embed_coded with the default code");
+    } else {
+        println!("all GPU output bytes equal rakkan_embed::embed_coded with the default code");
+    }
+    let p = level.pattern();
+    println!(
+        "default level {} (embed.wesl, A = {}, chip size {}, channel {}, code {}), against rakkan_embed::embed:",
+        level.name(),
+        level.amplitude(),
+        p.chip,
+        p.channel.name(),
+        level.code().name()
+    );
+    let default_cases: Vec<Case> = cases()
+        .into_iter()
+        .filter(|c| c.amplitude == level.amplitude() && c.chip == p.chip && c.channel == p.channel)
+        .map(|c| Case { default_api: true, ..c })
+        .collect();
+    let default_level = compare(&device, &queue, &uniform, &default_cases);
+    if default_level > 0 || default_cases.is_empty() {
+        println!("FAILED: some GPU output bytes differ from rakkan_embed::embed, or there were no cases");
+    } else {
+        println!("all GPU output bytes equal rakkan_embed::embed, the CPU default");
+    }
+    println!("masked embedding (embed_masked.wesl):");
+    let masked = compare(&device, &queue, &pipeline(&device, &shaders, "embed_masked.wesl"), &masked_cases());
+    if masked > 0 {
+        println!("FAILED: some GPU output bytes differ from rakkan_embed::embed_masked");
+    } else {
+        println!("all GPU output bytes equal rakkan_embed::embed_masked");
+    }
+    println!("plain packet code (embed.wesl, code 0, the default before 2026-12-01, the uniform image set):");
+    let plain_cases: Vec<Case> = cases().into_iter().map(|c| Case { code: Code::Plain, ..c }).collect();
+    let plain = compare(&device, &queue, &uniform, &plain_cases);
+    if plain > 0 {
+        println!("FAILED: some GPU output bytes differ from rakkan_embed::embed_with (the plain packet)");
+    } else {
+        println!("all GPU output bytes equal rakkan_embed::embed_with (the plain packet)");
+    }
+    if default_code > 0 || default_level > 0 || default_cases.is_empty() || masked > 0 || plain > 0 {
+        exit(1);
+    }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "rakkan-format"
+version = "0.0.0"
+description = "Format of the rakkan PoC watermark: key, packet, CRC and the pattern they determine"
+license.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+sha2 = "0.10"
+evident-kernels.workspace = true

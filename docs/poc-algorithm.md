@@ -1,0 +1,433 @@
+# PoC algorithm: embedding, detection and evaluation
+
+This document specifies the first proof of concept (PoC) of rakkan's active watermark. The PoC answers two questions: can an embedded 32-bit ID still be read after resizing, cropping and JPEG compression, and how often is a watermark falsely detected in images that have none?
+
+The algorithm follows the author's original design for a WESL watermark library: spread spectrum in the blue channel, a 64-bit packet made of a 16-bit fixed value, a 32-bit ID and a 16-bit CRC, an 8×8 tile with a phase search for crops, and a seed derived from a namespace with SHA-256. The original design does not fix every detail. Each rule below is marked:
+
+- **Original**: stated in the original design.
+- **PoC choice**: chosen for this PoC, because the original is silent or because it is changed on purpose. Every PoC choice may be revised after measurement.
+
+Everything here is for a CPU reference implementation. GPU execution, purchase keys, provenance records, passive identification, synchronization beyond the phase search, error-correcting codes and multi-layer embedding are out of scope of this first PoC; later sections add some of them as experiments (section 14 adds an error-correcting code, section 15 a synchronization against linear distortions by the tile lattice, and section 16 gathers the settings into named robustness levels with their guarantees).
+
+**Default (since 2026-12-01): level `L` of section 16.** The default embedding and detection (`rakkan_embed::embed`, `rakkan_detect::detect`, and `rakkan-eval` without options) embed the parity packet of section 14 at `A = 1` in the blue channel with `c = 1`, and detect after the `wiener` prefilter of section 12 without correction. Sections 3 to 6 describe the earlier default, the plain packet without a prefilter, which no level uses; it stays available as an explicit option (`rakkan_embed::embed_with` with `Pattern::default()`, `rakkan_detect::detect_with` with `c = 1`, and the harness option `--legacy`). Where sections 10 to 16 say that output is unchanged without an option, they mean that earlier default, now reproduced by `--legacy`.
+
+## 1. Parameters
+
+| Name | Value | Source |
+|---|---|---|
+| Namespace | `rakkan-poc` (ASCII, used as given) | PoC choice |
+| Seed | first 4 bytes of SHA-256(namespace), big-endian `u32` | PoC choice (the original takes 64 bits) |
+| PRNG | xorshift32 with shifts (13, 17, 5) | PoC choice (the original uses a PCG hash) |
+| Magic | `0x524B` | PoC choice (the original fixes 16 bits, not the value) |
+| CRC | CRC-16/CCITT-FALSE | PoC choice (the original says only "CRC-16") |
+| Channel | blue, in 8-bit sRGB values | Original |
+| Amplitude `A` | 1, 2 and 4 levels (of 255); `A = 1` is the original's 0.005 after 8-bit rounding | PoC choice (the original gives strength ≈ 0.005) |
+| Tile | 8 × 8 pixels, one chip per payload bit per tile | Tile size and phase count: original. One chip per bit: PoC reading of the original |
+| Phase search | all 64 offsets `(dx, dy)` in `[0, 8)²` | Original |
+| Residual filter | subtract the tile mean | PoC choice (the original uses a 4-neighbour high-pass filter) |
+| Threshold `τ` | measured; first run uses `τ = 0` | PoC choice |
+
+## 2. Seed
+
+**Original.** The namespace string is normalized and hashed with SHA-256; the first 64 bits are the seed.
+
+**PoC choice.** The namespace is used as given (no normalization), encoded as UTF-8. The seed is the first 4 bytes of SHA-256 of that encoding, read as a big-endian `u32`. xorshift32 needs a nonzero state, so a namespace whose seed is 0 is rejected (an error, not a fallback). Only 32 of the original 64 bits are used, because the PRNG state is 32 bits.
+
+For `rakkan-poc`, the seed is `0xd5976a94`.
+
+## 3. Payload
+
+**Original.** 64 bits: a 16-bit fixed value (magic), a 32-bit customer or licence ID, and a 16-bit CRC. Magic and CRC together give 32 check bits.
+
+**PoC choice.**
+
+- The packet is the 64-bit word `P = magic << 48 | id << 16 | crc`.
+- `crc` is CRC-16/CCITT-FALSE (also catalogued as CRC-16/IBM-3740) over the 6 bytes `magic || id`, both big-endian:
+  - polynomial `0x1021`;
+  - initial value `0xFFFF`;
+  - input not reflected, output not reflected;
+  - final xor `0x0000`;
+  - check value: CRC of the ASCII bytes `123456789` is `0x29B1`.
+
+  A non-reflected variant is chosen so that no bit reversal is needed; this keeps the CRC inside the operations Evident can generate today (section 7).
+- Payload bit `k`, for `k = 0..63`, is bit `63 − k` of `P` (most significant bit first). Bits 0–15 are the magic, 16–47 the ID, 48–63 the CRC.
+
+Test vectors (magic `0x524B`), computed with an independent reference script when this document was written:
+
+| ID | CRC |
+|---|---|
+| `0x00000000` | `0x0853` |
+| `0x00000001` | `0x1872` |
+| `0x12345678` | `0xBC7F` |
+| `0xFFFFFFFF` | `0x919C` |
+
+## 4. Chip pattern
+
+**Original.** A deterministic ±1 pattern generated from the secret seed (by a PCG hash) is spread thinly over the whole image. The image is divided into tiles, and the decoder searches the 8 × 8 = 64 phase offsets inside a tile to handle crops.
+
+**PoC choice.** The tile is 8 × 8 pixels and carries each of the 64 payload bits once. The pattern repeats in every tile, so a crop only shifts the phase, and the 64-offset search recovers it.
+
+- **Position.** Bit `k` sits at tile position `(k mod 8, k div 8)`: pixel `(x, y)` carries bit `k = (x mod 8) + 8 · (y mod 8)`.
+- **Chip bits.** Let `x₀ = seed` and `xᵢ₊₁ = step(xᵢ)`, where `step` is one xorshift32 step: `x ^= x << 13; x ^= x >> 17; x ^= x << 5` on `u32`. The chip bit is `g_k = x_{k+1} >> 31`, the most significant bit of the `(k+1)`-th output.
+- **Packing.** The 64 chip bits are kept as two `u32` words, `G0` (chips 0–31) and `G1` (chips 32–63), with chip `j` of a word at bit `31 − j`. `G1` is computed from `x₃₂`, the state after 32 steps.
+- **Sign.** The sign embedded at position `k` is `s_k = (−1)^(b_k ⊕ g_k)`, where `b_k` is payload bit `k`. As a ±1 pattern over pixels, bit `k` contributes `(−1)^(g_k)` at its position in every tile and 0 elsewhere; the data bit flips it.
+
+For `rakkan-poc`: `G0 = 0x5b8ee2c9`, `G1 = 0x41648457`, `x₃₂ = 0xb66351fb`.
+
+Using xorshift32 instead of the original PCG hash is a deliberate change: Evident already generates xorshift32 for Rust and WGSL with proofs, and the PCG hash needs multiplication and addition, which Evident does not have (section 7). With one chip per bit per tile, the PRNG acts as a 64-bit key that scrambles the payload; detection gains its strength from the number of tiles, not from a long chip sequence.
+
+## 5. Embedding
+
+**Original.** The signal is added to the blue channel with strength ≈ 0.005, after tone mapping and sRGB conversion, as a stateless pure function.
+
+**PoC choice.** The input is an 8-bit sRGB image (PNG; alpha is kept unchanged). For every pixel:
+
+```
+k  = (x mod 8) + 8 · (y mod 8)
+B' = clamp(B + A · s_k, 0, 255)
+```
+
+R, G and alpha are unchanged. `A` is an integer number of levels. In the original's floating-point form, `round(B + 255 · 0.005 · s)` on an integer `B` equals `B + s` (since 1.275 rounds to 1), so `A = 1` is the original strength as it reaches an 8-bit file. The PoC also measures `A = 2` and `A = 4` to see the trade-off between detection and image quality. Clamping at 0 and 255 loses the signal in saturated blue pixels; this is not compensated.
+
+The result is written as PNG.
+
+## 6. Detection
+
+**Original.** A 4-neighbour high-pass filter removes the background, 64 correlation scores are accumulated, and the 64 tile phases are searched in parallel. Magic and CRC give 32 check bits against false positives.
+
+**PoC choice: residual filter.** The PoC subtracts the tile mean instead of using the 4-neighbour high-pass filter. Applied to a pattern with period 8, the 4-neighbour filter gives `4 s_k − (sum of the four neighbours' signs)` at position `k`; when the four neighbours carry the same sign as `s_k`, the signal at `k` is exactly 0. Subtracting the tile mean shifts all 64 positions by the same constant `A · mean(s)`, and because `|mean(s)| < 1` unless all 64 signs are equal, every sign is preserved.
+
+For each phase hypothesis `(dx, dy)` in `[0, 8)²`:
+
+1. **Tiles.** Use the complete 8 × 8 tiles whose top-left pixels are `(dx + 8i, dy + 8j)`. Pixel `(x, y)` of the tile is at tile position `((x − dx) mod 8, (y − dy) mod 8)`. Pixels outside complete tiles are skipped. If there are fewer than 2 complete tiles, the hypothesis is undecodable.
+2. **Residuals.** For tile `t` and position `k`, `r_{t,k} = B_{t,k} − mean of the 64 blue values of tile t`, in floating point.
+3. **Correlation per bit.** `c_k = (−1)^(g_k) · mean_t r_{t,k}`. Its noise estimate is `σ_k = sd_t(r_{t,k}) / √n`, where `n` is the number of tiles and `sd` uses `n − 1`. `z_k = c_k / σ_k`.
+4. **Bits.** `b̂_k = 0` if `z_k > 0`, `1` if `z_k < 0`. If any `σ_k = 0` or any `c_k = 0`, the hypothesis is undecodable (this happens, for example, on a flat image).
+5. **Check.** The hypothesis passes if decoded bits 0–15 equal the magic and decoded bits 48–63 equal the CRC of the decoded magic and ID.
+6. **Strength.** `Z_min = min_k |z_k|`, the margin of the weakest bit in noise units.
+
+**Decision.** One result per image:
+
+| Result | Rule |
+|---|---|
+| `detected(id)` | At least one hypothesis passes, all passing hypotheses give the same ID, and the largest `Z_min` among them is at least `τ`. |
+| `unknown` | Every hypothesis is undecodable; or passing hypotheses give different IDs; or hypotheses pass but the largest `Z_min` is below `τ`. |
+| `not_detected` | No hypothesis passes, and at least one was decodable. |
+
+`unknown` is a normal result. `not_detected` means only that no watermark with this key was found; it does not show that the image has no watermark, or that the engine was not used.
+
+**Threshold.** `τ` is a parameter to be measured, not a fixed constant. The first run uses `τ = 0`, so the decision rests on magic and CRC alone. The harness records `Z_min` and the decision inputs for every trial, so the decision can be recomputed for any `τ` without running detection again. `τ` is then chosen from the measured `Z_min` distributions of marked and unmarked trials, and the report states the rule used to choose it. Its purpose is to keep weak, possibly accidental CRC passes out of `detected` if decoded bits on unmarked images turn out not to behave like independent fair coins (for example, because of JPEG block artefacts at period 8).
+
+**Expected false-positive rate.** If decoded bits on an unmarked image were independent and uniform, one hypothesis would pass with probability 2⁻³², and an image (64 hypotheses) with about 64 · 2⁻³² ≈ 1.5 · 10⁻⁸. This is an assumption, not a measurement. A rate this small cannot be measured with a PoC-sized image set; section 8 measures a proxy at 2⁻¹⁶.
+
+**p-value.** `Detection::p_value` returns, with every decision, an upper bound on the probability that an image without this key's mark gives a result at least as extreme. It is an option of the library and the harness (`--p-value`); the decision, `τ` and the default output are unchanged.
+
+- **Statistic.** At each decodable hypothesis, the syndrome weight `w` is the number of the 32 check bits (head and CRC) that disagree with those recomputed from the read ID bits, before any correction (section 14). If the read bits are independent fair coins, the check bits are independent of the ID bits, so the syndrome is uniform over 32 bits and `w ~ B(32, 1/2)` exactly. A hypothesis passes with probability `N_t · 2⁻³²`, with `N_t` the syndromes its decoder accepts (1 without correction).
+- **Rule.** With `H` decodable hypotheses (summed over chips, scales, maps and pooled levels): if one passes, `p = Σ N_t · 2⁻³²` over the hypotheses, the expected number of false passes; if none passes, `p = Σ N_t · 2⁻³² + H · P(B(32, 1/2) ≤ w_min)`, with `w_min` the smallest syndrome weight; capped at 1, and 1 when nothing is decodable. The sum over hypotheses is a union bound, so it holds however the hypotheses depend on each other (neighbouring phases overlap); the only assumption is the fair-coin model at each hypothesis. A detection without a key's mark is therefore at most as extreme as `p` with probability at most `p`, under that model.
+- **What it does not use.** `Z_min`, so it says nothing about how strongly a passing hypothesis was read, and does not need the `z_k` to be Gaussian. For a pass it equals the level's fair-coin bound (section 16) with the actual number of decodable hypotheses.
+- **Calibration.** The fair-coin model is checked where it can be: the harness compares the syndrome weights of all unmarked hypotheses with `B(32, 1/2)` for `w` up to 12 (where events are frequent enough to count) and the unmarked trials' p-values with their nominal rates. A ratio above 1 at small `w` shows the model is too lenient there, and the p-value at a pass (`w = 0`) cannot be shown lenient or not by these counts; `results/2026-12-01-p-value.md` reports what was found.
+
+## 7. Evident boundary
+
+The PoC uses code generated by Evident (the takakazu repository) for the deterministic integer computations, so that the CPU and a later GPU implementation agree bit for bit with a proven model. Everything else is hand-written.
+
+### What Evident can generate today
+
+Evident emits Rust and WGSL from typed ASTs for a small `u32` subset: one `u32` parameter, a `u32` result, mutable local variables, assignments, and the operators `^`, `<<` and `>>`, with literals. The xorshift32 experiment generates one xorshift32 step from a Lean model and proves, for every input, that the generated Rust and WGSL ASTs return the model's value; its model properties (injective step, nonzero state stays nonzero) are proven. The core IR behind it only expresses `x := x ^ (x << k)` and `x := x ^ (x >> k)` on a single word. Floating-point (`f32`) output exists in another experiment but is emitted from strings, outside the typed ASTs, and its rounding error is not bounded.
+
+### What must be generated
+
+| Computation | Can today's target ASTs express it? |
+|---|---|
+| xorshift32 step | Yes; already generated with proofs. |
+| Chip words `G0`, `G1` and the state `x₃₂` | Yes, as straight-line code: 32 unrolled steps, each followed by `acc ^= (x >> 31) << (31 − j)`. Packing with `^` works because the chip bits occupy disjoint positions. |
+| CRC of `magic ‖ id` | Yes, as straight-line code, with the magic fixed as a literal: per message bit, `b = (w << j) >> 31`, `fb = (crc >> 15) ^ b`, `crc = ((crc << 17) >> 16) ^ (fb << 12) ^ (fb << 5) ^ fb`. The shift pair `(crc << 17) >> 16` stands in for `(crc << 1) & 0xFFFF`. This form was checked against a standard CRC-16/CCITT-FALSE implementation on 20,000 random IDs. |
+
+The detector checks the decoded magic against the constant before computing the CRC, so a one-parameter function `crc(id)` with the magic built in is enough.
+
+### What Evident lacks, smallest gap first
+
+1. **A generator for straight-line programs over several `u32` variables.** The Rust and WGSL ASTs already allow several variables and nested expressions, but there is no IR, lowering or proof for anything other than the single-word xorshift step. This is the smallest extension that makes the chip words and the CRC generatable with proofs: an IR whose statements assign an expression built from variables, literals, `^`, and `<<` or `>>` by a literal below 32; a lowering to both ASTs; and a proof, for every program, that the lowered ASTs return the IR's value. On top of it, the PoC needs three models — chip words, advance by 32 steps, and CRC — with proofs that the chip model equals the iterated `step` and that the CRC model equals a reference definition of CRC-16/CCITT-FALSE (at least on the check value and the test vectors above). No new target operator is needed.
+2. **`&` and `|`.** Not required, given the shift forms above, but they would make the generated code and its proofs read like the usual definitions.
+3. **More than one parameter.** Needed to generate the pixel-to-position mapping `(x mod 8) + 8 · (y mod 8)` (which itself needs only shifts) and a CRC over a decoded magic. In the PoC these stay hand-written.
+4. **Bounded loops, or arrays as results.** They would replace the unrolled code (about 130 statements for 32 chips, about 150 for the 48-bit CRC) and return all 64 chips at once. Not required for the PoC.
+5. **Wrapping addition, multiplication, comparison and shift by a variable amount.** Needed only to generate the original PCG hash. The PoC avoids them by using xorshift32.
+
+Until gap 1 is closed, the PoC computes the chip words and the CRC in hand-written Rust that calls the generated xorshift32 step, and records that these parts are hand-written. The test vectors in sections 3 and 4 are the oracle for both the hand-written and the later generated code.
+
+### What stays hand-written
+
+- SHA-256 seed derivation (an ordinary crate). It runs once per key, on the host; a GPU would receive the seed as a uniform.
+- The pixel-to-position mapping and the chip lookup.
+- Embedding arithmetic (add and clamp) and PNG input and output.
+- All floating-point detection: residuals, means, standard deviations, `z_k`, the phase search and the decision.
+- Image transformations, JPEG encoding and the evaluation harness and metrics.
+
+## 8. Evaluation protocol
+
+### Image set
+
+- At least 100 images, each at least 512 × 512 pixels, 8-bit sRGB, stored as PNG before use.
+- Acceptable: photographs and rendered images whose licence allows use for this evaluation (for example public domain, CC0 or CC BY), and images generated by the author's own software.
+- For every image, record its source, author, licence and the SHA-256 digest of the PNG used. Images are committed only if their licence allows redistribution; otherwise the record lists where to obtain them and the digest to check.
+- The same images, without embedding, are the unmarked set.
+- Other sizes (harness option `--fit WxH`): each image is scaled with Lanczos3 to the smallest size covering `W × H` and its centre taken before embedding; synthetic images are generated with side `max(W, H)` and only cropped. Without the option the images are used at their own size. `results/2026-12-01-capacity.md` measures sizes from 18 × 40 to 1440 × 3200.
+
+### Trials
+
+- **Marked.** For each image and each amplitude `A ∈ {1, 2, 4}`, embed one ID. IDs are the outputs of xorshift32 started from a recorded evaluation seed, one per image.
+- **Unmarked.** Each original image, under the same transformations.
+- Detection always uses the key of `rakkan-poc`.
+
+### Transformations
+
+Each transformation is applied to the PNG output of embedding (or to the original for unmarked trials), and the result is rounded to 8 bits.
+
+| Condition | Parameters |
+|---|---|
+| None | Lossless PNG round trip. |
+| Crop | Keep the central 75 % and 50 % of width and height. The offset is `floor((W − w) / 2)`, `floor((H − h) / 2)`; its value mod 8 is recorded. |
+| Resize, as is | Scale by 0.75 and 0.5 with one fixed resampling filter (recorded). Detected at the new size. |
+| Resize, restored | The same images, scaled back to the original size by the harness before detection. This is labelled as assisted: it uses the known original size, which a real detector does not have. It separates the loss from resampling from the loss of alignment. |
+| JPEG | Quality 95, 85, 75 and 50. The encoder, its version and its chroma subsampling are recorded. |
+
+Combinations of transformations are not measured in this PoC.
+
+### Metrics
+
+Per amplitude and condition, with the number of trials:
+
+- **Detection rate**: marked trials that give `detected` with the embedded ID.
+- **Wrong-ID rate**: marked trials that give `detected` with another ID.
+- **False-positive rate**: unmarked trials that give `detected` with any ID. When none is observed, report 0 out of `n` together with the 95 % upper bound `3 / n`.
+- **Unknown rate**: trials that give `unknown`, marked and unmarked separately.
+- **Magic-only rate** on unmarked trials: hypotheses whose 16 magic bits match. If decoded bits behave like fair coins this is about 2⁻¹⁶ per hypothesis; a much higher rate means the 2⁻³² estimate in section 6 does not hold.
+- **PSNR** between the original and the marked PNG, over the R, G and B channels of all pixels (alpha ignored), per image and amplitude.
+
+Rates are reported at `τ = 0` and at the chosen `τ`.
+
+### Records for reproducibility
+
+- Commit of the PoC and of the Evident (takakazu) revision used, and the fingerprints of the generated files.
+- Which computations used generated code and which were hand-written.
+- Image digests, sources and licences.
+- Namespace, seed, magic, CRC variant, amplitudes, evaluation seed and the IDs.
+- Transformation parameters: crop rectangles, scale factors and filter, JPEG quality, encoder name and version, chroma subsampling.
+- Detector parameters: phase search range, `τ` values and the rule used to choose `τ`.
+- One row per trial (JSON Lines): image digest, amplitude, condition, marked or unmarked, result, decoded ID, best phase, `Z_min`, the number of passing hypotheses, and the number of magic-only matches.
+- Environment: OS, CPU, `rustc` version and the lock file of dependencies.
+- Failed and aborted runs, with their cause.
+
+## 9. Deviations from the original, in one place
+
+- xorshift32 instead of the PCG hash, and a 32-bit seed instead of 64 bits.
+- Subtracting the tile mean instead of the 4-neighbour high-pass filter.
+- Integer amplitude in 8-bit levels, with two stronger settings besides the original strength.
+- No normalization of the namespace string.
+
+Expected weaknesses, kept as they are so that the PoC measures them: the signal sits in the blue channel, which JPEG mostly carries in subsampled chroma, and its period of 8 coincides with the JPEG block grid. A resize without restoration breaks the period-8 alignment, which the phase search does not recover.
+
+## 10. Chip size and channel (experiment)
+
+**PoC choice.** Two parameters were added to test whether the pattern is lost under resizing and JPEG because its spatial frequency is too high. Their defaults give the layout above. With the defaults, the embedding, the detection and the harness output are unchanged byte for byte.
+
+- **Chip size `c`** (default 1). Each chip covers a `c × c` pixel block, so the tile is `8c × 8c` pixels. Pixel `(x, y)` carries bit `k = (⌊x / c⌋ mod 8) + 8 · (⌊y / c⌋ mod 8)`. The detector replaces each chip block by its mean. The residual at position `k` of a tile is that block mean minus the tile mean, taken over `64c²` pixels. Steps 3 to 6 of section 6 are unchanged.
+- **Phase search for `c > 1`.** All `(8c)²` offsets in `[0, 8c)²` are searched, with no subsampling. An offset `(dx, dy)` is split into a sub-chip offset `(dx mod c, dy mod c)` and a tile phase counted in chips, `(⌊dx / c⌋, ⌊dy / c⌋)`. For each of the `c²` sub-chip offsets, the plane is summed into `c × c` blocks once, and the 64 tile phases are searched on that grid. With `64c²` hypotheses per image, the false-positive estimate of section 6 becomes about `64c² · 2⁻³²`, which for `c = 8` is about `10⁻⁶`.
+- **Channel** (default `blue`). With `luma`, the same signed amplitude `A · s_k` is added to R, G and B, and each is clamped to `[0, 255]`. The detector reads integer BT.601 luma, `(299 R + 587 G + 114 B + 500) / 1000`. The weights sum to 1000, so adding `a` to all three channels moves this luma by exactly `a` and, apart from clamping, leaves BT.601 Cb and Cr unchanged. This was chosen over converting to YCbCr and back because it is exact in integers and adds no rounding step. Because three channels change instead of one, at the same `A` the PSNR over R, G and B is about 4.8 dB lower than with blue.
+
+The harness takes `--chip C` and `--channel blue|luma`.
+
+## 11. Scale search (experiment)
+
+**PoC choice.** An option of the detector, for images resized by a factor the detector does not know. Without the option, detection is unchanged byte for byte.
+
+- **Candidates.** The detector is given a list of scale factors `s`. For each `s`, the plane is resampled to `round(W / s) × round(H / s)`, the size the image had if it was scaled by `s`, and the full phase search of section 10 runs there. A factor that leaves the size unchanged uses the plane as it is.
+- **Resampling.** Bilinear, with pixel centres aligned: output pixel `x` samples the input at `(x + 0.5) · W / W' − 0.5`, clamped to the image, and the result is rounded to 8 bits.
+- **Decision.** Counts and passing hypotheses are pooled over all factors, and the decision rule of section 6 applies unchanged to all `|S| · 64c²` hypotheses. Each passing hypothesis records its factor. The false-positive estimate becomes about `|S| · 64c² · 2⁻³²`.
+- **Under a level** (`rakkan_detect::detect_scaled_with`, `LevelDetector::with_scales`; since 2026-12-01). The whole search of the level runs at every factor, on the resampled plane: the prefilter (computed after resampling, at the level's chip size), the decoder and, for level `H`, the synchronization of section 15 (lattice estimate, estimated maps and homography). Counts and passing hypotheses are pooled over the factors, and each pass records its factor and its map. The p-value (section 6) sums `N_t · 2⁻³²` over every decodable hypothesis of every factor, as it does over the maps of section 15, and the level's fair-coin bound is multiplied by `|S|`: at most `|S| · (1 + K + h) · 64c² · N_t · 2⁻³²` per image. Because the synchronization recovers a residual scale within `[0.8, 1.25]`, a level with it needs only a coarse grid (step 0.2: 1, 0.8, 0.64, 0.512, 0.4096); a level without it needs the fine grid above. The factor 1 runs the level's search on the plane as it is, so with `S = {1}` the detection equals the level's. Measured in `results/2026-12-01-scale-levels.md`; no level includes the scale search by default (section 16).
+- **Harness.** `--scale-search STEP` uses the factors `(1 − STEP)^i` from 1 down to the first at or below 0.5 (`rakkan_detect::scale_grid`), and runs only the conditions none, resize 75 % and resize 50 % (as is). With `STEP = 0.01` there are 70 factors. With `--level`, the level's search runs at every factor; without it, the earlier behaviour is kept (no prefilter unless `--prefilter` is given). The trial records then also give the factor of the best hypothesis and the detection time.
+
+A scale search was chosen over estimating the period from the autocorrelation of the residual because it reuses the phase search and the decision rule unchanged, and its cost in false-positive exposure is a known count of hypotheses. A wrong factor `ε` shifts the tile grid by up to `ε · W / 2` pixels from the best-aligned point, so the step must keep `ε` well below `c / W`; the grid is therefore finer than the chip size strictly needs at `c = 8` and about at the limit for `c = 4` on a 512-pixel image.
+
+## 12. Detector prefilter (experiment)
+
+**PoC choice.** An option of the detector only; the embedding is unchanged. Without the option (`none`), detection is unchanged byte for byte. The prefilter replaces the plane by real values before step 1 of section 6, for every chip size; the chip blocks, residuals, phase search and decision then run as before on those values.
+
+- **Window.** For pixel `(x, y)` and chip size `c`, the window is `[x − 4c, x + 4c) × [y − 4c, y + 4c)`, cut at the image border. A full window holds every tile position exactly `c²` times, so it adds the same constant to the pattern everywhere, and every sign is preserved as in section 6.
+- **`highpass`.** The value minus the window mean. The tile mean of section 6 removes one constant per tile; the sliding mean also removes a gradient or other slow change inside a tile, which is the same in every tile of a smooth area and therefore adds up over tiles instead of averaging out.
+- **`wiener`.** The `highpass` value divided by `max(v, 1)`, where `v` is the variance of the plane over the same window. This is the Wiener estimate of a pattern of variance 1 in content of variance `v − 1`, up to a constant factor; since only signs and ratios are used, the constant does not matter. In effect it weights each pixel by the inverse of the local content variance, so flat areas, where the pattern is clearest, count more than textured ones. The floor of 1 keeps flat or clipped areas from dividing by 0.
+- **Harness.** `--prefilter none|highpass|wiener`. With `--scale-search` it is applied after resampling at every factor (since 2026-12-01; without `--level` or `--prefilter`, the scale search keeps no prefilter, as before).
+
+Values are computed in `f64` from exact integer window sums, so the result is deterministic on a given platform. Whether it is bit-identical across platforms is not checked; a GPU detector would need its own check.
+
+## 13. Texture masking and SSIM (experiment)
+
+**PoC choice.** An option of the embedding (`rakkan_embed::embed_masked`); the detector is unchanged and does not know which embedding was used. Without the option, the embedding and the harness output are unchanged byte for byte.
+
+- **Window variance.** For pixel `(x, y)`, `v = ⌊(N · Σp² − (Σp)²) / N²⌋` over the `7 × 7` window centred on it (`N = 49`), where `p` is the plane the detector reads (blue, or the integer BT.601 luma of section 10) of the original image. Coordinates outside the image are clamped to the nearest edge, so every window has 49 values. All sums fit in `u32`, and `v ≤ 16,256`.
+- **Amplitude.** `a = min(max, ⌊G · √((v + V0) / V0) / 16⌋)`, computed exactly as the largest integer `k ≤ max` with `256 · k² · V0 ≤ G² · (v + V0)`. `G` (1 to 255) is the gain in sixteenths of a level: a flat area gets `⌊G / 16⌋` levels, and an area of variance `V0` gets `√2` times as much before rounding. Every product fits in `u32` for `V0 ≤ 255`. The harness uses `V0 = 29` and `max = 8`.
+- **Embedding.** Pixel `(x, y)` gets `a · s_k`, added and clamped as in sections 5 and 10, with the same chip size and channel. `a` is computed from the original plane only, so the order in which pixels are written does not matter.
+- **Why this form.** For additive noise of variance `a²` in a window of content variance `σ²`, the contrast-structure term of SSIM is about `(2σ² + C2) / (2σ² + a² + C2)`. The same loss in every window needs `a² ∝ 2σ² + C2`, that is `a ∝ √(σ² + C2 / 2)`; with `C2 = (0.03 · 255)² ≈ 58.5` this gives `V0 ≈ 29`. The rule is therefore tuned to SSIM, and a comparison at equal SSIM favours it by construction; PSNR, which it does not target, is reported next to it. The cap of 8 levels is a choice, not tuned.
+- **GPU.** `crates/rakkan-embed/shaders/embed_masked.wesl` computes the same integers. The original image is bound read-only, separate from the output, so every invocation reads unmodified neighbours.
+- **SSIM.** The harness flag `--ssim` reports SSIM (Wang, Bovik, Sheikh and Simoncelli, 2004) between the original and the marked PNG: an `11 × 11` Gaussian window with `σ = 1.5`, `K1 = 0.01`, `K2 = 0.03`, `L = 255`, the mean over every window position inside the image (no padding, no downsampling), computed in `f64` for R, G and B separately and averaged, as the PSNR is taken over R, G and B. With the blue channel only B changes, so the two unchanged channels dilute SSIM, as they dilute PSNR. SSIM looks at each channel on its own and does not model colour or the eye's sensitivity to spatial frequency.
+- **Harness.** `--masking texture` selects the masked embedding, `--amplitudes LIST` replaces the amplitudes `1, 2, 4` (with masking, the values are gains `G`), and `--ssim` adds SSIM to `images.jsonl` and `summary.md`.
+
+## 14. Error correction (experiment)
+
+**PoC choice.** An option of the packet and the detector. Without it, the embedding, the detection and the harness output are unchanged byte for byte. With `--code plain --correct 0` the detection equals the check of section 6; the trial records only gain the fields `corrected` and `best_corrected`, and `summary.md` one parameter line.
+
+**The budget.** A tile has 64 positions, one per payload bit, and all chips of a position carry the same bit. The ID takes 32 bits; the other 32 are redundancy. In the plain packet they only detect errors: 16 magic and 16 CRC bits, so a hypothesis passes only if all 64 bits are right, and one wrong bit loses it. Spending those 32 bits on a code instead does not change the chips per bit. More parity on top of them, a code longer than 64 bits, needs a larger tile: with `n` code bits each bit gets `64 / n` of the chips it gets now, so its `z_k` falls by `√(64 / n)` (by `√2`, 3 dB, at `n = 128`), and the phase search grows with the tile.
+
+**Packet code `parity`.** The 16 head bits (bits 0–15, the magic in the plain packet) become 16 parity bits over the 48 bits `id || crc`. The ID and CRC bits are unchanged.
+
+- `parity(id, crc)` is the remainder of `m(x) · x¹⁶` modulo `g(x) = x¹⁶ + x¹³ + x¹² + x¹¹ + x¹⁰ + x⁸ + x⁶ + x⁵ + x² + 1` (`0x3D65`, the polynomial of CRC-16/DNP), where `m` is the 48 bits `id || crc`, most significant first. As a CRC: polynomial `0x3D65`, initial value 0, not reflected, no final xor.
+- The packet is `parity << 48 | id << 16 | crc`. Payload bit `k` is still bit `63 − k`.
+- **Why this polynomial.** The parity bits alone make a shortened cyclic `[64, 48]` code. An exhaustive search over all 32,768 degree-16 generators with a constant term found none whose code of length 64 has a minimum distance above 6, and 4,467 that reach 6; `0x3D65` is one of these and a catalogued CRC polynomial. With the CRC, the `2³²` packets that pass both checks are at least **8** bits apart. The plain packets are at least 4 apart: the magic is fixed, so two packets differ only in ID and CRC, and CRC-16/CCITT-FALSE has distance 4 at this length. Both distances are established by enumerating syndromes (tests `parity_code_has_minimum_distance_six` and `minimum_distances_of_the_packet_codes`), not by a proof in Lean.
+
+Without correction the parity packet has the same 32 check bits as the plain one, so the false-positive estimate of section 6 is the same.
+
+**Decoder (`rakkan_detect::Decoder`).** For a code (plain or parity) and a radius `t` (0 to 4):
+
+1. **Syndrome.** For read bits `r`, the syndrome is `r ⊕ packet(id(r))` on the 16 head and 16 CRC bits, a 32-bit word that is 0 exactly when `r` is a packet. Both codes are affine in the ID (`packet(a ⊕ b) = packet(a) ⊕ packet(b) ⊕ packet(0)`), so flipping a set `e` of bits changes the syndrome by a fixed linear function of `e`.
+2. **Table.** The decoder lists the syndrome change of every set of at most `t` bits (1, 65, 2,081, 43,745 and 679,121 sets for `t = 0..4`).
+3. **Soft decision.** For a hypothesis with bits `r` and per-bit `z_k` (section 6, step 3), it takes the sets whose change cancels the syndrome of `r`, and among them the one with the smallest `Σ_{k ∈ e} |z_k|`. If the `z_k` are Gaussian with equal variance, this is the most likely of those sets. Up to `t = ⌊(d − 1) / 2⌋` flips (1 for plain, 3 for parity) at most one set matches, so the soft decision matters only beyond it. A tie is rejected.
+4. **Check.** The hypothesis passes with the corrected packet's ID. Its `Z_min` is taken over the bits that were not flipped, and it records how many bits were flipped. The decision rule of section 6, including `τ`, is unchanged.
+5. **Magic-only count.** Hypotheses whose read head bits agree with their read ID and CRC bits, before correction. For the plain code this is the magic match of section 8; for both codes its fair-coin rate is `2⁻¹⁶`.
+
+**What correction costs in false positives.** If the read bits were independent fair coins, a hypothesis would pass with probability `N_t · 2⁻³²`, where `N_t` is the number of distinct syndromes in the table: the decoder accepts every word within `t` flips of a packet. This holds for any code with `2³²` packets in 64 bits; the code decides only whether those regions overlap, that is, how often a wrong packet is nearer than the right one.
+
+| `t` | `N_t`, plain | `N_t`, parity | Per image, parity, `c = 1` (64 hypotheses) |
+|---|---|---|---|
+| 0 | 1 | 1 | 1.5 · 10⁻⁸ |
+| 1 | 65 | 65 | 9.7 · 10⁻⁷ |
+| 2 | 1,937 | 2,081 | 3.1 · 10⁻⁵ |
+| 3 | 34,374 | 43,745 | 6.5 · 10⁻⁴ |
+
+The exposure grows with the number of hypotheses: at `t = 2` it is 5.0 · 10⁻⁴ per image with `c = 4` (1,024 hypotheses) and 3.5 · 10⁻² with the scale search of section 11 at `c = 4` (71,680 hypotheses). The fair-coin model is an assumption. On the measured images fewer hypotheses match the magic than fair coins predict (section 8's magic-only counts), which this estimate does not use.
+
+- **GPU.** `crates/rakkan-embed/shaders/embed.wesl` takes a `code` word (0 plain, 1 parity) and computes the parity with a hand-written loop; `rakkan_embed::embed_coded` is the CPU reference. The masked embedding (section 13) supports only the plain packet.
+- **Harness.** `--code plain|parity` chooses the packet (embedding and decoder) and `--correct T` the radius; either flag selects the decoder. `--code parity` is not implemented with `--masking`.
+
+## 15. Synchronization by the tile lattice (experiment)
+
+The phase search (section 6) recovers translations and the scale search (section 11) uniform scaling. Neither recovers rotation, shear, a change of aspect ratio or perspective. These move the tile grid by an amount that grows with the distance from the point where it is aligned. A rotation by `θ` moves a point at distance `r` by about `r · θ`, and the chip at that point is lost once this reaches about half a chip, `c / 2`. On a 512-pixel image (`r` up to about 360 pixels), that is about 0.08° at `c = 1` and 0.3° at `c = 4`.
+
+**PoC choice.** An option of the detector, `rakkan_detect::detect_synced`. Without it, detection is unchanged byte for byte. The embedding is unchanged: the periodic tile itself is the template. There is no separate synchronization signal, no sparse sync or data elements, and no differential modulation between embedding locations; every pixel carries its chip of the full tile, and detection is the keyed correlation of section 6.
+
+### Estimate
+
+The map `M` is the 2 × 2 linear map that takes a point of the marked image, relative to its centre, to the distorted image, relative to its centre. Under `M` the tile lattice `8c · Z²` becomes `8c · M Z²`, and the autocorrelation of the pattern peaks at every point of that lattice with the full height of lag 0, apart from the partial overlap of resampled chips.
+
+1. **Plane.** The central `min(W, 512) × min(H, 512)` pixels of the detector's plane (blue or luma), filtered with `wiener` (section 12) at the chip size, whatever prefilter the detection itself uses.
+2. **Autocorrelation.** Of that window after subtracting its mean, by a hand-written radix-2 FFT (`rakkan_detect::fft`; forward, power, inverse) with zero padding to at least `(w + L) × (h + L)`, so that there is no wrap-around. Each lag is divided by its number of products, `(w − |dx|)(h − |dy|)`, and by lag 0. Lags up to `L = max(⌊min(w, h) / 3⌋, ⌈1.5 · 1.25 · 8c⌉ + 2)` per axis (170 for a 512-pixel window).
+3. **Peaks.** The 8 highest lags above all 8 neighbours whose length is within `[0.8, 1.25] · 8c` (± 1 pixel), one of each pair `±L`.
+4. **Bases.** Every pair of those peaks that is not nearly collinear (`|a × b| ≥ |a||b| / 2`) spans a lattice. It is Lagrange-reduced, and among the 8 bases `(±a, ±b)`, `(±b, ±a)` of the reduced lattice the one with a positive determinant whose `M / √det M` is nearest the identity (Frobenius norm) is taken. This fixes the 90° and reflection ambiguity of the square tile, assuming the rotation is below 45° and the image is not mirrored.
+5. **Sub-pixel refinement.** The peak nearest each lattice point `8c · M n` is found in the 3 × 3 lags around it and refined by a parabola through its neighbours along each axis. `8c · M` is the weighted least-squares fit `(Σ w p nᵀ)(Σ w n nᵀ)⁻¹` over these peaks `p`, with `w` the peak height (at least 0). The fit starts with the lattice points within `1.5 · 8c · √det M` and grows the radius by one period, two iterations per radius, up to `L − 2`, so each step predicts the next peaks to within the 3 × 3 search. At 170 pixels a peak error of 0.1 pixel is an angle error of about 0.03°.
+6. **Range and score.** A refined map is kept if both reduced basis lengths and `√det M` are within `[0.8, 1.25]`. Its score is the mean autocorrelation (bilinear between lags) at its lattice points within `L − 2`.
+7. **Candidates.** Maps are sorted by score. Those below 0.75 of the best score are dropped: this removes lattices that contain only part of the best one's points, such as one that shifts every other row by half a period (score about half). Maps within 0.002 (in every entry) of a better one, or of the identity, are dropped, and at most `K` remain.
+
+### Periodic content: whitening and a score floor
+
+**Problem.** The estimate assumes that the tile's lattice makes the highest peaks in the annulus of step 3. When the image itself is periodic with a period inside that annulus (textiles, woven and checked patterns), its own peaks are far higher: on the periodic textures of `results/2026-12-01-sync-periodic.md`, the mark (`A = 4`, `c = 4`) adds about 0.01–0.02 to the normalized autocorrelation at the tile's lags, while the texture's own highest peak in the annulus is 0.94–0.99. The peaks of step 3 and the scores of step 6 then describe the texture's lattice, and the tile's map is not among the candidates.
+
+**PoC choice** (options of `Sync`, used by level `H`; off in `Sync::default()`, which stays as above):
+
+- **Whitening** (`Sync::whiten`, `WHITEN`). In step 2, before the inverse transform, each bin of the power spectrum is divided by the mean power of the ring around it (the 13 × 13 bins centred on it without its central 3 × 3, indices wrapping around), and the bin's weight becomes that ratio minus 3, clamped to `[0, 20]`. A periodic texture puts its power into a few lines far above their neighbourhood, the tile into many lines (its `(8c)²` harmonics, apart from the zeros of the chip) moderately above it; after clamping every line weighs at most 20 and the background, near ratio 1, weighs 0, so the lattice with more lines, the tile's, makes the higher peaks. The overlap normalization and the division by lag 0 are kept.
+- **Score floor** (`Sync::min_score`, `MIN_SCORE` = 0.015). In step 7, a map is also dropped if its score is below 0.015. After whitening, the maps that noise yields on an image without a lattice in range score about 0.01, and true tile lattices scored at least 0.094 on the synthetic images and 0.017 on the real ones (the floor was chosen on the real and periodic runs, and checked on the synthetic ones).
+
+The estimate still does not look at the key or the ID, so the false-positive model below is unchanged; the floor lowers `n` on images without a lattice. A periodic texture still yields its own lattice as a candidate when it is the stronger one, and a texture whose period is the tile's (or one of its divisors, aligned with the axes) folds into the tile means and cannot be read even without distortion: no estimate can separate them.
+
+Considered and not adopted (measured in the results file): keeping more candidates (`K > 2`), since the true map was among all refined maps, before the floor and the limit `K`, in only 167 of 1,056 trials where 154 were kept; ranking candidates by a keyed partial decode, since every map whose bits are looked at counts as searched hypotheses, which is the same as a larger `K`; narrowing the scale range, which would lose the distortions the range exists for and still leaves textures with periods near `8c`.
+
+### Detection
+
+The phase search of section 10 (with the prefilter and the decoder, if any) runs under the identity, on the plane as it is, and under each of the `n ≤ K` estimated maps, on the plane resampled to undo it: output pixel centre `q`, relative to the output centre, samples the plane bilinearly at `M q` relative to the plane centre, and the result is rounded to 8 bits. The output is the largest rectangle of the plane's aspect at scale `1 / √det M` whose corners map inside the plane. Counts and passing hypotheses are pooled over the `1 + n` maps, each passing hypothesis records its map, and the decision rule of section 6 applies unchanged to all `(1 + n) · 64c²` hypotheses. Because the identity is always searched, every hypothesis of the detector without synchronization is still searched, unchanged.
+
+**Perspective** is handled by the affine search only as far as a global affine map approximates it: the estimate is a weighted average over the window, and the residual of a homography grows away from the centre.
+
+**PoC choice: a homography from windows** (`Sync::windows`, harness `--sync-windows N`; off in `Sync::default()`, `N = 3` in level `H` since 2026-12-01). `rakkan_detect::estimate_homography` estimates the lattice in an `N × N` grid of windows of side `⌊2 · min(W, H) / (N + 1)⌋`, overlapping by half, with steps 1 to 6 above (and the whitening, if any). In each window it keeps, among the refined maps above the score floors of step 7, the one nearest (Frobenius norm) to the best map of the whole plane's estimate, so a window does not jump to the image's own lattice or to a 90° turn. A window centred at `y_i` (relative to the plane centre) with map `J_i` and score `s_i` constrains the Jacobian of the homography `x ↦ A x / (1 + gᵀ x)` there: `J(y) = (A − y gᵀ) / (1 + gᵀ x)` with `x = (A − y gᵀ)⁻¹ y` the point that lands at `y`. The six parameters minimize `Σ s_i ‖J(y_i) − J_i‖²` (Gauss–Newton from the whole plane's map and `g = 0`, at most 20 steps, numerical derivatives). The translation is left to the phase search, so the homography fixes the centre. The fit is used only with at least 3 windows, a score-weighted RMS residual of at most 0.01 per entry (`MAX_FIT_RMS`) and `√det A` in the scale range. The plane is then resampled under it (`warp_homography`: the largest centred rectangle of the plane's aspect whose corners map inside, found by bisection; a projective map sends it to the convex quadrilateral of its corners, so every sample is inside), and the phase search runs there as one more map, recorded by `A`. Under the fair-coin model this adds `64c²` hypotheses per image whenever a fit is accepted: at most `(2 + K) · 64c²`, 4,096 at `c = 4`, `K = 2`. The fit does not look at the key or the ID. Measured in `results/2026-12-01-perspective.md`.
+
+### Effect on false positives
+
+Under the fair-coin model of section 6, the estimate adds exposure only through the number of maps searched, since it does not look at the key or the ID: an image passes with probability about `(1 + n + h) · 64c² · N_t · 2⁻³²`, with `h` 1 if a homography from windows is searched and 0 otherwise, and `N_t` the syndromes of the decoder (section 14; 1 without correction). With `K = 2` this is at most 3 times the exposure without synchronization, and 4 times with the windows. An image without a lattice in range still yields estimates from its noise peaks, so it pays too: on the unmarked synthetic trials of `results/2026-12-01-sync.md`, `n` was 0 in 44 % of the trials and the mean of `1 + n` was 1.9. The τ rule of section 6 applies unchanged.
+
+### Determinism
+
+Everything is `f64` and runs sequentially in a fixed order (no threads inside one detection, no `HashMap`, sorting with a total order and fixed tie-breaks), so the same binary gives the same result on the same machine. Across machines, the operations that can differ are `sin_cos` (the FFT's twiddle factors) and `hypot` (the length checks of the bases), which come from the platform's math library and are not correctly rounded; `+`, `−`, `×`, `÷` and `sqrt` are IEEE 754 operations with one correct result, and Rust does not fuse a multiplication and an addition unless the code asks for it. A different last bit in a twiddle factor changes the autocorrelation in its last bits, which can move a refined map by far less than its own error but can, in principle, change a rounding of the resampled plane and therefore a borderline decision. A GPU implementation would need the same check. Detection runs on the CPU only.
+
+### Harness
+
+`--sync K` selects the synchronization with up to `K` estimated maps; `--sync-whiten R,F,C` and `--sync-min-score S` add the whitening and the score floor above (level `H` sets `6,3,20` and `0.015`, and `--sync-windows 3`); `--sync-diagnose` records, per trial, the autocorrelation peaks next to the true tile lattice and the image's own peaks; `--periodic N` replaces the images with `N` procedural periodic textures (stripes, checks and plain weaves, periods 8 to 64 pixels, many between 26 and 40, turned by up to 20°); `--geometric` replaces the conditions with: none, JPEG 75 (4:2:0), rotations about the centre by ±1°, ±3°, ±5° and ±10° (cropped to the largest centred rectangle of the original's aspect), 1.1 times the width (no crop), keystones whose top edge is 2 % and 4 % shorter (the homography that moves the two top corners inwards and keeps the bottom ones, cropped to the columns inside), each also followed by JPEG 75 with 4:2:0. Distortions are sampled bilinearly. The trial records then also give the map of the distortion at the image centre (`attack_map`), the estimated maps and their scores, the map of the best passing hypothesis and the detection time. `--geometric` is not implemented with `--scale-search`; `--sync` is (the synchronization then runs at every factor, section 11).
+
+### Candidates considered
+
+`T` is the cost of one resample and phase search (about 40 ms single-threaded for a 384-pixel image at `c = 4`, from the scale-search report), and `H` the hypotheses of one phase search (`64c²`).
+
+| Method | Estimates | Cost per image | Hypotheses (false-positive exposure) | Notes |
+|---|---|---|---|---|
+| Search over angles (and scales), as in section 11 | rotation, scale | `T` per candidate: about 40 angles for ±5° at `c = 4` (step 0.25°), times the 70 scales, about 2,800 `T` ≈ 2 min | `H` times the candidates (about 2.9 · 10⁶ at `c = 4`) | Reuses everything; affordable only for small ranges. Leaves no room for error correction (section 14). |
+| Autocorrelation of the residual (**implemented**, above) | the 2 × 2 linear map (rotation, scale, shear, aspect) | one FFT of the prefiltered plane and a peak search, then `T` per candidate map | `H` times `1 + n` | The tile repeats with period `8c`, so the autocorrelation peaks on the image of the tile lattice. Needs no change to the embedding. Perspective only as a locally affine map. Periodic content (textiles, grids) and the JPEG 8 × 8 block grid also make lattice peaks; the latter coincides with the tile at `c = 1`, and its multiples with the tile at larger `c` (the identity, always searched). |
+| Peaks of the Fourier magnitude | the same map | one FFT and a peak search, as above | as above | The same information as the autocorrelation (the power spectrum is its Fourier transform). A separate template of a few strong peaks would take part of the distortion budget and can be found and removed by anyone, since it does not depend on the key. |
+| Log-polar (Fourier–Mellin) transform | rotation and scale, as shifts | a few FFTs and an interpolation | small | Sensitive to cropping and to the interpolation of the transform; it covers rotation and scale, not shear or perspective. |
+
+## 16. Robustness levels (experiment)
+
+A QR code offers four error-correction levels, L, M, Q and H, each with a fraction of its codewords it can restore, and a reader learns the level from strongly protected format information before it reads the body. The settings of the sections above (amplitude, chip size and channel, packet code, correction radius, synchronization, prefilter) are gathered here into three named levels, each with two guarantees. The settings are chosen from the measurements of `results/2026-11-30-detector-prefilter.md`, `results/2026-12-01-ecc-sync.md` and `results/2026-12-01-sync.md`; the measured guarantees are in `results/2026-12-01-levels.md`.
+
+**PoC choice.** An option of the embedding and the detector (`rakkan_format::Level`, `rakkan_embed::embed_level`, `rakkan_detect::LevelDetector`). **Level `L` is the default** (`Level::default()`, decided on 2026-12-01): `rakkan_embed::embed` is `embed_level` at `L`, `rakkan_detect::detect` is the detector of `L` (both take the interleaved image), and `rakkan-eval` without options is `--level L`. The reason: at the same amplitude, chips, channel, hypotheses and fair-coin bound as the earlier default (the plain packet without a prefilter), `L` read 39 of 40 untransformed real images against 15, and its packets are 8 bits apart instead of 4 (`results/2026-12-01-levels.md`). The consequence: images embedded with the earlier default are not read by the default detector. The earlier default stays available as an explicit option (`embed_with`, `detect_with`, `--legacy`), which reproduces its output byte for byte.
+
+| Level | `A` | Chip `c`, channel | Code | Radius `t` | Synchronization | Prefilter | Hypotheses per image, at most | `N_t` | Fair-coin bound per image |
+|---|---|---|---|---|---|---|---|---|---|
+| `L` | 1 | 1, blue | parity | 0 | none | `wiener` | 64 | 1 | 1.5 · 10⁻⁸ |
+| `M` | 2 | 4, luma | parity | 1 | none | `wiener` | 1,024 | 65 | 1.5 · 10⁻⁵ |
+| `H` | 4 | 4, luma | parity | 1 | `K = 2`, whitened, score ≥ 0.015, homography from 3 × 3 windows (section 15) | `wiener` | 4,096 | 65 | 6.2 · 10⁻⁵ |
+
+- **Why these.** `L` is the original strength (`A = 1`, `c = 1`, blue, PSNR about 53 dB): it is meant to be invisible and survives lossless storage and crops. `M` and `H` use the configuration that read best in the prefilter report (`c = 4`, luma). `M` takes `A = 2` (about 42 dB), which reads JPEG down to quality 50 on most real images; `H` takes `A = 4` (about 36 dB) and adds the synchronization of section 15, which recovers rotations, aspect changes and keystones (perspective, through the homography from windows) at a cost of at most 4 times the hypotheses. Every level uses the parity code: without correction it has the same 32 check bits as the plain packet and read within about 1 % of it, and its packets are 8 bits apart instead of 4, which is what keeps a misread from producing another ID (`results/2026-12-01-sync.md` found one wrong ID with the plain packet under synchronization, none with the parity code). `t = 1` is the radius that read at least as much as no correction in every configuration with no wrong ID and no false positive (section 14); no level uses `t = 2` or more (below).
+- **Prefilter.** `wiener` is a detector option only; it does not change the hypotheses or the fair-coin bound, and it read more than no prefilter in every configuration of the prefilter report.
+- **Scale search: an option, not part of any level** (decided on 2026-12-01, `results/2026-12-01-scale-levels.md`). No level searches the scale, so none reads an image downscaled without the original size. `LevelDetector::with_scales` runs the level's whole search at every factor of section 11 and multiplies its hypotheses and fair-coin bound by the number of factors: with step 0.36 (3 factors) `H` read 99 and 100 of 100 synthetic and 39 and 39 of 40 real images after downscales to 75 % and 50 %, at 1.9 · 10⁻⁴ per image; with step 0.01 (70 factors) `M` read 100, 99, 36 and 33, at 1.1 · 10⁻³. It is not made the default of `M` or `H` because it would raise their bound for every image (3 and 70 times), multiply the detection time by about 7 and 80 (to half a minute per phone-sized image), `M`'s fixed grid does not read a 75 % downscale at 1080 × 2400, and the levels' other condition sets were not rerun with it; `L`'s chips do not survive resampling, so it gains nothing. Because it is a detector policy, images embedded today can be read with it later.
+
+### Guarantee 1: wrong bits (proven, given the code's distance)
+
+Let `p` be the embedded packet, `r` the 64 bits read at the hypothesis aligned with the embedding (the right phase, and the right map under synchronization), and `w` the number of bits where they differ. If that hypothesis is decodable (section 6, step 4):
+
+1. **`w ≤ t`: the embedded ID passes.** The syndrome is affine in the bits (section 14), so two error patterns with the same syndrome differ by a pattern whose flip turns `p` into another packet. With both of weight at most `t`, that other packet is at most `2t < d` bits from `p`, which the minimum distance `d` forbids. Exactly one pattern of the decoder's table matches, the soft decision has nothing to choose, and no tie occurs.
+2. **`t < w ≤ d − 1 − t`: nothing passes at that hypothesis, never another ID.** A matching pattern of weight at most `t` would give a packet at most `w + t ≤ d − 1` bits from `p`, so it would be `p` itself, which needs the pattern to equal the actual error, of weight `w > t`.
+
+With `d = 8` for the parity code (established by enumerating syndromes in the tests `parity_code_has_minimum_distance_six` and `minimum_distances_of_the_packet_codes`, not in Lean):
+
+| Level | Read with up to (of 64 bits) | Rejected, never another ID, with |
+|---|---|---|
+| `L` | 0 (0 %) | 1 to 7 wrong bits (up to 10.9 %) |
+| `M`, `H` | 1 (1.6 %) | 2 to 6 wrong bits (up to 9.4 %) |
+
+The image's decision is `detected` with the embedded ID at `τ = 0` unless another hypothesis passes with a different ID, which makes it `unknown`; that is the false-positive event of guarantee 2, applied to the other hypotheses. This guarantee is in bits, the analogue of QR's codewords, and its fractions are small because the 32 redundant bits are only half the packet; most of the redundancy of the watermark is the repetition of every bit in every tile, which guarantee 1 does not count. The test `levels_correct_within_their_radius_and_never_give_another_id_below_the_distance` checks both statements on the decoder (every pattern within the radius, 2,000 sampled patterns of each weight above it), and `flipping_whole_positions_reads_up_to_the_radius_and_never_a_wrong_id` checks them end to end on an image.
+
+### Chips: what the repetition adds (model, then measured)
+
+Each bit is carried by one chip in each of the `n` tiles (`n` is 4,096 for `c = 1` and 256 for `c = 4` on a 512-pixel image). In a hard-decision model, where each chip is read as its own sign and a bit is the majority of its `n` chips, a bit is wrong only if at least half of its chips are flipped. Then:
+
+- **Anywhere (worst placement).** A level reads if fewer than `(t + 1) · n / 2` chips are flipped in all: `(t + 1) / 128` of the chips, 0.8 % for `L` and 1.6 % for `M` and `H`. An attacker who knew the key could concentrate flips on `t + 1` positions; this is the chip form of guarantee 1.
+- **Spread over the positions.** A level reads whenever fewer than half the chips of each position are flipped, whatever their number, so random flips with probability below 50 % lose a bit only with the binomial tail, which is negligible at these `n`.
+
+The detector is not this model. It averages real residuals, so a flipped chip subtracts its signal from its position's mean instead of losing one vote, the image content adds noise to every chip, and the tile mean and the prefilter couple the positions. Random flips with probability `q` scale every position's mean by `1 − 2q`, as if the amplitude were `A (1 − 2q)`, and the read rate then depends on the content's noise as it does on the amplitude. The chip guarantee is therefore measured: the harness option `--flips` negates the embedded change of chosen chips (random chips, a strip of the image, or every chip of 1 to 3 positions) or removes it, and the results file reports for each level the largest flipped fraction that still read, with the images and conditions.
+
+### Guarantee 2: false positives (estimated, and measured on unmarked images)
+
+If the read bits of an unmarked image were independent fair coins, one hypothesis would pass with probability `N_t · 2⁻³²` (section 14) and an image with at most `H` hypotheses with at most `H · N_t · 2⁻³²`, the last column of the levels table. This is an estimate under that model, not a bound on real images: `results/2026-12-01-ecc-sync.md` found real images where 3-bit corrections passed twice as often as the model predicts. The measured rate on unmarked images is reported with the number of trials; when no event is observed, `n` trials bound the rate only at `3 / n` (95 %), far above the estimate.
+
+`t = 2` was not given a level: its `N_t` of 2,081 gives 5.0 · 10⁻⁴ per image at `c = 4` without synchronization and 1.5 · 10⁻³ with it, and the scale search (`results/2026-12-01-ecc-sync.md`) observed 7 false positives in 300 unmarked trials at that radius.
+
+### Reading without knowing the level
+
+**Decision: no header.** The detector needs a level's chip size and channel and its code, not its amplitude (which the detector never uses) nor its radius or synchronization (which are detector policies; the embedded packet is the same for every radius). All levels use the parity code, so only two embeddings differ in what the detector must know: `c = 1` blue (`L`) and `c = 4` luma (`M`, `H`). `rakkan_detect::detect_any_level` therefore runs, for each of these, the search of the level with the largest radius and the most maps among those that share it (`L`, and `H`, whose search includes every hypothesis of `M` because the identity map is always searched), pools the hypotheses, and applies the decision rule of section 6 to all of them. Its fair-coin bound is the sum, at most 4,160 hypotheses and 1.5 · 10⁻⁸ + 6.2 · 10⁻⁵ per image, 1.0002 times that of `H` alone (3,136 hypotheses and 4.6 · 10⁻⁵ before level `H` took the windows on 2026-12-01).
+
+A header in the manner of QR's format information was rejected for these reasons:
+
+- **It would cost chips or visibility.** The 64 positions of a tile all carry the packet. A header needs a separate layer (more distortion) or a larger tile (fewer chips per bit, about 3 dB per bit at 128 positions; section 14).
+- **It would have to be the most robust part.** To be read before the body it must survive whatever the strongest level survives, so it would be embedded like `H` (`c = 4`, luma, `A ≥ 4`) also on an `L` image, adding the visible cost that `L` exists to avoid.
+- **It would not remove the search.** A header is found by the same phase search and synchronization, so its own hypotheses add exposure; the levels share their exposure only because the strongest search already contains the others.
+- **QR needs one for reasons rakkan does not have.** A QR level changes the layout of the data and error-correction codewords, and its modules are visible anyway; rakkan's levels share the layout and the code.
+
+A detector told the level searches only that level and keeps its bound (1.5 · 10⁻⁸ for `L`); a detector not told pays the pooled bound for every image, including those marked at `L`. A future level with another code or chip size adds its search to the pool, and a level whose radius exceeds that of a level with the same pattern raises the pooled exposure for all of them.
+
+- **Harness.** `--level L|M|H` stands for the flags of the level (`--amplitudes`, `--chip`, `--channel`, `--prefilter`, `--code`, `--correct` and, for `H`, `--sync 2 --sync-whiten 6,3,20 --sync-min-score 0.015 --sync-windows 3`) and adds a parameter line to `summary.md`; it is not accepted together with any of them or `--masking`. With `--scale-search`, the level's search runs at every factor (section 11). A run with none of these flags (nor `--scale-search`) is `--level L`, byte for byte; a run with some of them takes `L`'s value for each one not given (except the prefilter with `--scale-search` without `--level`, and the code with `--masking`, which stay `none` and the plain packet as before). `--legacy` restores the defaults before 2026-12-01 (amplitudes 1, 2 and 4, no prefilter, and the plain packet with the check of section 6 unless `--code` or `--correct` is given), so an earlier command line without `--level` gives its earlier output with `--legacy` added, and one with `--level` as it is; `--legacy` is not accepted with `--level`. `--any-level` embeds at the given level and detects with `detect_any_level`. `--flips` replaces the conditions with: none; random chips negated with probability 10, 20, 30, 40 and 45 % (the same draws for every probability, so the sets are nested); the chips of the left 10, 25 and 40 % of the chip columns negated; the change of the left 50, 75 and 90 % removed; every chip of 1, 2 and 3 payload positions (3, 30 and 57: one each in the head, the ID and the CRC) negated. A negated chip block becomes `clamp(2 · original − marked)`. Unmarked images are run only unchanged, since they have no change to flip.

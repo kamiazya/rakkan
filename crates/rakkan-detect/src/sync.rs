@@ -1,0 +1,1250 @@
+//! Synchronization against linear distortions (`docs/poc-algorithm.md`, section 15): the
+//! tile lattice is estimated from the autocorrelation of the prefiltered plane, the plane
+//! is resampled to undo the estimated 2 × 2 map, and the phase search of the detector runs
+//! on the result.
+//!
+//! Everything here is hand-written `f64` code, including the FFT.
+
+use crate::{prefilter, search, Decoder, Detection, Prefilter};
+use rakkan_format::{Key, TILE};
+
+/// The map `[a, b, c, d]` that leaves the plane as it is.
+pub const IDENTITY: [f64; 4] = [1.0, 0.0, 0.0, 1.0];
+
+/// Parameters of the synchronization of [`detect_synced`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sync {
+    /// Estimated maps tried besides the identity (at most this many).
+    pub candidates: usize,
+    /// Each reduced lattice basis vector must have a length in
+    /// `[min_scale, max_scale] · 8c`, and the determinant of the map must lie in
+    /// `[min_scale², max_scale²]`.
+    pub min_scale: f64,
+    pub max_scale: f64,
+    /// The estimate uses the central `window × window` pixels at most.
+    pub window: usize,
+    /// A map is kept only if its score is at least this fraction of the best score
+    /// (counting a map near the identity). This drops lattices that hold only part of the
+    /// best one's points, such as a half-period shift of every other row (score about half).
+    pub min_relative_score: f64,
+    /// A map is kept only if its score is at least this (and at least `min_relative_score`
+    /// times the best). The default 0 adds nothing to the relative floor, which is never
+    /// below 0; with [`Whiten`], the maps that noise yields on images without a lattice in
+    /// range score near 0.01 and are dropped by [`MIN_SCORE`].
+    pub min_score: f64,
+    /// Spectral whitening of the autocorrelation; `None` (the default) keeps the plain
+    /// power spectrum of section 15.
+    pub whiten: Option<Whiten>,
+    /// With `n ≥ 2`, also estimate the lattice in an `n × n` grid of windows, fit a
+    /// homography to the local maps (see [`estimate_homography`]) and search under it as one
+    /// more map. 0 (the default) fits none; level `H` uses 3.
+    pub windows: usize,
+}
+
+impl Default for Sync {
+    fn default() -> Sync {
+        Sync { candidates: 2, min_scale: 0.8, max_scale: 1.25, window: 512, min_relative_score: 0.75, min_score: 0.0, whiten: None, windows: 0 }
+    }
+}
+
+/// Clipped spectral whitening (`results/2026-12-01-sync-periodic.md`): before the inverse
+/// transform, each bin of the power spectrum is divided by the mean power of the ring of
+/// bins around it (the `(2 · radius + 1)²` square without its central 3 × 3, wrapping
+/// around), and its weight becomes that ratio minus `floor`, at least 0 and at most `cap`.
+/// Periodic content puts its power into a few lines far above their neighbourhood, the tile
+/// into many lines above it; after clipping every line weighs at most `cap` and the
+/// background, near ratio 1, weighs almost nothing, so the lattice with more lines, the
+/// tile's, makes the higher autocorrelation peaks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Whiten {
+    pub radius: usize,
+    pub floor: f64,
+    pub cap: f64,
+}
+
+/// The whitening measured in `results/2026-12-01-sync-periodic.md`: a ring out to 6 bins,
+/// floor 3, cap 20.
+pub const WHITEN: Whiten = Whiten { radius: 6, floor: 3.0, cap: 20.0 };
+
+/// The absolute score floor used with [`WHITEN`] in `results/2026-12-01-sync-periodic.md`.
+pub const MIN_SCORE: f64 = 0.015;
+
+/// A map estimated from the lattice and the mean normalized autocorrelation at its lattice
+/// points (1 for a pattern that is exactly periodic on it and carries all the variance).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Estimate {
+    /// `[a, b, c, d]`: a point `(x, y)` of the undistorted image, relative to its centre,
+    /// lies at `(a x + b y, c x + d y)` relative to the centre of the given plane.
+    pub map: [f64; 4],
+    pub score: f64,
+}
+
+// ---------------------------------------------------------------------------------------
+// FFT
+
+/// In-place radix-2 FFT of the complex sequence `(re, im)`, whose length must be a power of
+/// two. The forward transform is `X_k = Σ_j x_j e^{−2πi jk / n}`; the inverse uses `+` and
+/// divides by `n`. Twiddle factors are computed once per call with `sin_cos`, not by
+/// recurrence.
+pub fn fft(re: &mut [f64], im: &mut [f64], inverse: bool) {
+    let n = re.len();
+    assert_eq!(im.len(), n, "real and imaginary parts differ in length");
+    assert!(n.is_power_of_two(), "the length must be a power of two");
+    if n < 2 {
+        return;
+    }
+    let bits = n.trailing_zeros();
+    for i in 0..n {
+        let j = i.reverse_bits() >> (usize::BITS - bits);
+        if j > i {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+    let sign = if inverse { 1.0 } else { -1.0 };
+    let twiddles: Vec<(f64, f64)> = (0..n / 2)
+        .map(|k| {
+            let (s, c) = (sign * 2.0 * core::f64::consts::PI * k as f64 / n as f64).sin_cos();
+            (c, s)
+        })
+        .collect();
+    let mut len = 2;
+    while len <= n {
+        let half = len / 2;
+        let step = n / len;
+        for start in (0..n).step_by(len) {
+            for k in 0..half {
+                let (c, s) = twiddles[k * step];
+                let (a, b) = (start + k, start + k + half);
+                let tr = re[b] * c - im[b] * s;
+                let ti = re[b] * s + im[b] * c;
+                re[b] = re[a] - tr;
+                im[b] = im[a] - ti;
+                re[a] += tr;
+                im[a] += ti;
+            }
+        }
+        len *= 2;
+    }
+    if inverse {
+        let f = 1.0 / n as f64;
+        re.iter_mut().for_each(|v| *v *= f);
+        im.iter_mut().for_each(|v| *v *= f);
+    }
+}
+
+/// [`fft`] of an `nx × ny` row-major array: every row, then every column.
+fn fft2(re: &mut [f64], im: &mut [f64], nx: usize, ny: usize, inverse: bool) {
+    for y in 0..ny {
+        let r = y * nx..(y + 1) * nx;
+        fft(&mut re[r.clone()], &mut im[r], inverse);
+    }
+    let (mut cr, mut ci) = (vec![0f64; ny], vec![0f64; ny]);
+    for x in 0..nx {
+        for y in 0..ny {
+            cr[y] = re[y * nx + x];
+            ci[y] = im[y * nx + x];
+        }
+        fft(&mut cr, &mut ci, inverse);
+        for y in 0..ny {
+            re[y * nx + x] = cr[y];
+            im[y * nx + x] = ci[y];
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Autocorrelation
+
+/// The normalized autocorrelation of a plane for lags `(dx, dy)` with `|dx|, |dy| ≤ max_lag`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Autocorrelation {
+    pub max_lag: usize,
+    /// `(2 · max_lag + 1)²` values, row-major, lag `(−max_lag, −max_lag)` first.
+    pub values: Vec<f64>,
+}
+
+impl Autocorrelation {
+    /// The value at an integer lag, or `None` outside the computed range.
+    pub fn at(&self, dx: i64, dy: i64) -> Option<f64> {
+        let l = self.max_lag as i64;
+        (dx.abs() <= l && dy.abs() <= l).then(|| self.values[((dy + l) * (2 * l + 1) + dx + l) as usize])
+    }
+
+    /// Bilinear interpolation between integer lags; `None` outside the computed range.
+    fn interpolate(&self, x: f64, y: f64) -> Option<f64> {
+        let (x0, y0) = (x.floor(), y.floor());
+        let (fx, fy) = (x - x0, y - y0);
+        let (x0, y0) = (x0 as i64, y0 as i64);
+        let v = |dx, dy| self.at(x0 + dx, y0 + dy);
+        let top = v(0, 0)? * (1.0 - fx) + v(1, 0)? * fx;
+        let bottom = v(0, 1)? * (1.0 - fx) + v(1, 1)? * fx;
+        Some(top * (1.0 - fy) + bottom * fy)
+    }
+
+    /// The largest value among the integer lags next to `q` (the 3 × 3 around its rounding),
+    /// refined to sub-pixel precision by a parabola through the maximum and its two
+    /// neighbours along each axis (the offset clamped to ±0.5). `None` if the 3 × 3 or a
+    /// neighbour of its maximum is outside the computed range.
+    pub fn peak_near(&self, q: (f64, f64)) -> Option<((f64, f64), f64)> {
+        let (qx, qy) = (q.0.round() as i64, q.1.round() as i64);
+        let mut best: Option<(i64, i64, f64)> = None;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let v = self.at(qx + dx, qy + dy)?;
+                if best.is_none_or(|b| v > b.2) {
+                    best = Some((qx + dx, qy + dy, v));
+                }
+            }
+        }
+        let (bx, by, v0) = best?;
+        let offset = |m: f64, p: f64| {
+            let denom = m - 2.0 * v0 + p;
+            if denom < 0.0 {
+                ((m - p) / (2.0 * denom)).clamp(-0.5, 0.5)
+            } else {
+                0.0
+            }
+        };
+        let ox = offset(self.at(bx - 1, by)?, self.at(bx + 1, by)?);
+        let oy = offset(self.at(bx, by - 1)?, self.at(bx, by + 1)?);
+        Some(((bx as f64 + ox, by as f64 + oy), v0))
+    }
+}
+
+/// The autocorrelation `R(L) = Σ_p x(p) x(p + L) / overlap(L)` of `values` (a `width ×
+/// height` plane, row-major) after subtracting its mean, divided by `R(0)`, for lags up to
+/// `max_lag` along each axis. `overlap(L) = (width − |L_x|) (height − |L_y|)` is the number
+/// of products in the sum. Computed with a zero-padded FFT of size at least
+/// `(width + max_lag) × (height + max_lag)`, so there is no wrap-around. `None` if the plane
+/// is constant.
+pub fn autocorrelation(values: &[f64], width: usize, height: usize, max_lag: usize) -> Option<Autocorrelation> {
+    autocorrelation_with(values, width, height, max_lag, None)
+}
+
+/// [`autocorrelation`], with the power spectrum whitened by `whiten` if it is given.
+pub fn autocorrelation_with(
+    values: &[f64],
+    width: usize,
+    height: usize,
+    max_lag: usize,
+    whiten: Option<Whiten>,
+) -> Option<Autocorrelation> {
+    assert_eq!(values.len(), width * height, "buffer size does not match the image");
+    assert!(max_lag < width && max_lag < height, "the lag must be smaller than the image");
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
+    let (nx, ny) = ((width + max_lag).next_power_of_two(), (height + max_lag).next_power_of_two());
+    let mut re = vec![0f64; nx * ny];
+    let mut im = vec![0f64; nx * ny];
+    for y in 0..height {
+        for x in 0..width {
+            re[y * nx + x] = values[y * width + x] - mean;
+        }
+    }
+    fft2(&mut re, &mut im, nx, ny, false);
+    for (r, i) in re.iter_mut().zip(im.iter_mut()) {
+        *r = *r * *r + *i * *i;
+        *i = 0.0;
+    }
+    if let Some(w) = whiten {
+        whiten_power(&mut re, nx, ny, w);
+    }
+    fft2(&mut re, &mut im, nx, ny, true);
+    let l = max_lag as i64;
+    let side = 2 * max_lag + 1;
+    let mut out = Vec::with_capacity(side * side);
+    for dy in -l..=l {
+        for dx in -l..=l {
+            let raw = re[dy.rem_euclid(ny as i64) as usize * nx + dx.rem_euclid(nx as i64) as usize];
+            let overlap = ((width as i64 - dx.abs()) * (height as i64 - dy.abs())) as f64;
+            out.push(raw / overlap);
+        }
+    }
+    let zero = out[max_lag * side + max_lag];
+    if zero <= 0.0 {
+        return None;
+    }
+    out.iter_mut().for_each(|v| *v /= zero);
+    Some(Autocorrelation { max_lag, values: out })
+}
+
+/// The weights of [`Whiten`] in place of the `nx × ny` power spectrum `power`: each bin's
+/// ratio to the mean of its ring (indices wrapping around), minus `floor`, clamped to
+/// `[0, cap]`; a bin whose ring has no power becomes 0. Box sums are separable running sums,
+/// rows first, in a fixed order.
+fn whiten_power(power: &mut [f64], nx: usize, ny: usize, w: Whiten) {
+    let r = w.radius.clamp(2, (nx.min(ny) - 1) / 2);
+    let box_sums = |src: &[f64], r: usize| -> Vec<f64> {
+        // Sums over `[i − r, i + r]` (wrapping) along lines of `len` values `step` apart;
+        // `count` lines starting `stride` apart.
+        let line_sums = |src: &[f64], len: usize, count: usize, stride: usize, step: usize| -> Vec<f64> {
+            let mut out = vec![0f64; src.len()];
+            for line in 0..count {
+                let at = |i: usize| line * stride + i * step;
+                let mut sum: f64 = (0..=2 * r).map(|k| src[at((k + len - r) % len)]).sum();
+                for i in 0..len {
+                    out[at(i)] = sum;
+                    sum += src[at((i + r + 1) % len)] - src[at((i + len - r) % len)];
+                }
+            }
+            out
+        };
+        let rows = line_sums(src, nx, ny, nx, 1);
+        line_sums(&rows, ny, nx, 1, nx)
+    };
+    let outer = box_sums(power, r);
+    let inner = box_sums(power, 1);
+    let n = ((2 * r + 1) * (2 * r + 1) - 9) as f64;
+    for ((p, o), i) in power.iter_mut().zip(&outer).zip(&inner) {
+        let mean = (o - i) / n;
+        *p = if mean > 0.0 { (*p / mean - w.floor).clamp(0.0, w.cap) } else { 0.0 };
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Lattice
+
+fn det(m: [f64; 4]) -> f64 {
+    m[0] * m[3] - m[1] * m[2]
+}
+
+/// Lagrange (Gauss) reduction of a basis of a plane lattice: on return `|a| ≤ |b|` and
+/// `|a · b| ≤ |a|² / 2`, so `a` is a shortest nonzero vector and `b` a shortest one
+/// independent of it.
+fn reduce(mut a: (f64, f64), mut b: (f64, f64)) -> ((f64, f64), (f64, f64)) {
+    let norm = |v: (f64, f64)| v.0 * v.0 + v.1 * v.1;
+    for _ in 0..64 {
+        if norm(a) > norm(b) {
+            core::mem::swap(&mut a, &mut b);
+        }
+        let m = ((a.0 * b.0 + a.1 * b.1) / norm(a)).round();
+        if m == 0.0 {
+            break;
+        }
+        b = (b.0 - m * a.0, b.1 - m * a.1);
+    }
+    (a, b)
+}
+
+/// The map whose columns are the basis vectors `a / period` and `b / period`, choosing
+/// among the eight bases `(±a, ±b)` and `(±b, ±a)` of the same lattice the one with a
+/// positive determinant that is nearest to a rotation-free, scale-free identity: the
+/// smallest `‖M / √det M − I‖`. For a map within 45° of a scaled identity this undoes the
+/// ambiguity of the square tile's symmetry.
+fn orient(a: (f64, f64), b: (f64, f64), period: f64) -> [f64; 4] {
+    let mut best: Option<(f64, [f64; 4])> = None;
+    for (u, v) in [(a, b), (b, a)] {
+        for (su, sv) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+            let m = [su * u.0 / period, sv * v.0 / period, su * u.1 / period, sv * v.1 / period];
+            let d = det(m);
+            if d <= 0.0 {
+                continue;
+            }
+            let s = d.sqrt();
+            let dist = (m[0] / s - 1.0).powi(2) + (m[1] / s).powi(2) + (m[2] / s).powi(2) + (m[3] / s - 1.0).powi(2);
+            if best.is_none_or(|(b, _)| dist < b) {
+                best = Some((dist, m));
+            }
+        }
+    }
+    best.expect("a basis of two independent vectors has a positive orientation").1
+}
+
+/// Lattice points `n ≠ 0` with `n_y > 0` or `n_y = 0 < n_x` (one of each pair `±n`), whose
+/// image `period · M n` lies within `radius`.
+fn lattice_points(m: [f64; 4], period: f64, radius: f64) -> Vec<(f64, f64)> {
+    let s = det(m).abs().sqrt().max(1e-9);
+    let reach = (radius / (period * s) * 2.0).ceil() as i64 + 1;
+    let mut points = Vec::new();
+    for j in 0..=reach {
+        for i in -reach..=reach {
+            if j == 0 && i <= 0 {
+                continue;
+            }
+            let (x, y) = (period * (m[0] * i as f64 + m[1] * j as f64), period * (m[2] * i as f64 + m[3] * j as f64));
+            if x * x + y * y <= radius * radius {
+                points.push((i as f64, j as f64));
+            }
+        }
+    }
+    points
+}
+
+/// Refines `m` by weighted least squares on the sub-pixel peaks near its lattice points:
+/// `period · M = (Σ w p nᵀ)(Σ w n nᵀ)⁻¹`, `w` the peak value (at least 0). The radius grows
+/// in steps of one period, so that each step predicts the next peaks to within the 3 × 3
+/// search of [`Autocorrelation::peak_near`].
+fn refine(r: &Autocorrelation, mut m: [f64; 4], period: f64, max_radius: f64) -> Option<[f64; 4]> {
+    let mut radius = 1.5 * period * det(m).abs().sqrt();
+    loop {
+        for _ in 0..2 {
+            let (mut snn, mut spn) = ([0f64; 4], [0f64; 4]);
+            for (i, j) in lattice_points(m, period, radius) {
+                let q = (period * (m[0] * i + m[1] * j), period * (m[2] * i + m[3] * j));
+                let Some(((px, py), v)) = r.peak_near(q) else { continue };
+                let w = v.max(0.0);
+                snn = [snn[0] + w * i * i, snn[1] + w * i * j, snn[2] + w * j * i, snn[3] + w * j * j];
+                spn = [spn[0] + w * px * i, spn[1] + w * px * j, spn[2] + w * py * i, spn[3] + w * py * j];
+            }
+            let d = det(snn);
+            if !(d > 1e-12 * (snn[0] + snn[3]).powi(2)) {
+                return None;
+            }
+            let inv = [snn[3] / d, -snn[1] / d, -snn[2] / d, snn[0] / d];
+            m = [
+                (spn[0] * inv[0] + spn[1] * inv[2]) / period,
+                (spn[0] * inv[1] + spn[1] * inv[3]) / period,
+                (spn[2] * inv[0] + spn[3] * inv[2]) / period,
+                (spn[2] * inv[1] + spn[3] * inv[3]) / period,
+            ];
+        }
+        if radius >= max_radius {
+            return Some(m);
+        }
+        radius = (radius + period).min(max_radius);
+    }
+}
+
+/// The mean of `r` at the lattice points of `m` within `radius` (bilinear between lags).
+fn lattice_score(r: &Autocorrelation, m: [f64; 4], period: f64, radius: f64) -> f64 {
+    let pts = lattice_points(m, period, radius);
+    let values: Vec<f64> = pts
+        .iter()
+        .filter_map(|&(i, j)| r.interpolate(period * (m[0] * i + m[1] * j), period * (m[2] * i + m[3] * j)))
+        .collect();
+    if values.is_empty() {
+        f64::NEG_INFINITY
+    } else {
+        values.iter().sum::<f64>() / values.len() as f64
+    }
+}
+
+/// Peaks considered for the coarse basis.
+pub const PEAKS: usize = 8;
+/// Two maps closer than this in every entry count as the same.
+const SAME_MAP: f64 = 2e-3;
+
+/// What the estimate of [`estimate`] looked at: the autocorrelation of the window, the
+/// peaks it took the coarse bases from, and every refined map in range, best score first,
+/// before the relative-score floor, the deduplication and the limit of `sync.candidates`.
+/// For diagnosis (`results/2026-12-01-sync-periodic.md`); [`estimate`] selects from it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lattices {
+    pub autocorrelation: Autocorrelation,
+    /// The tile period `8c` in pixels.
+    pub period: f64,
+    /// The radius of the lattice points used by the refinement and the score.
+    pub radius: f64,
+    /// `(value, dx, dy)` of the [`PEAKS`] highest local maxima in the annulus of lengths
+    /// `[min_scale, max_scale] · 8c` ± 1 pixel, highest first.
+    pub peaks: Vec<(f64, i64, i64)>,
+    /// Every refined map in range, best score first.
+    pub found: Vec<Estimate>,
+}
+
+impl Lattices {
+    /// The score of [`estimate`] for an arbitrary map: the mean autocorrelation at its
+    /// lattice points within [`Lattices::radius`].
+    pub fn score(&self, m: [f64; 4]) -> f64 {
+        lattice_score(&self.autocorrelation, m, self.period, self.radius)
+    }
+
+    /// The autocorrelation peaks next to the two basis vectors `8c · M e₁` and `8c · M e₂`
+    /// (the largest lag in the 3 × 3 around each), as `((x, y), value)`.
+    pub fn basis_peaks(&self, m: [f64; 4]) -> [Option<((f64, f64), f64)>; 2] {
+        let p = self.period;
+        [self.autocorrelation.peak_near((p * m[0], p * m[2])), self.autocorrelation.peak_near((p * m[1], p * m[3]))]
+    }
+}
+
+/// Steps 1 to 3 of [`estimate`]: `None` if the window is too small for the lags, no
+/// candidate is asked for, or the window is constant.
+pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &Sync) -> Option<Lattices> {
+    assert_eq!(plane.len(), width * height, "buffer size does not match the image");
+    let period = (TILE * chip) as f64;
+    let (ww, wh) = (width.min(sync.window), height.min(sync.window));
+    let max_lag = (ww.min(wh) / 3).max((1.5 * sync.max_scale * period).ceil() as usize + 2);
+    if max_lag + 2 >= ww.min(wh) || sync.candidates == 0 {
+        return None;
+    }
+    let (x0, y0) = ((width - ww) / 2, (height - wh) / 2);
+    let window: Vec<u8> = (0..wh).flat_map(|y| plane[(y0 + y) * width + x0..][..ww].iter().copied()).collect();
+    let filtered = prefilter(&window, ww, wh, chip, Prefilter::Wiener);
+    let r = autocorrelation_with(&filtered, ww, wh, max_lag, sync.whiten)?;
+
+    let (lo, hi) = (sync.min_scale * period - 1.0, sync.max_scale * period + 1.0);
+    let l = max_lag as i64 - 1;
+    let mut peaks: Vec<(f64, i64, i64)> = Vec::new();
+    for dy in 0..=l {
+        for dx in -l..=l {
+            if dy == 0 && dx <= 0 {
+                continue;
+            }
+            let dist = ((dx * dx + dy * dy) as f64).sqrt();
+            if dist < lo || dist > hi {
+                continue;
+            }
+            let v = r.at(dx, dy).expect("within the range");
+            let local_max = (-1..=1)
+                .flat_map(|j| (-1..=1).map(move |i| (i, j)))
+                .filter(|&(i, j)| (i, j) != (0, 0))
+                .all(|(i, j)| r.at(dx + i, dy + j).is_some_and(|n| v > n));
+            if local_max {
+                peaks.push((v, dx, dy));
+            }
+        }
+    }
+    peaks.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    peaks.truncate(PEAKS);
+
+    let radius = max_lag as f64 - 2.0;
+    let (s_lo, s_hi) = (sync.min_scale, sync.max_scale);
+    let mut found: Vec<Estimate> = Vec::new();
+    for i in 0..peaks.len() {
+        for j in i + 1..peaks.len() {
+            let a = (peaks[i].1 as f64, peaks[i].2 as f64);
+            let b = (peaks[j].1 as f64, peaks[j].2 as f64);
+            if (a.0 * b.1 - a.1 * b.0).abs() < 0.5 * (a.0.hypot(a.1) * b.0.hypot(b.1)) {
+                continue; // nearly collinear: no lattice, or a poorly conditioned one
+            }
+            let (a, b) = reduce(a, b);
+            let coarse = orient(a, b, period);
+            let Some(m) = refine(&r, coarse, period, radius) else { continue };
+            let (u, v) = reduce((m[0], m[2]), (m[1], m[3]));
+            let in_range = |len: f64| len >= s_lo && len <= s_hi;
+            let d = det(m);
+            if !(in_range(u.0.hypot(u.1)) && in_range(v.0.hypot(v.1)) && d >= s_lo * s_lo && d <= s_hi * s_hi) {
+                continue;
+            }
+            found.push(Estimate { map: m, score: lattice_score(&r, m, period, radius) });
+        }
+    }
+    found.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.map.partial_cmp(&b.map).unwrap_or(core::cmp::Ordering::Equal)));
+    Some(Lattices { autocorrelation: r, period, radius, peaks, found })
+}
+
+/// Estimates up to `sync.candidates` maps from the tile lattice of `plane` (`width ×
+/// height`, row-major), best first, leaving out maps within [`SAME_MAP`] of the identity
+/// (which [`detect_synced`] always tries).
+///
+/// 1. The central `window × window` pixels (at most) are filtered with
+///    [`Prefilter::Wiener`] and their [`autocorrelation`] is taken up to a lag of a third of
+///    the window side (at least `1.5 · max_scale · 8c + 2`).
+/// 2. The [`PEAKS`] highest local maxima (above their eight neighbours) whose distance from
+///    lag 0 is within `[min_scale, max_scale] · 8c` ± 1 pixel, one of each pair `±L`.
+/// 3. Every pair of them spans a lattice; it is reduced ([`reduce`]), oriented ([`orient`]),
+///    refined ([`refine`]) and kept if its reduced basis lengths and determinant are within
+///    the scale range. Its score is the mean autocorrelation at its lattice points.
+/// 4. Maps are sorted by score; those below `min_relative_score` times the best score or
+///    below `min_score`, and those within [`SAME_MAP`] of a better one, are dropped.
+pub fn estimate(plane: &[u8], width: usize, height: usize, chip: usize, sync: &Sync) -> Vec<Estimate> {
+    let Some(lat) = lattices(plane, width, height, chip, sync) else { return Vec::new() };
+    let floor = lat.found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
+    let mut out: Vec<Estimate> = Vec::new();
+    for e in lat.found {
+        if e.score < floor {
+            break;
+        }
+        if !same_map(e.map, IDENTITY) && !out.iter().any(|o| same_map(o.map, e.map)) && out.len() < sync.candidates {
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// Two maps within [`SAME_MAP`] of each other in every entry.
+pub fn same_map(p: [f64; 4], q: [f64; 4]) -> bool {
+    p.iter().zip(&q).all(|(x, y)| (x - y).abs() < SAME_MAP)
+}
+
+// ---------------------------------------------------------------------------------------
+// Undoing the map
+
+/// Resamples `plane` (`width × height`) to undo `map`: output pixel centre `q`, relative to
+/// the output centre, samples the plane bilinearly at `map · q` relative to the plane's
+/// centre, and the result is rounded to 8 bits. The output is the largest rectangle, of the
+/// plane's aspect at scale `1 / √det`, whose corners map inside the plane; samples within
+/// half a pixel of the edge take the edge value. Returns it with its width and height.
+pub fn warp(plane: &[u8], width: usize, height: usize, map: [f64; 4]) -> (Vec<u8>, usize, usize) {
+    assert_eq!(plane.len(), width * height, "buffer size does not match the image");
+    let d = det(map);
+    assert!(d > 0.0 && d.is_finite(), "the map must preserve orientation");
+    let s = d.sqrt();
+    let (cx, cy) = (width as f64 / 2.0, height as f64 / 2.0);
+    let (ax, ay) = (cx / s, cy / s);
+    let mut t: f64 = 1.0;
+    for (sx, sy) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+        let (px, py) = (map[0] * sx * ax + map[1] * sy * ay, map[2] * sx * ax + map[3] * sy * ay);
+        if px != 0.0 {
+            t = t.min(cx / px.abs());
+        }
+        if py != 0.0 {
+            t = t.min(cy / py.abs());
+        }
+    }
+    let (ow, oh) = ((2.0 * t * ax).floor() as usize, (2.0 * t * ay).floor() as usize);
+    let mut out = Vec::with_capacity(ow * oh);
+    let (ocx, ocy) = (ow as f64 / 2.0, oh as f64 / 2.0);
+    let sample = |x: f64, y: f64| -> f64 {
+        let x = x.clamp(0.0, (width - 1) as f64);
+        let y = y.clamp(0.0, (height - 1) as f64);
+        let (x0, y0) = (x.floor() as usize, y.floor() as usize);
+        let (x1, y1) = ((x0 + 1).min(width - 1), (y0 + 1).min(height - 1));
+        let (fx, fy) = (x - x0 as f64, y - y0 as f64);
+        let p = |x: usize, y: usize| plane[y * width + x] as f64;
+        let top = p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx;
+        let bottom = p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx;
+        top * (1.0 - fy) + bottom * fy
+    };
+    for y in 0..oh {
+        let qy = y as f64 + 0.5 - ocy;
+        for x in 0..ow {
+            let qx = x as f64 + 0.5 - ocx;
+            let (px, py) = (cx + map[0] * qx + map[1] * qy, cy + map[2] * qx + map[3] * qy);
+            out.push(sample(px - 0.5, py - 0.5).round() as u8);
+        }
+    }
+    (out, ow, oh)
+}
+
+/// The largest score-weighted RMS difference between the local maps and the fitted
+/// homography's Jacobians that [`estimate_homography`] accepts.
+pub const MAX_FIT_RMS: f64 = 0.01;
+
+/// A plane homography fixing the centre: a point `x` of the undistorted image, relative to
+/// its centre, lies at `A x / (1 + gᵀ x)` relative to the centre of the given plane. Its
+/// Jacobian at the centre is `A`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Homography {
+    /// `[a, b, c, d]`, row-major, as [`Estimate::map`].
+    pub a: [f64; 4],
+    pub g: [f64; 2],
+}
+
+impl Homography {
+    /// The undistorted point that lands at `y` (relative to the plane centre):
+    /// `x = (A − y gᵀ)⁻¹ y`; `None` where that matrix is singular.
+    fn source(&self, y: (f64, f64)) -> Option<(f64, f64)> {
+        let [a, b, c, d] = self.a;
+        let m = [a - y.0 * self.g[0], b - y.0 * self.g[1], c - y.1 * self.g[0], d - y.1 * self.g[1]];
+        let det = m[0] * m[3] - m[1] * m[2];
+        if det.abs() < 1e-12 {
+            return None;
+        }
+        Some(((m[3] * y.0 - m[1] * y.1) / det, (m[0] * y.1 - m[2] * y.0) / det))
+    }
+
+    /// The Jacobian of the map at the undistorted point that lands at `y`:
+    /// `(A − y gᵀ) / (1 + gᵀ x)`.
+    pub fn jacobian_at(&self, y: (f64, f64)) -> Option<[f64; 4]> {
+        let x = self.source(y)?;
+        let s = 1.0 + self.g[0] * x.0 + self.g[1] * x.1;
+        if s <= 0.0 {
+            return None;
+        }
+        let [a, b, c, d] = self.a;
+        Some([(a - y.0 * self.g[0]) / s, (b - y.0 * self.g[1]) / s, (c - y.1 * self.g[0]) / s, (d - y.1 * self.g[1]) / s])
+    }
+
+    /// The image of the undistorted point `x` (relative to the centres); `None` behind the
+    /// horizon (`1 + gᵀ x ≤ 0`).
+    pub fn apply(&self, x: (f64, f64)) -> Option<(f64, f64)> {
+        let s = 1.0 + self.g[0] * x.0 + self.g[1] * x.1;
+        if s <= 0.0 {
+            return None;
+        }
+        let [a, b, c, d] = self.a;
+        Some(((a * x.0 + b * x.1) / s, (c * x.0 + d * x.1) / s))
+    }
+}
+
+/// The local lattice maps of an `n × n` grid of windows and the homography fitted to them
+/// (spec section 15, "Perspective").
+///
+/// Windows of side `⌊2 · min(W, H) / (n + 1)⌋`, overlapping by half, cover the plane. In each,
+/// the lattice is estimated as in [`estimate`] (steps 1 to 6, with `sync`'s whitening, but
+/// without its window limit or candidate count), and among the refined maps with a score
+/// of at least `sync.min_score` and `sync.min_relative_score` of the window's best, the
+/// one nearest (Frobenius norm) to the best map of the whole plane is kept. A window
+/// centred at `y_i` (relative to the plane centre) with map `J_i` constrains the
+/// homography's Jacobian there. `A` and `g` minimize `Σ s_i ‖J(y_i) − J_i‖²`, with `s_i`
+/// the window's score, by Gauss–Newton from `A` = the whole plane's map and `g = 0`
+/// (at most 20 iterations, numerical derivatives, stopping when a step does not lower the
+/// residual). The fit needs at least 3 windows; it is rejected if the score-weighted RMS of
+/// the residual entries exceeds [`MAX_FIT_RMS`] (the local maps do not agree on one
+/// homography) or if its `√det A` leaves `[min_scale, max_scale]`.
+/// Returns the local maps `(y_i, J_i, s_i)` and the fit.
+#[allow(clippy::type_complexity)]
+pub fn estimate_homography(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    sync: &Sync,
+) -> (Vec<((f64, f64), [f64; 4], f64)>, Option<Homography>) {
+    let n = sync.windows;
+    let mut local = Vec::new();
+    if n < 2 {
+        return (local, None);
+    }
+    let Some(reference) = lattices(plane, width, height, chip, sync).and_then(|l| l.found.first().copied()) else {
+        return (local, None);
+    };
+    let side = 2 * width.min(height) / (n + 1);
+    let step = |extent: usize| if n > 1 { (extent - side) as f64 / (n - 1) as f64 } else { 0.0 };
+    let (sx, sy) = (step(width), step(height));
+    for j in 0..n {
+        for i in 0..n {
+            let (x0, y0) = ((i as f64 * sx).round() as usize, (j as f64 * sy).round() as usize);
+            let mut sub = Vec::with_capacity(side * side);
+            for y in y0..y0 + side {
+                sub.extend_from_slice(&plane[y * width + x0..y * width + x0 + side]);
+            }
+            let Some(lat) = lattices(&sub, side, side, chip, &Sync { window: side, ..*sync }) else { continue };
+            let floor = lat.found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
+            let near = lat.found.iter().filter(|e| e.score >= floor).min_by(|p, q| {
+                frobenius(p.map, reference.map).total_cmp(&frobenius(q.map, reference.map)).then(q.score.total_cmp(&p.score))
+            });
+            if let Some(e) = near {
+                let c = (x0 as f64 + side as f64 / 2.0 - width as f64 / 2.0, y0 as f64 + side as f64 / 2.0 - height as f64 / 2.0);
+                local.push((c, e.map, e.score));
+            }
+        }
+    }
+    if local.len() < 3 {
+        return (local, None);
+    }
+    let residuals = |h: &Homography| -> Option<Vec<f64>> {
+        let mut r = Vec::with_capacity(4 * local.len());
+        for &(y, m, w) in &local {
+            let j = h.jacobian_at(y)?;
+            r.extend((0..4).map(|k| w.sqrt() * (j[k] - m[k])));
+        }
+        Some(r)
+    };
+    let unpack = |p: &[f64; 6]| Homography { a: [p[0], p[1], p[2], p[3]], g: [p[4], p[5]] };
+    let mut p = [reference.map[0], reference.map[1], reference.map[2], reference.map[3], 0.0, 0.0];
+    let Some(mut r) = residuals(&unpack(&p)) else { return (local, None) };
+    for _ in 0..20 {
+        // Columns of the Jacobian of the residuals, by forward differences.
+        let mut cols = Vec::with_capacity(6);
+        for k in 0..6 {
+            let eps = if k < 4 { 1e-6 } else { 1e-9 };
+            let mut q = p;
+            q[k] += eps;
+            let Some(rq) = residuals(&unpack(&q)) else { return (local, None) };
+            cols.push(rq.iter().zip(&r).map(|(a, b)| (a - b) / eps).collect::<Vec<f64>>());
+        }
+        // Normal equations (JᵀJ) δ = −Jᵀ r, scaled per column for conditioning.
+        let scale: Vec<f64> = cols.iter().map(|c| c.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-300)).collect();
+        let mut m = [[0f64; 7]; 6];
+        for a in 0..6 {
+            for b in 0..6 {
+                m[a][b] = cols[a].iter().zip(&cols[b]).map(|(x, y)| x * y).sum::<f64>() / (scale[a] * scale[b]);
+            }
+            m[a][6] = -cols[a].iter().zip(&r).map(|(x, y)| x * y).sum::<f64>() / scale[a];
+        }
+        let Some(delta) = solve6(m) else { return (local, None) };
+        let mut q = p;
+        for k in 0..6 {
+            q[k] += delta[k] / scale[k];
+        }
+        let Some(rq) = residuals(&unpack(&q)) else { return (local, None) };
+        let (old, new) = (r.iter().map(|v| v * v).sum::<f64>(), rq.iter().map(|v| v * v).sum::<f64>());
+        // A step that does not lower the residual ends the iteration at the last point.
+        if new >= old {
+            break;
+        }
+        p = q;
+        r = rq;
+    }
+    let h = unpack(&p);
+    let s = det(h.a).max(0.0).sqrt();
+    let weight: f64 = local.iter().map(|l| l.2).sum();
+    let rms = (r.iter().map(|v| v * v).sum::<f64>() / (4.0 * weight)).sqrt();
+    let ok = rms <= MAX_FIT_RMS && s >= sync.min_scale && s <= sync.max_scale && h.a.iter().chain(&h.g).all(|v| v.is_finite());
+    (local, ok.then_some(h))
+}
+
+fn frobenius(p: [f64; 4], q: [f64; 4]) -> f64 {
+    (0..4).map(|k| (p[k] - q[k]).powi(2)).sum::<f64>().sqrt()
+}
+
+/// Gaussian elimination with partial pivoting on a 6 × 7 augmented matrix.
+fn solve6(mut m: [[f64; 7]; 6]) -> Option<[f64; 6]> {
+    for c in 0..6 {
+        let piv = (c..6).max_by(|&a, &b| m[a][c].abs().total_cmp(&m[b][c].abs()))?;
+        if m[piv][c].abs() < 1e-12 {
+            return None;
+        }
+        m.swap(c, piv);
+        for r in 0..6 {
+            if r != c {
+                let f = m[r][c] / m[c][c];
+                for k in c..7 {
+                    m[r][k] -= f * m[c][k];
+                }
+            }
+        }
+    }
+    Some(core::array::from_fn(|k| m[k][6] / m[k][k]))
+}
+
+/// [`warp`] under a homography: output pixel centre `q`, relative to the output centre,
+/// samples the plane bilinearly at `H q` relative to the plane centre. The output is the
+/// largest rectangle of the plane's aspect at scale `1 / √det A` whose corners all map inside
+/// the plane (found by bisection on its size); a projective map takes the rectangle to the
+/// convex quadrilateral of its corners' images, so every sample is then inside. `None` if
+/// no rectangle of at least 2 × 2 pixels fits.
+pub fn warp_homography(plane: &[u8], width: usize, height: usize, h: &Homography) -> Option<(Vec<u8>, usize, usize)> {
+    assert_eq!(plane.len(), width * height, "buffer size does not match the image");
+    let d = det(h.a);
+    if !(d > 0.0 && d.is_finite()) {
+        return None;
+    }
+    let (cx, cy) = (width as f64 / 2.0, height as f64 / 2.0);
+    let (ax, ay) = (cx / d.sqrt(), cy / d.sqrt());
+    let fits = |t: f64| {
+        [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].iter().all(|&(sx, sy)| {
+            h.apply((sx * t * ax, sy * t * ay)).is_some_and(|(px, py)| px.abs() <= cx && py.abs() <= cy)
+        })
+    };
+    let (mut lo, mut hi) = (0.0f64, 1.5f64);
+    for _ in 0..50 {
+        let mid = (lo + hi) / 2.0;
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let (ow, oh) = ((2.0 * lo * ax).floor() as usize, (2.0 * lo * ay).floor() as usize);
+    if ow < 2 || oh < 2 {
+        return None;
+    }
+    let (ocx, ocy) = (ow as f64 / 2.0, oh as f64 / 2.0);
+    let mut out = Vec::with_capacity(ow * oh);
+    for y in 0..oh {
+        let qy = y as f64 + 0.5 - ocy;
+        for x in 0..ow {
+            let qx = x as f64 + 0.5 - ocx;
+            let (px, py) = h.apply((qx, qy))?;
+            let (sx, sy) = ((cx + px - 0.5).clamp(0.0, (width - 1) as f64), (cy + py - 0.5).clamp(0.0, (height - 1) as f64));
+            let (x0, y0) = (sx.floor() as usize, sy.floor() as usize);
+            let (x1, y1) = ((x0 + 1).min(width - 1), (y0 + 1).min(height - 1));
+            let (fx, fy) = (sx - x0 as f64, sy - y0 as f64);
+            let v = |x: usize, y: usize| plane[y * width + x] as f64;
+            let top = v(x0, y0) * (1.0 - fx) + v(x1, y0) * fx;
+            let bottom = v(x0, y1) * (1.0 - fx) + v(x1, y1) * fx;
+            out.push((top * (1.0 - fy) + bottom * fy).round() as u8);
+        }
+    }
+    Some((out, ow, oh))
+}
+
+/// The detection of [`crate::detect_prefiltered`] (or [`crate::detect_coded`] with a
+/// decoder) under the identity and the maps of [`estimate`].
+///
+/// For each map the plane is resampled with [`warp`] (the identity uses it as it is), and
+/// all `(8 · chip)²` phases are searched there. Counts are summed over the maps and each
+/// passing hypothesis records its map, so [`Detection::decide`] applies unchanged to all
+/// `(1 + maps) · (8 · chip)²` hypotheses. Returns the detection and the estimates.
+#[allow(clippy::too_many_arguments)]
+pub fn detect_synced(
+    key: &Key,
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    filter: Prefilter,
+    decoder: Option<&Decoder>,
+    sync: &Sync,
+) -> (Detection, Vec<Estimate>) {
+    let estimates = estimate(plane, width, height, chip, sync);
+    let mut d = Detection::empty();
+    let run = |p: &[u8], w: usize, h: usize| search(key, p, w, h, chip, filter, decoder);
+    for map in std::iter::once(IDENTITY).chain(estimates.iter().map(|e| e.map)) {
+        let found = if map == IDENTITY {
+            run(plane, width, height)
+        } else {
+            let (warped, w, h) = warp(plane, width, height, map);
+            run(&warped, w, h)
+        };
+        d.absorb(found, |p| crate::Passing { map, ..p });
+    }
+    if let (_, Some(h)) = estimate_homography(plane, width, height, chip, sync) {
+        if let Some((warped, w, hh)) = warp_homography(plane, width, height, &h) {
+            // Recorded by the homography's Jacobian at the centre, `A`.
+            d.absorb(run(&warped, w, hh), |p| crate::Passing { map: h.a, ..p });
+        }
+    }
+    (d, estimates)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SplitMix64, used only to draw test inputs.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+        fn unit(&mut self) -> f64 {
+            (self.next() >> 11) as f64 / (1u64 << 53) as f64
+        }
+    }
+
+    #[test]
+    fn fft_matches_a_direct_dft_and_inverts() {
+        let mut rng = Rng(0x5eed_0f0f);
+        for n in [1usize, 2, 4, 8, 64] {
+            let x: Vec<(f64, f64)> = (0..n).map(|_| (rng.unit() - 0.5, rng.unit() - 0.5)).collect();
+            let (mut re, mut im): (Vec<f64>, Vec<f64>) = x.iter().copied().unzip();
+            fft(&mut re, &mut im, false);
+            for k in 0..n {
+                let (mut sr, mut si) = (0.0, 0.0);
+                for (j, &(a, b)) in x.iter().enumerate() {
+                    let t = -2.0 * core::f64::consts::PI * (j * k) as f64 / n as f64;
+                    sr += a * t.cos() - b * t.sin();
+                    si += a * t.sin() + b * t.cos();
+                }
+                assert!((re[k] - sr).abs() < 1e-9 && (im[k] - si).abs() < 1e-9, "n {n} k {k}");
+            }
+            fft(&mut re, &mut im, true);
+            for (j, &(a, b)) in x.iter().enumerate() {
+                assert!((re[j] - a).abs() < 1e-12 && (im[j] - b).abs() < 1e-12, "n {n} j {j}");
+            }
+        }
+    }
+
+    /// The FFT path against the defining sum, on a non-square plane whose padded size is
+    /// not a multiple of its sides, at every lag.
+    #[test]
+    fn autocorrelation_matches_the_direct_sum() {
+        let mut rng = Rng(0x5eed_0a0c);
+        let (w, h, l) = (23usize, 17usize, 6usize);
+        let v: Vec<f64> = (0..w * h).map(|_| rng.unit() * 10.0).collect();
+        let r = autocorrelation(&v, w, h, l).unwrap();
+        let mean = v.iter().sum::<f64>() / v.len() as f64;
+        let direct = |dx: i64, dy: i64| {
+            let mut s = 0.0;
+            for y in 0..h as i64 {
+                for x in 0..w as i64 {
+                    let (x2, y2) = (x + dx, y + dy);
+                    if (0..w as i64).contains(&x2) && (0..h as i64).contains(&y2) {
+                        s += (v[(y * w as i64 + x) as usize] - mean) * (v[(y2 * w as i64 + x2) as usize] - mean);
+                    }
+                }
+            }
+            s / ((w as i64 - dx.abs()) * (h as i64 - dy.abs())) as f64
+        };
+        let zero = direct(0, 0);
+        for dy in -(l as i64)..=l as i64 {
+            for dx in -(l as i64)..=l as i64 {
+                let got = r.at(dx, dy).unwrap();
+                assert!((got - direct(dx, dy) / zero).abs() < 1e-10, "lag ({dx}, {dy})");
+            }
+        }
+        assert_eq!(r.at(l as i64 + 1, 0), None);
+        assert_eq!(autocorrelation(&[3.0; 64], 8, 8, 2), None, "a constant plane");
+    }
+
+    #[test]
+    fn reduction_and_orientation_pick_the_basis_nearest_the_identity() {
+        // A basis of the 8 × 8 lattice rotated by 10° (y down, x right), given in a skewed
+        // and reflected form.
+        let (c, s) = (10f64.to_radians().cos(), 10f64.to_radians().sin());
+        let (e1, e2) = ((8.0 * c, 8.0 * s), (-8.0 * s, 8.0 * c));
+        let a = (-e1.0 - 2.0 * e2.0, -e1.1 - 2.0 * e2.1);
+        let b = (e2.0 + e1.0, e2.1 + e1.1);
+        let (u, v) = reduce(a, b);
+        let m = orient(u, v, 8.0);
+        let want = [c, -s, s, c];
+        assert!(m.iter().zip(&want).all(|(x, y)| (x - y).abs() < 1e-12), "{m:?}");
+        // The sign of the angle is kept: −10° gives the transpose.
+        let m = orient((8.0 * c, -8.0 * s), (8.0 * s, 8.0 * c), 8.0);
+        assert!(m.iter().zip(&[c, s, -s, c]).all(|(x, y)| (x - y).abs() < 1e-12), "{m:?}");
+    }
+
+    /// A `side × side` plane: the pattern of `id` with chip size `chip` at amplitude `a`, as
+    /// a continuous function sampled at `c + M⁻¹ (q − c)` for every pixel centre `q` (so the
+    /// pattern appears distorted by `m`), plus uniform noise of ±`noise` around 128. Nearest
+    /// chip, no interpolation, so it does not share code with [`warp`].
+    fn distorted(id: u32, chip: usize, a: f64, noise: f64, side: usize, m: [f64; 4], seed: u64) -> Vec<u8> {
+        let s = rakkan_format::signs(&Key::poc(), id);
+        let d = det(m);
+        let inv = [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d];
+        let c = side as f64 / 2.0;
+        let mut rng = Rng(seed);
+        let mut out = Vec::with_capacity(side * side);
+        for y in 0..side {
+            for x in 0..side {
+                let (qx, qy) = (x as f64 + 0.5 - c, y as f64 + 0.5 - c);
+                // Shifted by a large multiple of the tile so that the coordinates stay positive.
+                let px = inv[0] * qx + inv[1] * qy + 4096.0 * chip as f64;
+                let py = inv[2] * qx + inv[3] * qy + 4096.0 * chip as f64;
+                let k = rakkan_format::position(px.floor() as usize, py.floor() as usize, chip);
+                let n = (rng.unit() * 2.0 - 1.0) * noise;
+                out.push((128.0 + a * s[k] as f64 + n).round().clamp(0.0, 255.0) as u8);
+            }
+        }
+        out
+    }
+
+    /// [`distorted`] under a homography: pixel centre `q` samples the pattern at `H⁻¹ q`,
+    /// with `H⁻¹` from the adjugate of the 3 × 3 matrix `[A 0; gᵀ 1]` (not from
+    /// [`Homography`]'s own methods).
+    fn distorted_h(id: u32, chip: usize, a: f64, noise: f64, side: usize, h: Homography, seed: u64) -> Vec<u8> {
+        let s = rakkan_format::signs(&Key::poc(), id);
+        let m = [h.a[0], h.a[1], 0.0, h.a[2], h.a[3], 0.0, h.g[0], h.g[1], 1.0];
+        let inv = [
+            m[4] * m[8] - m[5] * m[7],
+            m[2] * m[7] - m[1] * m[8],
+            m[1] * m[5] - m[2] * m[4],
+            m[5] * m[6] - m[3] * m[8],
+            m[0] * m[8] - m[2] * m[6],
+            m[2] * m[3] - m[0] * m[5],
+            m[3] * m[7] - m[4] * m[6],
+            m[1] * m[6] - m[0] * m[7],
+            m[0] * m[4] - m[1] * m[3],
+        ];
+        let c = side as f64 / 2.0;
+        let mut rng = Rng(seed);
+        let mut out = Vec::with_capacity(side * side);
+        for y in 0..side {
+            for x in 0..side {
+                let (qx, qy) = (x as f64 + 0.5 - c, y as f64 + 0.5 - c);
+                let z = inv[6] * qx + inv[7] * qy + inv[8];
+                let px = (inv[0] * qx + inv[1] * qy + inv[2]) / z + 4096.0 * chip as f64;
+                let py = (inv[3] * qx + inv[4] * qy + inv[5]) / z + 4096.0 * chip as f64;
+                let k = rakkan_format::position(px.floor() as usize, py.floor() as usize, chip);
+                let n = (rng.unit() * 2.0 - 1.0) * noise;
+                out.push((128.0 + a * s[k] as f64 + n).round().clamp(0.0, 255.0) as u8);
+            }
+        }
+        out
+    }
+
+    /// Noise yields no fit (the local maps disagree) or, if one, no detection.
+    #[test]
+    fn noise_is_not_detected_with_windows() {
+        let key = Key::poc();
+        let mut rng = Rng(0x5eed_0116);
+        let sync = Sync { windows: 3, ..Sync::default() };
+        for case in 0..4 {
+            let plane: Vec<u8> = (0..256 * 256).map(|_| (96.0 + rng.unit() * 64.0) as u8).collect();
+            let (d, _) = detect_synced(&key, &plane, 256, 256, 2, Prefilter::Wiener, None, &sync);
+            assert!(!matches!(d.decide(0.0), crate::Decision::Detected(_)), "case {case}");
+        }
+    }
+
+    /// The Jacobian of [`Homography::jacobian_at`] against central differences of
+    /// [`Homography::apply`] at the source point.
+    #[test]
+    fn homography_jacobian_matches_finite_differences() {
+        let h = Homography { a: [1.02, 0.03, -0.01, 0.97], g: [2e-4, -1.5e-4] };
+        for x in [(0.0, 0.0), (100.0, -80.0), (-200.0, 150.0)] {
+            let y = h.apply(x).unwrap();
+            let j = h.jacobian_at(y).unwrap();
+            let e = 1e-4;
+            let dx = |u: (f64, f64), v: (f64, f64)| ((u.0 - v.0) / (2.0 * e), (u.1 - v.1) / (2.0 * e));
+            let cx = dx(h.apply((x.0 + e, x.1)).unwrap(), h.apply((x.0 - e, x.1)).unwrap());
+            let cy = dx(h.apply((x.0, x.1 + e)).unwrap(), h.apply((x.0, x.1 - e)).unwrap());
+            assert!(near(j, [cx.0, cy.0, cx.1, cy.1], 1e-7), "{x:?}: {j:?} vs {cx:?} {cy:?}");
+        }
+    }
+
+    /// The windowed fit recovers a perspective distortion that one affine map cannot
+    /// describe (its Jacobian changes by about 6 % across the plane), and the detection
+    /// reads the mark under it where the affine synchronization alone does not.
+    #[test]
+    fn windows_recover_a_homography_and_read_under_it() {
+        let key = Key::poc();
+        let truth = Homography { a: [1.0, 0.0, 0.0, 1.0], g: [0.0, 2.5e-4] };
+        let side = 512;
+        let plane = distorted_h(0xC0FFEE, 2, 6.0, 12.0, side, truth, 9);
+        let sync = Sync { windows: 3, ..Sync::default() };
+        let (local, fit) = estimate_homography(&plane, side, side, 2, &sync);
+        assert!(local.len() >= 6, "{local:?}");
+        let fit = fit.expect("a fit");
+        assert!(near(fit.a, truth.a, 5e-3) && (fit.g[0] - truth.g[0]).abs() < 2e-5 && (fit.g[1] - truth.g[1]).abs() < 2e-5, "{fit:?}");
+        let affine = Sync::default();
+        let (d0, _) = detect_synced(&key, &plane, side, side, 2, Prefilter::Wiener, None, &affine);
+        let (d1, _) = detect_synced(&key, &plane, side, side, 2, Prefilter::Wiener, None, &sync);
+        assert!(!matches!(d0.decide(0.0), crate::Decision::Detected(_)), "{:?}", d0.decide(0.0));
+        assert_eq!(d1.decide(0.0), crate::Decision::Detected(0xC0FFEE));
+        assert!(d1.decodable > d0.decodable, "the homography adds one map of hypotheses");
+    }
+
+    fn rotation(degrees: f64) -> [f64; 4] {
+        let (s, c) = degrees.to_radians().sin_cos();
+        [c, -s, s, c]
+    }
+
+    fn near(m: [f64; 4], want: [f64; 4], tol: f64) -> bool {
+        m.iter().zip(&want).all(|(x, y)| (x - y).abs() < tol)
+    }
+
+    /// The best estimate is the map that was applied: a wrong axis (aspect along y instead
+    /// of x), a swapped sign of the angle, a transposed shear or a 90° turn would each be
+    /// at least 0.017 away in some entry.
+    #[test]
+    fn estimate_recovers_the_map_with_its_axis_and_sign() {
+        let maps = [
+            rotation(1.0),
+            rotation(-1.0),
+            rotation(7.0),
+            rotation(-7.0),
+            [1.1, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 1.1],
+            [1.0, 0.06, 0.0, 1.0],
+            [0.95, 0.0, 0.03, 1.02],
+        ];
+        for (i, m) in maps.into_iter().enumerate() {
+            let plane = distorted(0xC0FFEE, 2, 6.0, 12.0, 256, m, 40 + i as u64);
+            let e = estimate(&plane, 256, 256, 2, &Sync::default());
+            assert!(!e.is_empty() && near(e[0].map, m, 1e-3), "map {m:?}: {e:?}");
+        }
+    }
+
+    #[test]
+    fn rotated_mark_is_read_only_with_synchronization() {
+        let key = Key::poc();
+        let m = rotation(3.0);
+        let plane = distorted(0xC0FFEE, 2, 6.0, 12.0, 256, m, 7);
+        let plain = crate::detect_with(&key, &plane, 256, 256, 2);
+        assert!(!matches!(plain.decide(0.0), crate::Decision::Detected(_)), "{plain:?}");
+        let (d, e) = detect_synced(&key, &plane, 256, 256, 2, Prefilter::Wiener, None, &Sync::default());
+        assert_eq!(d.decide(0.0), crate::Decision::Detected(0xC0FFEE));
+        assert!(near(d.best().unwrap().map, m, 1e-3), "{:?}", d.best());
+        assert!(e.len() <= Sync::default().candidates);
+    }
+
+    /// Without a distortion the lattice is the identity, which is dropped from the
+    /// estimates, so the search is the plain one: the same detection, no extra hypotheses.
+    #[test]
+    fn undistorted_mark_adds_no_map() {
+        let key = Key::poc();
+        let plane = distorted(0xC0FFEE, 2, 6.0, 12.0, 256, IDENTITY, 8);
+        let (d, e) = detect_synced(&key, &plane, 256, 256, 2, Prefilter::Wiener, None, &Sync::default());
+        assert!(e.is_empty(), "{e:?}");
+        assert_eq!(d, crate::detect_prefiltered(&key, &plane, 256, 256, 2, Prefilter::Wiener));
+    }
+
+    #[test]
+    fn noise_is_not_detected_with_synchronization() {
+        let key = Key::poc();
+        for seed in 0..6 {
+            let mut rng = Rng(0x5eed_1000 + seed);
+            let plane: Vec<u8> = (0..192 * 192).map(|_| (100.0 + rng.unit() * 40.0) as u8).collect();
+            let (d, e) = detect_synced(&key, &plane, 192, 192, 2, Prefilter::Wiener, None, &Sync::default());
+            assert!(!matches!(d.decide(0.0), crate::Decision::Detected(_)), "seed {seed}: {d:?}");
+            assert!(e.len() <= 2);
+            assert_eq!(d.decodable % 256, 0);
+        }
+    }
+
+    /// `plane` with a strong check pattern of `period` pixels, turned by `degrees`, added
+    /// (±`contrast` around the plane, clamped): periodic content of a texture.
+    fn with_checks(plane: &[u8], side: usize, period: f64, degrees: f64, contrast: f64) -> Vec<u8> {
+        let (s, c) = degrees.to_radians().sin_cos();
+        let tau = core::f64::consts::TAU;
+        (0..side * side)
+            .map(|i| {
+                let (x, y) = ((i % side) as f64, (i / side) as f64);
+                let (u, v) = (c * x + s * y, -s * x + c * y);
+                let t = ((tau * u / period).sin() * (tau * v / period).sin() * 3.0).tanh();
+                (plane[i] as f64 + contrast * t).round().clamp(0.0, 255.0) as u8
+            })
+            .collect()
+    }
+
+    /// The failure of `results/2026-12-01-sync-periodic.md` and its countermeasure: a check
+    /// pattern whose period lies in the lattice range (15 pixels against the tile's 16)
+    /// outranks the tile's peaks in the plain autocorrelation, so the rotation of the mark is
+    /// not estimated; with the whitening of [`Whiten`] it is, and the mark is read.
+    #[test]
+    fn whitening_finds_the_tile_under_periodic_content() {
+        let key = Key::poc();
+        let m = rotation(3.0);
+        let mark = distorted(0xC0FFEE, 2, 6.0, 2.0, 256, m, 9);
+        let plane = with_checks(&mark, 256, 15.0, 12.0, 60.0);
+        let plain = Sync::default();
+        let found = |sync: &Sync| estimate(&plane, 256, 256, 2, sync).iter().any(|e| near(e.map, m, 2e-3));
+        assert!(!found(&plain), "the plain estimate should miss the tile: {:?}", estimate(&plane, 256, 256, 2, &plain));
+        let white = Sync { whiten: Some(WHITEN), ..plain };
+        assert!(found(&white), "{:?}", estimate(&plane, 256, 256, 2, &white));
+        let (d, _) = detect_synced(&key, &plane, 256, 256, 2, Prefilter::Wiener, None, &white);
+        assert_eq!(d.decide(0.0), crate::Decision::Detected(0xC0FFEE));
+    }
+
+    /// With the whitening, noise yields maps that score near 0.01; the floor
+    /// [`MIN_SCORE`] drops them, so a plane without a lattice adds no hypothesis, while the
+    /// tile under periodic content still scores above it.
+    #[test]
+    fn score_floor_drops_the_maps_of_noise() {
+        let white = Sync { whiten: Some(WHITEN), ..Sync::default() };
+        let floored = Sync { min_score: MIN_SCORE, ..white };
+        let mut noisy = 0;
+        for seed in 0..6 {
+            let mut rng = Rng(0x5eed_2000 + seed);
+            let plane: Vec<u8> = (0..256 * 256).map(|_| (100.0 + rng.unit() * 40.0) as u8).collect();
+            let e = estimate(&plane, 256, 256, 2, &white);
+            noisy += e.len();
+            assert!(e.iter().all(|e| e.score < MIN_SCORE), "seed {seed}: {e:?}");
+            assert!(estimate(&plane, 256, 256, 2, &floored).is_empty(), "seed {seed}");
+        }
+        assert!(noisy > 0, "noise should yield some maps without the floor");
+        let m = rotation(3.0);
+        let plane = with_checks(&distorted(0xC0FFEE, 2, 6.0, 2.0, 256, m, 9), 256, 15.0, 12.0, 60.0);
+        assert!(estimate(&plane, 256, 256, 2, &floored).iter().any(|e| near(e.map, m, 2e-3)));
+    }
+
+    /// The weights of [`whiten_power`]: a flat spectrum weighs nothing, an isolated line its
+    /// clipped ratio to the ring, and a line in a 3 × 3 block of equal values the same.
+    #[test]
+    fn whitening_weights_lines_by_their_ratio_to_the_ring() {
+        let (nx, ny) = (32, 16);
+        let w = Whiten { radius: 4, floor: 3.0, cap: 20.0 };
+        let mut flat = vec![2.0; nx * ny];
+        whiten_power(&mut flat, nx, ny, w);
+        assert!(flat.iter().all(|&v| v == 0.0), "{flat:?}");
+        let mut lines = vec![1.0; nx * ny];
+        lines[3 * nx + 5] = 9.0; // ratio 9: weight 6
+        lines[10 * nx + 30] = 1000.0; // clipped to 20; wraps around the right edge
+        whiten_power(&mut lines, nx, ny, w);
+        assert!((lines[3 * nx + 5] - 6.0).abs() < 1e-12, "{}", lines[3 * nx + 5]);
+        assert!((lines[10 * nx + 30] - 20.0).abs() < 1e-12);
+        // A neighbour of the strong line has it in its 3 × 3, not in its ring: weight 0.
+        assert_eq!(lines[10 * nx + 31], 0.0);
+        // A bin two away has it in its ring, so its ratio falls below 1.
+        assert_eq!(lines[10 * nx], 0.0);
+        let others = lines.iter().enumerate().filter(|&(i, _)| i != 3 * nx + 5 && i != 10 * nx + 30);
+        assert!(others.clone().all(|(_, &v)| v == 0.0), "{:?}", others.filter(|(_, v)| **v != 0.0).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn warp_with_the_identity_is_the_identity_and_follows_the_map() {
+        let mut rng = Rng(0x5eed_0b0b);
+        let (w, h) = (40, 30);
+        let img: Vec<u8> = (0..w * h).map(|_| (rng.next() >> 56) as u8).collect();
+        assert_eq!(warp(&img, w, h, IDENTITY), (img.clone(), w, h));
+        // A shear by one pixel per row, along x: output (x, y) reads the plane at x + (y − centre).
+        let ramp: Vec<u8> = (0..w * h).map(|i| (i % w) as u8 * 4).collect();
+        let (out, ow, oh) = warp(&ramp, w, h, [1.0, 1.0, 0.0, 1.0]);
+        assert!(ow < w && oh < h, "{ow} × {oh}");
+        let (ocx, ocy) = (ow as f64 / 2.0, oh as f64 / 2.0);
+        for y in 0..oh {
+            for x in 0..ow {
+                let src = w as f64 / 2.0 + (x as f64 + 0.5 - ocx) + (y as f64 + 0.5 - ocy) - 0.5;
+                assert_eq!(out[y * ow + x], (src * 4.0).round() as u8, "({x}, {y})");
+            }
+        }
+    }
+}

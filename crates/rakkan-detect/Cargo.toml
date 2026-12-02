@@ -1,0 +1,11 @@
+[package]
+name = "rakkan-detect"
+version = "0.0.0"
+description = "Detector of the rakkan PoC watermark: phase search, prefilters, scale search and lattice synchronization, CPU reference"
+license.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Detection must not depend on rakkan-embed.
+rakkan-format = { path = "../rakkan-format" }

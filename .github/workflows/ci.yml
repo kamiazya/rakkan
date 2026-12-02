@@ -1,0 +1,161 @@
+name: ci
+
+# Build and tests (with the README example), the GPU embedding against the CPU on Mesa
+# lavapipe, the REUSE check, and the licenses, sources and advisories of the dependencies.
+# The job `ci` fails unless every other job succeeded; it is the required status check.
+# No path filter, so that the required check always reports.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Advisories are published independently of this repository's changes.
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The MSRV of wesl 0.6.0 (feature `gpu` of rakkan-embed).
+  RUST_TOOLCHAIN: 1.97.1
+  CARGO_DENY_VERSION: 0.18.3
+  REUSE_VERSION: 5.0.2
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Build
+        run: cargo build --workspace --all-targets --locked
+
+      - name: Build the GPU comparison program (feature gpu)
+        run: cargo build -p rakkan-embed --features gpu --bin rakkan-gpu --locked
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # Also part of the step above; run on its own so that its result is visible.
+      - name: README example
+        run: cargo test -p rakkan-embed --doc --locked -- ReadmeDoctests
+
+  gpu:
+    name: GPU embedding on lavapipe
+    # Pinned so that the Mesa version only changes with the image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - name: Install lavapipe and the Vulkan loader
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+          dpkg-query -W -f='${Package} ${Version}\n' mesa-vulkan-drivers libvulkan1
+
+      # run.sh compares the shaders with the CPU byte for byte, then requires each negative
+      # control (a shader with one place broken) to fail. It exits nonzero when lavapipe is
+      # missing, so the job fails instead of skipping.
+      - name: Compare the GPU embedding with the CPU
+        run: bash crates/rakkan-embed/run.sh
+
+  reuse:
+    name: REUSE
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: reuse lint
+        run: pipx run --spec "reuse==$REUSE_VERSION" reuse lint
+
+  deny:
+    name: dependencies (${{ matrix.check }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [licenses, sources, bans, advisories]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - name: Cache cargo-deny
+        id: deny-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/cargo-deny
+          key: cargo-deny-${{ runner.os }}-${{ env.CARGO_DENY_VERSION }}
+
+      - name: Install cargo-deny
+        env:
+          CACHE_HIT: ${{ steps.deny-cache.outputs.cache-hit }}
+        run: |
+          if [ "$CACHE_HIT" != "true" ]; then
+            cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION" --root "$HOME/.local/cargo-deny"
+          fi
+          echo "$HOME/.local/cargo-deny/bin" >> "$GITHUB_PATH"
+
+      - name: cargo deny check ${{ matrix.check }}
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          cargo deny --version
+          cargo deny --locked check "$CHECK"
+
+  ci:
+    name: ci
+    if: always()
+    needs: [test, gpu, reuse, deny]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then
+              echo "::error::A required job did not succeed ($r)."
+              exit 1
+            fi
+          done

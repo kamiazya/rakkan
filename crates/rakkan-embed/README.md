@@ -1,0 +1,31 @@
+# rakkan-embed
+
+Embedding of the rakkan PoC watermark: the CPU reference (`embed`, `embed_level`,
+`embed_coded`, `embed_with`), and the program `rakkan-gpu`, which runs the same embedding as
+a WESL compute shader (`shaders/embed.wesl`) and compares it byte for byte with the CPU
+reference. The
+experimental `embed_masked` scales the amplitude with the local variance of the image
+(texture masking, `docs/poc-algorithm.md`, section 13); `rakkan-gpu` compares it with
+`shaders/embed_masked.wesl` in the same way.
+
+The key, the packet and the pattern come from `rakkan-format`. Detection is in
+`rakkan-detect`, which does not depend on this crate.
+
+## Usage
+
+- Library, the default: `rakkan_embed::embed(&key, id, &mut pixels, width, height, channels)`
+  embeds at robustness level `L` (`docs/poc-algorithm.md`, section 16): the parity packet in
+  the blue channel at amplitude 1, one pixel per chip. `rakkan_detect::detect(&key, &pixels,
+  width, height, channels)` reads it. Other levels: `embed_level(&key, id, level, ...)`.
+- Library, the plain packet (the default before 2026-12-01):
+  `rakkan_embed::embed_with(&key, id, amplitude, pattern, &mut pixels, width, height, channels)`,
+  read by `rakkan_detect::detect_with` without a prefilter.
+- GPU comparison: `bash crates/rakkan-embed/run.sh` from the workspace root. It compares the
+  default packet code (parity), the default level against `embed`, the masked embedding and
+  the plain packet code, then checks that five broken copies of the shaders fail. It builds
+  `rakkan-gpu` with the feature `gpu`, which adds wgpu, wesl and pollster; the library
+  does not need them. Requirements are listed at the top of `run.sh`.
+
+## License
+
+AGPL-3.0-only, like the rest of the project; see the top-level `README.md` and `LICENSE`.
