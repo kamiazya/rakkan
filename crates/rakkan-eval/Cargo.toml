@@ -10,7 +10,7 @@ rakkan-format = { path = "../rakkan-format" }
 rakkan-detect = { path = "../rakkan-detect" }
 rakkan-embed = { path = "../rakkan-embed" }
 evident-kernels.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 # Decoding (PNG, JPEG), PNG encoding and resampling.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 # JPEG encoding: unlike image's encoder, it lets the chroma subsampling be chosen.
