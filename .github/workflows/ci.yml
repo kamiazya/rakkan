@@ -17,10 +17,10 @@ permissions:
   contents: read
 
 env:
-  # The MSRV of wesl 0.6.0 (feature `gpu` of rakkan-embed).
-  RUST_TOOLCHAIN: 1.97.1
-  CARGO_DENY_VERSION: 0.18.3
-  REUSE_VERSION: 5.0.2
+  # The latest stable release when last raised (wesl 0.6.0, behind feature `gpu`, needs 1.97).
+  RUST_TOOLCHAIN: 1.100.1
+  CARGO_DENY_VERSION: 0.22.2
+  REUSE_VERSION: 6.3.0
   CARGO_TERM_COLOR: always
 
 jobs:
