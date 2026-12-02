@@ -14,17 +14,17 @@ The names in this file are labels for the preview, given so that the current for
 - A format, a profile or a policy may change or be removed in any preview release. Nothing is promised about reading marks made by an earlier preview.
 - The output of the default (level `L`) does not change without an entry in this file. The reference digests are in `results/2026-12-01-levels.md`, section "Default".
 - Backward reading compatibility (a v1 detector reads every v1 format) is planned for v1, with its own rules for deprecation and safety exceptions. It is not in force before v1.
-- Formats are told apart by the seed of their pattern, not by version bits in the packet (decided on 2026-12-02). The three preview formats below predate this rule and share one seed; they differ in packet code or chip layout instead. A new format gets its own seed.
+- Formats are told apart by the seed of their pattern, not by version bits in the packet. The three preview formats below are the exception: they share one seed and differ in packet code or chip layout instead. A new format gets its own seed.
 
 ## Formats
 
 All current formats use the namespace `rakkan-poc`, its seed `0xd5976a94` (`docs/poc-algorithm.md`, section 2), xorshift32 (13, 17, 5) chips with `G0 = 0x5b8ee2c9` and `G1 = 0x41648457` (section 4), the 8 × 8 tile with one position per payload bit, and the 32-bit ID with CRC-16/CCITT-FALSE over `magic || id` (section 3). They differ in the packet code and in the chip size and channel.
 
-| Format | Packet code | Chip, channel | Used by | Since |
-|---|---|---|---|---|
-| `rakkan-poc/parity/c1-blue` | `parity` (section 14): 16 parity bits over `id || crc`, polynomial `0x3D65` | `c = 1`, blue | level `L`, the default (`rakkan_embed::embed`, `rakkan_detect::detect`) | 2026-12-01 |
-| `rakkan-poc/parity/c4-luma` | `parity` | `c = 4`, integer BT.601 luma | levels `M` and `H` | 2026-12-01 |
-| `rakkan-poc/plain/c1-blue` | `plain` (section 3): magic `0x524B` in the head | `c = 1`, blue | the default before 2026-12-01; now `embed_with`, `detect_with`, `rakkan-eval --legacy` | 2026-11-30 |
+| Format | Packet code | Chip, channel | Used by |
+|---|---|---|---|
+| `rakkan-poc/parity/c1-blue` | `parity` (section 14): 16 parity bits over `id || crc`, polynomial `0x3D65` | `c = 1`, blue | level `L`, the default (`rakkan_embed::embed`, `rakkan_detect::detect`) |
+| `rakkan-poc/parity/c4-luma` | `parity` | `c = 4`, integer BT.601 luma | levels `M` and `H` |
+| `rakkan-poc/plain/c1-blue` | `plain` (section 3): magic `0x524B` in the head | `c = 1`, blue | no level; `embed_with`, `detect_with`, `rakkan-eval --legacy` |
 
 Other combinations of the options (`--code`, `--chip`, `--channel`) are experiments of the evaluation harness, not formats.
 

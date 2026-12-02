@@ -3,12 +3,12 @@
 // the same image, ID, seed, amplitude, chip size, channel and packet code, in four sets:
 //
 // 1. the default packet code, that of the default level `rakkan_format::Level::default()`
-//    (level L, the parity code since 2026-12-01), over the uniform image set;
+//    (level L, the parity code), over the uniform image set;
 // 2. the default level itself: the cases of set 1 with the level's amplitude, chip size and
 //    channel, against `rakkan_embed::embed`, the CPU default, so the GPU default encodes the
 //    same packet as the CPU default;
 // 3. the masked embedding, `shaders/embed_masked.wesl` against `rakkan_embed::embed_masked`;
-// 4. the plain packet code (code 0, the default before 2026-12-01) over the uniform image
+// 4. the plain packet code (code 0, spec sections 3 to 6) over the uniform image
 //    set, against `rakkan_embed::embed_with`.
 //
 // Usage: rakkan-gpu [SHADER_DIR]
@@ -447,7 +447,7 @@ fn main() {
     } else {
         println!("all GPU output bytes equal rakkan_embed::embed_masked");
     }
-    println!("plain packet code (embed.wesl, code 0, the default before 2026-12-01, the uniform image set):");
+    println!("plain packet code (embed.wesl, code 0, the uniform image set):");
     let plain_cases: Vec<Case> = cases().into_iter().map(|c| Case { code: Code::Plain, ..c }).collect();
     let plain = compare(&device, &queue, &uniform, &plain_cases);
     if plain > 0 {

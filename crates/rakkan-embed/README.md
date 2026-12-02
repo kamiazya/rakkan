@@ -17,7 +17,7 @@ The key, the packet and the pattern come from `rakkan-format`. Detection is in
   embeds at robustness level `L` (`docs/poc-algorithm.md`, section 16): the parity packet in
   the blue channel at amplitude 1, one pixel per chip. `rakkan_detect::detect(&key, &pixels,
   width, height, channels)` reads it. Other levels: `embed_level(&key, id, level, ...)`.
-- Library, the plain packet (the default before 2026-12-01):
+- Library, the plain packet (spec sections 3 to 6):
   `rakkan_embed::embed_with(&key, id, amplitude, pattern, &mut pixels, width, height, channels)`,
   read by `rakkan_detect::detect_with` without a prefilter.
 - GPU comparison: `bash crates/rakkan-embed/run.sh` from the workspace root. It compares the

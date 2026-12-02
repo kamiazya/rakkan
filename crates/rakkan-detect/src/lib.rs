@@ -13,8 +13,9 @@ pub use rakkan_format::blue_plane;
 
 mod sync;
 pub use sync::{
-    autocorrelation, autocorrelation_with, detect_synced, estimate, estimate_homography, fft, lattices, same_map, warp,
+    autocorrelation, autocorrelation_with, detect_synced, drop_sublattices, estimate, estimate_homography, fft, lattices, same_map, warp,
     warp_homography, Autocorrelation, Estimate, Homography, Lattices, Sync, Whiten, IDENTITY, MAX_FIT_RMS, MIN_SCORE, WHITEN,
+    CORE_MIN_SCALE, WIDE_MIN_SCALE,
 };
 
 mod level;
@@ -218,8 +219,8 @@ pub fn detect(key: &Key, pixels: &[u8], width: usize, height: usize, channels: u
 }
 
 /// Searches all `(8 · chip)²` phases of a plane (`width * height` bytes, row-major) for the
-/// plain packet ([`Code::Plain`], the check of section 6), without a prefilter: the default
-/// before 2026-12-01, for a pattern with the given chip size.
+/// plain packet ([`Code::Plain`], the check of section 6), without a prefilter (spec sections
+/// 3 to 6), for a pattern with the given chip size.
 ///
 /// A phase `(dx, dy)` in `[0, 8 · chip)²` is split into a sub-chip offset
 /// `(dx mod chip, dy mod chip)` and a tile phase `(⌊dx / chip⌋, ⌊dy / chip⌋)` in chips. For

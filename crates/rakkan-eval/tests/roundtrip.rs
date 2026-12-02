@@ -58,10 +58,10 @@ fn embed_then_detect_recovers_the_id() {
     }
 }
 
-/// The default `embed` and `detect` are level `L` (decided on 2026-12-01), checked against
+/// The default `embed` and `detect` are level `L`, checked against
 /// the level's API and against its settings spelled out (parity packet, `A = 1`, blue,
 /// `c = 1`; `wiener`, no correction). The default detector does not read the plain packet
-/// of the earlier default, which the explicit `embed_with` and `detect_with` still embed
+/// of spec sections 3 to 6, which the explicit `embed_with` and `detect_with` embed
 /// and read.
 #[test]
 fn default_embed_and_detect_are_level_l() {
@@ -324,11 +324,12 @@ fn halve_rgb(img: &[u8], w: usize, h: usize) -> Vec<u8> {
 }
 
 /// The scale search runs under levels `M` and `H` (with the prefilter, the decoder and, for
-/// `H`, the synchronization at every scale): a halved image is not read by the level as it
-/// is, and is read with the search. `M` needs a fine grid; `H` reads with the coarse grid
+/// `H`, the synchronization at every scale): a halved image is not read by level `M` as it
+/// is, and is read with the search on a fine grid. Level `H` reads it without the search
+/// (see `level_h_reads_unknown_downscales_without_a_scale_search`) and with the coarse grid
 /// of step 0.2, because its synchronization takes up the factor left between two scales.
 #[test]
-fn levels_read_a_halved_image_only_with_the_scale_search() {
+fn levels_read_a_halved_image_with_the_scale_search() {
     let mut rng = Rng(0x5eed_0151);
     let key = Key::poc();
     let (w, h) = (256, 256);
@@ -338,8 +339,10 @@ fn levels_read_a_halved_image_only_with_the_scale_search() {
             let mut img = noisy_image(&mut rng, w, h, 2);
             embed_level(&key, id, level, &mut img, w, h, 3);
             let small = halve_rgb(&img, w, h);
-            let plain = LevelDetector::new(level).detect(&key, &small, w / 2, h / 2, 3).0;
-            assert!(!matches!(plain.decide(0.0), Decision::Detected(_)), "{level:?} case {case}: {plain:?}");
+            if level == Level::M {
+                let plain = LevelDetector::new(level).detect(&key, &small, w / 2, h / 2, 3).0;
+                assert!(!matches!(plain.decide(0.0), Decision::Detected(_)), "{level:?} case {case}: {plain:?}");
+            }
             let det = LevelDetector::new(level).with_scales(scales.clone());
             let d = det.detect(&key, &small, w / 2, h / 2, 3).0;
             assert_eq!(d.decide(0.0), Decision::Detected(id), "{level:?} case {case}");
@@ -349,6 +352,57 @@ fn levels_read_a_halved_image_only_with_the_scale_search() {
             assert!((total - 0.5).abs() < 0.02, "{level:?} case {case}: scale {} map {:?}", best.scale, best.map);
         }
     }
+}
+
+/// Level `H` reads images downscaled to 75 % and 50 % without knowing the original size and
+/// without a scale search: its synchronization's scale range reaches 0.45, and among
+/// lattices that explain the same peaks it keeps the densest. With the earlier range
+/// (0.8 to 1.25) neither downscale is read, and without the densest lattice the halved
+/// images are not (their tile lattice has sublattices of the tile's own size in range,
+/// which score alike), so this fails if either part is removed. The hypotheses and the
+/// fair-coin bound are those of the earlier `H`.
+#[test]
+fn level_h_reads_unknown_downscales_without_a_scale_search() {
+    let mut rng = Rng(0x5eed_0155);
+    let key = Key::poc();
+    let (w, h) = (256, 256);
+    let level_h = LevelDetector::new(Level::H);
+    assert_eq!(level_h.hypotheses(), 4096);
+    let narrow = {
+        let mut d = LevelDetector::new(Level::H);
+        d.sync = d.sync.map(|s| rakkan_detect::Sync { min_scale: 0.8, ..s });
+        d
+    };
+    let loose = {
+        let mut d = LevelDetector::new(Level::H);
+        d.sync = d.sync.map(|s| rakkan_detect::Sync { dense: false, ..s });
+        d
+    };
+    let mut loose_halved_reads = 0;
+    for case in 0..4 {
+        let id = rng.next() as u32;
+        let mut img = noisy_image(&mut rng, w, h, 2);
+        embed_level(&key, id, Level::H, &mut img, w, h, 3);
+        let halved = (halve_rgb(&img, w, h), w / 2, h / 2);
+        let three_quarters = {
+            let planes: Vec<Vec<u8>> = (0..3)
+                .map(|c| rakkan_detect::resample(&img.iter().skip(c).step_by(3).copied().collect::<Vec<u8>>(), w, h, 192, 192))
+                .collect();
+            ((0..192 * 192).flat_map(|i| planes.iter().map(move |p| p[i])).collect::<Vec<u8>>(), 192, 192)
+        };
+        for (name, (small, sw, sh), factor) in [("50 %", &halved, 0.5), ("75 %", &three_quarters, 0.75)] {
+            let (d, est) = level_h.detect(&key, small, *sw, *sh, 3);
+            assert_eq!(d.decide(0.0), Decision::Detected(id), "{name} case {case}: {est:?}");
+            let best = d.best().unwrap();
+            assert!(best.scale == 1.0 && (best.map[0] - factor).abs() < 0.01 && (best.map[3] - factor).abs() < 0.01, "{name} case {case}: {best:?}");
+            let n = narrow.detect(&key, small, *sw, *sh, 3).0;
+            assert!(!matches!(n.decide(0.0), Decision::Detected(_)), "{name} case {case}: read with the range from 0.8");
+            if factor == 0.5 && matches!(loose.detect(&key, small, *sw, *sh, 3).0.decide(0.0), Decision::Detected(_)) {
+                loose_halved_reads += 1;
+            }
+        }
+    }
+    assert!(loose_halved_reads < 4, "every halved image was read without the densest lattice");
 }
 
 /// A level's scale search counts every hypothesis of every scale in its bound and its

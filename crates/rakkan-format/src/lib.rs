@@ -94,7 +94,7 @@ pub fn packet(id: u32) -> u64 {
 /// How the 32-bit ID is turned into the 64 payload bits (`docs/poc-algorithm.md`,
 /// section 14). Either way the packet is `head << 48 | id << 16 | crc`, with the CRC of
 /// [`packet`]; only the 16 head bits differ. The default is the code of the default level
-/// ([`Level::default`]), [`Code::Parity`]; it was [`Code::Plain`] before 2026-12-01.
+/// ([`Level::default`]), [`Code::Parity`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Code {
     /// The head is [`MAGIC`]: the packet of [`packet`], the original layout.
@@ -212,9 +212,9 @@ impl Default for Pattern {
 /// the packet: every level embeds the [`Code::Parity`] packet, so the detector needs the
 /// chip size and channel of a level, not its correction radius.
 ///
-/// The default is [`Level::L`] (decided on 2026-12-01): `embed` and `detect` of
-/// `rakkan-embed` and `rakkan-detect`, and the harness without options, use it. The earlier
-/// default, the plain packet without a prefilter, is no level; it stays available through
+/// The default is [`Level::L`]: `embed` and `detect` of `rakkan-embed` and `rakkan-detect`,
+/// and the harness without options, use it. The plain packet without a prefilter (spec
+/// sections 3 to 6) is no level; it is available through
 /// the explicit options (`embed_with`, `detect_with`, the harness option `--legacy`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Level {
@@ -494,7 +494,7 @@ mod tests {
         assert!(weight_six);
     }
 
-    /// The default is level `L` (decided on 2026-12-01), with the settings of section 16;
+    /// The default is level `L`, with the settings of section 16;
     /// changing the default must change this test.
     #[test]
     fn the_default_is_level_l() {

@@ -25,7 +25,7 @@ pub fn embed(key: &Key, id: u32, pixels: &mut [u8], width: usize, height: usize,
     embed_level(key, id, Level::default(), pixels, width, height, channels)
 }
 
-/// The plain packet ([`Code::Plain`], the default before 2026-12-01) at `amplitude`, with a
+/// The plain packet ([`Code::Plain`], spec sections 3 to 6) at `amplitude`, with a
 /// chip size and channel: `A · s_k` is added to blue, or with [`Channel::Luma`] the same
 /// `A · s_k` to R, G and B, each clamped to `[0, 255]`; alpha is not touched.
 #[allow(clippy::too_many_arguments)]

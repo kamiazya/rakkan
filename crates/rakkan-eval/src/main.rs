@@ -28,7 +28,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 use evident_kernels::random::xorshift32::xorshift32_step;
 
-/// The amplitudes of `--legacy` (the default before 2026-12-01).
+/// The amplitudes of `--legacy` (the plain packet of spec sections 3 to 6).
 const LEGACY_AMPLITUDES: [u8; 3] = [1, 2, 4];
 /// Texture masking of `--masking texture`: knee `V0 = 29`, about `C2 / 2` of SSIM
 /// (`(0.03 · 255)² / 2`), and amplitudes up to 8 levels.
@@ -52,12 +52,12 @@ usage: rakkan-eval (--synthetic COUNT [--size PX] [--image-seed HEX] | --periodi
                    [--amplitudes LIST] [--masking texture] [--ssim]
                    [--code plain|parity] [--correct T] [--geometric] [--sync K]
                    [--level L|M|H [--any-level] | --legacy] [--flips] [--p-value] [--fit WxH]
-                   [--sync-windows N] [--perspective]
+                   [--sync-windows N] [--perspective] [--downscales] [--scale-fallback STEP]
+                   [--scale-window PX] [--sync-scales MIN,MAX] [--sync-dense]
 
-Without options, the embedding and the detection are those of level L (the default since
-2026-12-01): a run with none of the flags --level stands for is the same as --level L, and
-each of those flags that is not given takes the value of level L. --legacy restores the
-defaults before 2026-12-01 instead.
+Without options, the embedding and the detection are those of level L (the default): a run with none of the flags --level stands for is the same as --level L, and
+each of those flags that is not given takes the value of level L. --legacy selects the
+plain packet of spec sections 3 to 6 instead.
 
   --synthetic COUNT  generate COUNT procedural images (gradients, smooth noise, shapes, mixed)
   --size PX          side of the synthetic images (default 512, or the longer side of --fit)
@@ -108,10 +108,9 @@ defaults before 2026-12-01 instead.
   --any-level        with --level (or the default, level L): embed at that level, but detect
                      without knowing it, by the pooled searches of all levels; not with
                      --scale-search
-  --legacy           the defaults before 2026-12-01 for every flag not given: amplitudes
-                     1,2,4, prefilter none, and the plain packet with the check of section 6
-                     unless --code or --correct is given, so an earlier command line
-                     without --level gives its earlier output with --legacy added; not
+  --legacy           the plain packet of spec sections 3 to 6 for every flag not given:
+                     amplitudes 1,2,4, prefilter none, and the plain packet with the check
+                     of section 6 unless --code or --correct is given; not
                      with --level
   --flips            run the chip-flip conditions instead: the embedded change of chosen chips
                      negated (random chips, a left strip of the image, or every chip of 1 to 3
@@ -125,6 +124,19 @@ defaults before 2026-12-01 instead.
                      shorter, each also followed by JPEG 75 with 4:2:0
   --p-value          also write each trial's p-value and syndrome weights, and add a section
                      that compares them with the fair-coin model on the unmarked trials
+  --downscales       run the downscale conditions instead: none, JPEG 75 (4:2:0), and downscales
+                     to 75 % and 50 % without the original size, by the Triangle filter and by
+                     Lanczos3, each also followed by JPEG 75 with 4:2:0
+  --scale-fallback STEP  a second stage: only when the search finds no passing hypothesis,
+                     run it again under the scales (1 - STEP)^i below 1 down to the first at or
+                     below 0.5; both stages are pooled in the counts and the p-value
+  --scale-window PX  with --scale-search or --scale-fallback: each scale s searches only the
+                     central round(PX * s) pixels per side
+  --sync-scales MIN,MAX  the scale range of the lattice estimate (default 0.8,1.25; level H:
+                     0.45,1.25)
+  --sync-dense       prefer the densest lattice: also refine the index-2 superlattices of the
+                     refined maps and drop maps whose lattice is a sublattice of a comparable one
+                     (level H)
   --fit WxH          bring every source image to W × H pixels before embedding: scale it
                      (Lanczos3) to the smallest size that covers W × H, then take the centre;
                      synthetic and periodic images are generated with side max(W, H) unless
@@ -411,6 +423,10 @@ enum Transform {
     Jpeg(u8, bool),       // quality, 4:2:0 (true) or 4:4:4 (false)
     Geo(Geo, bool),       // a geometric distortion, followed by JPEG 75 with 4:2:0 (true)
     Flip(Flip),           // chips of the embedded change negated or removed (`--flips`)
+    /// A downscale to the percent without the original size (`--downscales`): with
+    /// Lanczos3 instead of the harness's Triangle filter (true), and followed by JPEG 75
+    /// with 4:2:0 (true).
+    Down(u32, bool, bool),
 }
 
 /// A chip-flip condition of `--flips`. It acts on the embedded change `marked − original`
@@ -734,6 +750,22 @@ const TRANSFORMS: [Transform; 15] = [
     Transform::Jpeg(50, false),
 ];
 
+/// The conditions of `--downscales`: the controls none and JPEG 75, then downscales to 75 %
+/// and 50 % without the original size, by the Triangle filter and by Lanczos3, each also
+/// followed by JPEG 75 with 4:2:0.
+const DOWNSCALE_TRANSFORMS: [Transform; 10] = [
+    Transform::None,
+    Transform::Jpeg(75, true),
+    Transform::Resize(75, false),
+    Transform::Resize(50, false),
+    Transform::Down(75, false, true),
+    Transform::Down(50, false, true),
+    Transform::Down(75, true, false),
+    Transform::Down(50, true, false),
+    Transform::Down(75, true, true),
+    Transform::Down(50, true, true),
+];
+
 /// The conditions run with a scale search: the unscaled control and the resizes as is.
 const SCALE_TRANSFORMS: [Transform; 3] = [Transform::None, Transform::Resize(75, false), Transform::Resize(50, false)];
 
@@ -755,6 +787,9 @@ impl Transform {
             Transform::Geo(g, false) => g.name(),
             Transform::Geo(g, true) => format!("{}+jpeg-75-420", g.name()),
             Transform::Flip(f) => f.name(),
+            Transform::Down(p, lanczos, jpeg) => {
+                format!("resize-{}{p}{}", if lanczos { "lanczos-" } else { "" }, if jpeg { "+jpeg-75-420" } else { "" })
+            }
         }
     }
 
@@ -780,6 +815,10 @@ impl Transform {
             Transform::Geo(g, false) => (g.apply(img), None),
             Transform::Geo(g, true) => (jpeg(&g.apply(img), 75, true)?, None),
             Transform::Flip(_) => return Err("a chip flip needs the original image".into()),
+            Transform::Down(p, lanczos, with_jpeg) => {
+                let small = imageops::resize(img, w * p / 100, h * p / 100, if lanczos { FIT_FILTER } else { RESIZE_FILTER });
+                (if with_jpeg { jpeg(&small, 75, true)? } else { small }, None)
+            }
         })
     }
 
@@ -943,6 +982,10 @@ struct Trial {
     diagnosis: Option<String>,
     /// With `--p-value`: write the p-value and the syndrome weights.
     p_value: bool,
+    /// With `--scale-fallback`: the stage that gave the detection (1: the search without
+    /// the scales found a passing hypothesis; 2: it did not, and the scales were searched
+    /// too); written then.
+    stage: Option<u8>,
 }
 
 type ImageOutcome = Result<(ImageRecord, Vec<Trial>), String>;
@@ -989,6 +1032,45 @@ struct Detector<'a> {
     /// `--p-value`: record the p-value of each trial and compare them with the fair-coin
     /// model.
     p_value: bool,
+    /// `--downscales`: the conditions of [`DOWNSCALE_TRANSFORMS`].
+    downscales: bool,
+    /// `--scale-fallback`: the scales (without 1) searched only when the search without
+    /// them finds no passing hypothesis.
+    fallback: Option<&'a [f64]>,
+    /// `--scale-window`: each scale searches only the central `PX · s` pixels per side.
+    window: Option<usize>,
+}
+
+/// [`detect_scaled_with`], or with `window` (`--scale-window`), the same scale by scale on the
+/// central `min(W, round(window · s)) × min(H, round(window · s))` pixels, which the
+/// resampling brings to about `window` pixels a side whatever the image size, so that a
+/// wrong factor moves the tile grid by at most about `ε · window / 2` pixels.
+#[allow(clippy::too_many_arguments)]
+fn scaled_search(
+    key: &Key,
+    plane: &[u8],
+    w: usize,
+    h: usize,
+    chip: usize,
+    scales: &[f64],
+    filter: Prefilter,
+    dec: Option<&Decoder>,
+    sync: Option<&Sync>,
+    window: Option<usize>,
+) -> (Detection, Vec<Estimate>) {
+    let Some(px) = window else { return detect_scaled_with(key, plane, w, h, chip, scales, filter, dec, sync) };
+    let mut d = Detection::empty();
+    let mut estimates = Vec::new();
+    for &s in scales {
+        let side = (px as f64 * s).round() as usize;
+        let (cw, ch) = (w.min(side), h.min(side));
+        let (x0, y0) = ((w - cw) / 2, (h - ch) / 2);
+        let crop: Vec<u8> = (0..ch).flat_map(|y| plane[(y0 + y) * w + x0..][..cw].iter().copied()).collect();
+        let (found, e) = detect_scaled_with(key, &crop, cw, ch, chip, &[s], filter, dec, sync);
+        d.absorb(found, |p| p);
+        estimates.extend(e);
+    }
+    (d, estimates)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1001,7 +1083,9 @@ fn run_image(
     id: u32,
     index: usize,
 ) -> ImageOutcome {
-    let Detector { filter, scales, geometric, perspective, sync, any_level, flips, diagnose, p_value, .. } = detector;
+    let Detector {
+        filter, scales, geometric, perspective, sync, any_level, flips, diagnose, p_value, downscales, fallback, window, ..
+    } = detector;
     let mut trials = Vec::new();
     let mut psnrs = Vec::new();
     let mut ssims = Vec::new();
@@ -1024,7 +1108,7 @@ fn run_image(
         }))
         .collect();
     for (amplitude, img) in &variants {
-        for &t in transforms(scales.is_some(), geometric, flips, perspective) {
+        for &t in transforms(scales.is_some(), geometric, flips, perspective, downscales) {
             let (out, crop_mod8) = match t {
                 // An unmarked image has no change to flip; it is run once, unchanged.
                 Transform::Flip(_) if amplitude.is_none() => continue,
@@ -1036,7 +1120,7 @@ fn run_image(
             let start = Instant::now();
             let (wu, hu) = (w as usize, h as usize);
             let mut estimates = None;
-            let detection = match (scales, &embedding.decoder, &sync) {
+            let mut detection = match (scales, &embedding.decoder, &sync) {
                 _ if any_level => {
                     let (d, e) = detect_any_level(key, out.as_raw(), wu, hu, 3);
                     estimates = Some(e);
@@ -1050,16 +1134,28 @@ fn run_image(
                 (None, None, None) => detect_prefiltered(key, &plane, wu, hu, pattern.chip, filter),
                 (None, Some(dec), None) => detect_coded(key, &plane, wu, hu, pattern.chip, filter, dec),
                 (Some(scales), dec, sync) => {
-                    let (d, e) = detect_scaled_with(key, &plane, wu, hu, pattern.chip, scales, filter, dec.as_ref(), sync.as_ref());
+                    let (d, e) = scaled_search(key, &plane, wu, hu, pattern.chip, scales, filter, dec.as_ref(), sync.as_ref(), window);
                     if sync.is_some() {
                         estimates = Some(e);
                     }
                     d
                 }
             };
+            // The second stage: only if the first found no passing hypothesis, the whole search
+            // again under every fallback scale; both stages are counted (`Detection::absorb`).
+            let mut stage = fallback.map(|_| 1);
+            if let Some(f) = fallback.filter(|_| detection.passing.is_empty()) {
+                let (d, e) =
+                    scaled_search(key, &plane, wu, hu, pattern.chip, f, filter, embedding.decoder.as_ref(), sync.as_ref(), window);
+                detection.absorb(d, |p| p);
+                if let Some(est) = estimates.as_mut() {
+                    est.extend(e);
+                }
+                stage = Some(2);
+            }
             let (iw, ih) = img.dimensions();
             let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-            let detect_ms = scales.map(|_| elapsed_ms);
+            let detect_ms = (scales.is_some() || fallback.is_some()).then_some(elapsed_ms);
             let attack_map = if geometric || perspective { t.attack_map(iw, ih) } else { None };
             let diagnosis = match (diagnose, &sync) {
                 (true, Some(sync)) => Some(diagnosis_json(&plane, wu, hu, pattern.chip, sync, attack_map.unwrap_or(rakkan_detect::IDENTITY))),
@@ -1081,6 +1177,7 @@ fn run_image(
                 elapsed_ms,
                 diagnosis,
                 p_value,
+                stage,
             });
         }
     }
@@ -1093,8 +1190,10 @@ fn flip_seed(index: usize) -> u32 {
     0xF11B_5EED ^ (index as u32).wrapping_mul(0x9E37_79B9)
 }
 
-fn transforms(scale_search: bool, geometric: bool, flips: bool, perspective: bool) -> &'static [Transform] {
-    if perspective {
+fn transforms(scale_search: bool, geometric: bool, flips: bool, perspective: bool, downscales: bool) -> &'static [Transform] {
+    if downscales {
+        &DOWNSCALE_TRANSFORMS
+    } else if perspective {
         perspective_transforms()
     } else if flips {
         &FLIP_TRANSFORMS
@@ -1207,6 +1306,9 @@ fn trial_json(t: &Trial, images: &[ImageRecord]) -> String {
     if let Some(diag) = &t.diagnosis {
         let _ = write!(extra, ",\"diagnosis\":{diag}");
     }
+    if let Some(stage) = t.stage {
+        let _ = write!(extra, ",\"stage\":{stage}");
+    }
     if t.p_value {
         let w: Vec<String> = d.syndrome_weights.iter().map(usize::to_string).collect();
         let _ = write!(extra, ",\"p_value\":{:e},\"syndrome_weights\":[{}]", d.p_value(), w.join(","));
@@ -1256,11 +1358,13 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
 }
 
 fn tables(trials: &[Trial], amplitudes: &[u8], tau: f64, out: &mut String) {
-    let scale_search = trials.first().is_some_and(|t| t.detect_ms.is_some());
-    let geometric = trials.first().is_some_and(|t| t.attack_map.is_some());
-    let flips = trials.iter().any(|t| t.condition.starts_with("flip-"));
-    let perspective = trials.iter().any(|t| t.condition.starts_with("keystone-left-"));
-    let names: Vec<String> = transforms(scale_search, geometric, flips, perspective).iter().map(|t| t.name()).collect();
+    // The conditions in the order they were run (the order of [`transforms`]).
+    let mut names: Vec<String> = Vec::new();
+    for t in trials {
+        if !names.contains(&t.condition) {
+            names.push(t.condition.clone());
+        }
+    }
     let _ = writeln!(out, "Marked trials:\n");
     let _ = writeln!(out, "| Condition | A | n | Detected (right ID) | Wrong ID | Unknown | Not detected | Median Z_min of detected |");
     let _ = writeln!(out, "|---|---|---|---|---|---|---|---|");
@@ -1326,7 +1430,8 @@ fn summary(
     images: &[ImageRecord],
     trials: &[Trial],
 ) -> String {
-    let Detector { filter, scales, geometric, perspective, sync, level, any_level, flips, p_value, .. } = detector;
+    let Detector { filter, scales, geometric, perspective, sync, level, any_level, flips, p_value, downscales, fallback, window, .. } =
+        detector;
     let amplitudes = &embedding.amplitudes;
     let mut out = String::new();
     let _ = writeln!(out, "# rakkan PoC evaluation: {}\n", source.label());
@@ -1355,9 +1460,35 @@ conditions none, resize-75 and resize-50 (as is) only",
             if maps > 1 { " at most (every scale runs the synchronization)" } else { "" }
         );
     }
+    if let Some(f) = fallback {
+        let maps = sync.map_or(1, |s| 1 + s.candidates + usize::from(s.windows > 0));
+        let ran = trials.iter().filter(|t| t.stage == Some(2)).count();
+        let _ = writeln!(
+            out,
+            "- Scale fallback (two stages): only when the search without it finds no passing hypothesis, the same search \
+runs again under {} scales from {:.4} to {:.4} (geometric, without 1), up to {} more hypotheses per image; counts and \
+passing hypotheses of both stages are pooled, so the p-value and the bound count every stage that ran; {ran} of {} trials \
+ran the second stage",
+            f.len(),
+            f[0],
+            f[f.len() - 1],
+            f.len() * maps * tile * tile,
+            trials.len()
+        );
+    }
+    if let Some(px) = window {
+        let _ = writeln!(out, "- Scale window: each scale `s` searches only the central round({px} · s) pixels per side (at most the image)");
+    }
+    if downscales {
+        let _ = writeln!(
+            out,
+            "- Downscale conditions: none, JPEG 75 (4:2:0), and downscales to 75 % and 50 % without the original size by \
+the Triangle filter (`resize-*`) and by Lanczos3 (`resize-lanczos-*`), each also followed by JPEG 75 with 4:2:0"
+        );
+    }
     if let Some(sync) = sync.as_ref().filter(|_| !any_level) {
-        let identities = scales.map_or(1, <[f64]>::len);
-        let tried: usize = trials.iter().map(|t| identities + t.estimates.as_ref().map_or(0, Vec::len)).sum();
+        let identities = |t: &Trial| scales.map_or(1, <[f64]>::len) + if t.stage == Some(2) { fallback.map_or(0, <[f64]>::len) } else { 0 };
+        let tried: usize = trials.iter().map(|t| identities(t) + t.estimates.as_ref().map_or(0, Vec::len)).sum();
         let _ = writeln!(
             out,
             "- Synchronization: the tile lattice is estimated from the autocorrelation of the `wiener`-filtered central \
@@ -1459,7 +1590,8 @@ block of payload positions {:?} (the first 1, 2 or 3); unmarked images are run u
         );
     }
     if let Some(dec) = embedding.decoder.as_ref().filter(|_| !any_level) {
-        let hyps = scales.map_or(1, |s| s.len()) * sync.map_or(1, |s| 1 + s.candidates) * tile * tile;
+        // Every map of the synchronization, the homography from windows included.
+        let hyps = scales.map_or(1, |s| s.len()) * sync.map_or(1, |s| 1 + s.candidates + usize::from(s.windows > 0)) * tile * tile;
         let n = dec.syndromes();
         let _ = writeln!(
             out,
@@ -1648,6 +1780,13 @@ fn level_flags(level: Level) -> Vec<String> {
         if s.windows > 0 {
             flags.extend(["--sync-windows".into(), s.windows.to_string()]);
         }
+        let d = Sync::default();
+        if (s.min_scale, s.max_scale) != (d.min_scale, d.max_scale) {
+            flags.extend(["--sync-scales".into(), format!("{},{}", s.min_scale, s.max_scale)]);
+        }
+        if s.dense {
+            flags.push("--sync-dense".into());
+        }
     }
     flags
 }
@@ -1655,7 +1794,7 @@ fn level_flags(level: Level) -> Vec<String> {
 /// The flags that `--level` stands for, besides `--masking`, which it excludes, and
 /// `--scale-search`, which it allows (the search then runs under the level) but which unsets
 /// the default level when given without `--level`.
-const LEVEL_SET: [&str; 12] = [
+const LEVEL_SET: [&str; 14] = [
     "--chip",
     "--channel",
     "--prefilter",
@@ -1667,6 +1806,8 @@ const LEVEL_SET: [&str; 12] = [
     "--sync-whiten",
     "--sync-min-score",
     "--sync-windows",
+    "--sync-scales",
+    "--sync-dense",
     "--scale-search",
 ];
 
@@ -1769,7 +1910,7 @@ fn run() -> Result<(), String> {
         },
     };
     let filter = match get("--prefilter").as_deref() {
-        // Without `--level`, the scale search keeps no prefilter, as before it took one.
+        // Without `--level`, the scale search uses no prefilter.
         None => match base {
             Some(l) if scales.is_none() => LevelDetector::new(l).filter,
             _ => Prefilter::None,
@@ -1865,10 +2006,29 @@ fn run() -> Result<(), String> {
     if windows > 0 && get("--sync").is_none() {
         return Err("--sync-windows needs --sync".into());
     }
+    let sync_scales = match get("--sync-scales") {
+        None => (Sync::default().min_scale, Sync::default().max_scale),
+        Some(s) => match s.split_once(',').and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?))) {
+            Some((lo, hi)) if lo > 0.0 && lo < 1.0 && hi > 1.0 && hi.is_finite() => (lo, hi),
+            _ => return Err(format!("--sync-scales {s}: expected MIN,MAX with 0 < MIN < 1 < MAX")),
+        },
+    };
+    if (get("--sync-scales").is_some() || args.iter().any(|a| a == "--sync-dense")) && get("--sync").is_none() {
+        return Err("--sync-scales and --sync-dense need --sync or --level H".into());
+    }
     let sync = match get("--sync") {
         None => None,
         Some(s) => match s.parse::<usize>() {
-            Ok(k) if k >= 1 => Some(Sync { candidates: k, whiten, min_score, windows, ..Sync::default() }),
+            Ok(k) if k >= 1 => Some(Sync {
+                candidates: k,
+                whiten,
+                min_score,
+                windows,
+                min_scale: sync_scales.0,
+                max_scale: sync_scales.1,
+                dense: args.iter().any(|a| a == "--sync-dense"),
+                ..Sync::default()
+            }),
             _ => return Err(format!("--sync {s}: expected a count of at least 1")),
         },
     };
@@ -1878,6 +2038,28 @@ fn run() -> Result<(), String> {
     if scales.is_some() && (geometric || any_level) {
         return Err("--geometric and --any-level are not implemented with --scale-search".into());
     }
+    let downscales = args.iter().any(|a| a == "--downscales");
+    if downscales && (geometric || flips || perspective) {
+        return Err("--downscales is not implemented with --geometric, --flips or --perspective".into());
+    }
+    // The second stage searches the scales below 1 only: the factor 1 is the first stage.
+    let fallback = match get("--scale-fallback") {
+        None => None,
+        Some(s) => match s.parse::<f64>() {
+            Ok(step) if step > 0.0 && step < 0.5 => Some(scale_grid(step)[1..].to_vec()),
+            _ => return Err(format!("--scale-fallback {s}: expected a step between 0 and 0.5")),
+        },
+    };
+    if fallback.is_some() && (scales.is_some() || any_level) {
+        return Err("--scale-fallback is not implemented with --scale-search or --any-level".into());
+    }
+    let window = match get("--scale-window") {
+        None => None,
+        Some(s) => match s.parse::<usize>() {
+            Ok(px) if px >= 64 && (fallback.is_some() || scales.is_some()) => Some(px),
+            _ => return Err(format!("--scale-window {s}: expected at least 64 pixels, with --scale-search or --scale-fallback")),
+        },
+    };
     // Without --code and --correct, `--legacy` and masking keep the check of section 6.
     let coded = args.iter().any(|a| a == "--code") || correct.is_some() || base_code.is_some();
     let decoder = coded.then(|| Decoder::new(code, correct.unwrap_or(base_code.map_or(0, Level::max_errors))));
@@ -1896,8 +2078,21 @@ fn run() -> Result<(), String> {
         return Err("--sync-diagnose needs --sync or --level H".into());
     }
     let p_value = args.iter().any(|a| a == "--p-value");
-    let detector =
-        Detector { filter, scales: scales.as_deref(), geometric, perspective, sync, level, any_level, flips, diagnose, p_value };
+    let detector = Detector {
+        filter,
+        scales: scales.as_deref(),
+        geometric,
+        perspective,
+        sync,
+        level,
+        any_level,
+        flips,
+        diagnose,
+        p_value,
+        downscales,
+        fallback: fallback.as_deref(),
+        window,
+    };
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<Option<ImageOutcome>>> = Mutex::new((0..count).map(|_| None).collect());
@@ -2121,7 +2316,7 @@ mod tests {
         assert!(resolve_level(&mut args("--level M --legacy")).is_err());
         assert!(resolve_level(&mut args("--level M --chip 2")).is_err());
         // The scale search runs under a named level; without one it unsets the default
-        // level, as before.
+        // level.
         let mut scaled = args("--synthetic 4 --out x --level H --scale-search 0.2");
         assert_eq!(resolve_level(&mut scaled), Ok((Some(Level::H), false)));
         assert_eq!(scaled[8..], level_flags(Level::H)[..]);
@@ -2147,14 +2342,44 @@ mod tests {
         }
     }
 
+    /// The downscale conditions: 75 % and 50 % of each side by either filter, and JPEG after
+    /// them only where named.
+    #[test]
+    fn downscale_conditions_scale_and_compress_as_named() {
+        let (_, img) = synthetic(DEFAULT_IMAGE_SEED, 2, 200);
+        let names: Vec<String> = DOWNSCALE_TRANSFORMS.iter().map(|t| t.name()).collect();
+        let mut unique = names.clone();
+        unique.dedup();
+        assert_eq!(unique.len(), names.len());
+        for t in DOWNSCALE_TRANSFORMS {
+            let (out, _) = t.apply(&img).unwrap();
+            let name = t.name();
+            let side = match (name.starts_with("resize"), name.contains("-50")) {
+                (false, _) => 200,
+                (true, true) => 100,
+                (true, false) => 150,
+            };
+            assert_eq!(out.dimensions(), (side, side), "{name}");
+        }
+        let plain = Transform::Down(50, true, false).apply(&img).unwrap().0;
+        assert_eq!(plain, imageops::resize(&img, 100, 100, FIT_FILTER));
+        assert_eq!(Transform::Down(50, true, true).apply(&img).unwrap().0, jpeg(&plain, 75, true).unwrap());
+        let triangle = Transform::Resize(50, false).apply(&img).unwrap().0;
+        assert_eq!(Transform::Down(50, false, true).apply(&img).unwrap().0, jpeg(&triangle, 75, true).unwrap());
+        assert_ne!(plain, triangle);
+    }
+
     /// `--level` stands for the flags of the level, and nothing else.
     #[test]
     fn level_flags_spell_out_the_level() {
         assert_eq!(
             level_flags(Level::H).join(" "),
             "--amplitudes 4 --chip 4 --channel luma --prefilter wiener --code parity --correct 1 --sync 2 --sync-whiten 6,3,20 \
---sync-min-score 0.015 --sync-windows 3"
+--sync-min-score 0.015 --sync-windows 3 --sync-scales 0.45,1.25 --sync-dense"
         );
+        let args = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        assert!(resolve_level(&mut args("--level H --sync-scales 0.8,1.25")).is_err());
+        assert!(resolve_level(&mut args("--level H --sync-dense")).is_err());
         assert_eq!(level_flags(Level::L).join(" "), "--amplitudes 1 --chip 1 --channel blue --prefilter wiener --code parity --correct 0");
     }
 

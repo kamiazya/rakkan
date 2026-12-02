@@ -39,11 +39,30 @@ pub struct Sync {
     /// homography to the local maps (see [`estimate_homography`]) and search under it as one
     /// more map. 0 (the default) fits none; level `H` uses 3.
     pub windows: usize,
+    /// Prefer the densest lattice: also refine the index-2 superlattices of every refined
+    /// map, and of those, once more (in [`lattices`]), and drop a refined map whose lattice
+    /// is a sublattice (of index 2 or more) of another refined map that scores at least
+    /// `min_relative_score` times as much (see [`drop_sublattices`]). Every point of a
+    /// sublattice is a peak of the full lattice, so both score alike; with a scale range
+    /// down to 0.5, the tile lattice of a halved image has sublattices of the tile's own
+    /// size in range, and its own basis peaks need not be among the [`PEAKS`] highest. Off
+    /// (the default) keeps the estimate of section 15.
+    pub dense: bool,
 }
 
 impl Default for Sync {
     fn default() -> Sync {
-        Sync { candidates: 2, min_scale: 0.8, max_scale: 1.25, window: 512, min_relative_score: 0.75, min_score: 0.0, whiten: None, windows: 0 }
+        Sync {
+            candidates: 2,
+            min_scale: 0.8,
+            max_scale: 1.25,
+            window: 512,
+            min_relative_score: 0.75,
+            min_score: 0.0,
+            whiten: None,
+            windows: 0,
+            dense: false,
+        }
     }
 }
 
@@ -68,6 +87,11 @@ pub const WHITEN: Whiten = Whiten { radius: 6, floor: 3.0, cap: 20.0 };
 
 /// The absolute score floor used with [`WHITEN`] in `results/2026-12-01-sync-periodic.md`.
 pub const MIN_SCORE: f64 = 0.015;
+
+/// The smallest scale of level `H`'s synchronization since `results/2026-12-02-scale-default.md`:
+/// it reaches downscales to 50 % (with a margin for the refinement's error) without a scale
+/// search, together with [`Sync::dense`]. The upper end stays 1.25.
+pub const WIDE_MIN_SCALE: f64 = 0.45;
 
 /// A map estimated from the lattice and the mean normalized autocorrelation at its lattice
 /// points (1 for a pattern that is exactly periodic on it and carries all the variance).
@@ -421,6 +445,11 @@ fn lattice_score(r: &Autocorrelation, m: [f64; 4], period: f64, radius: f64) -> 
 
 /// Peaks considered for the coarse basis.
 pub const PEAKS: usize = 8;
+
+/// The lower end of the scale range of section 15 (`Sync::default`). With a wider range, the
+/// peaks are chosen apart above and below it (see [`lattices`]), and the windows of
+/// [`estimate_homography`] keep to it when the reference map does.
+pub const CORE_MIN_SCALE: f64 = 0.8;
 /// Two maps closer than this in every entry count as the same.
 const SAME_MAP: f64 = 2e-3;
 
@@ -495,7 +524,15 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
         }
     }
     peaks.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
-    peaks.truncate(PEAKS);
+    // Below the range of section 15 the peaks are chosen apart: the PEAKS highest within
+    // [CORE_MIN_SCALE, max_scale], exactly those of that range, and the PEAKS highest below
+    // it, so that short lags of the content cannot crowd out the tile's own peaks (results
+    // file 2026-12-02-scale-default: rotations of 3° lost on a real image without this).
+    let core_lo = CORE_MIN_SCALE.max(sync.min_scale) * period - 1.0;
+    let (core, below): (Vec<_>, Vec<_>) =
+        peaks.into_iter().partition(|&(_, dx, dy)| ((dx * dx + dy * dy) as f64).sqrt() >= core_lo);
+    let mut peaks: Vec<(f64, i64, i64)> = core.into_iter().take(PEAKS).collect();
+    peaks.extend(below.into_iter().take(PEAKS));
 
     let radius = max_lag as f64 - 2.0;
     let (s_lo, s_hi) = (sync.min_scale, sync.max_scale);
@@ -519,6 +556,32 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
             found.push(Estimate { map: m, score: lattice_score(&r, m, period, radius) });
         }
     }
+    if sync.dense {
+        // The peaks of a lattice scaled down to about 0.5 crowd the annulus, and the 8 highest
+        // may all lie on sublattices of it; its index-2 superlattices, twice, reach it.
+        let mut queue: Vec<[f64; 4]> = found.iter().map(|e| e.map).collect();
+        for _ in 0..2 {
+            let mut next = Vec::new();
+            for m in queue {
+                let (b1, b2) = ((m[0], m[2]), (m[1], m[3]));
+                let half = |v: (f64, f64)| (v.0 / 2.0, v.1 / 2.0);
+                let mid = half((b1.0 + b2.0, b1.1 + b2.1));
+                for (u, v) in [(half(b1), b2), (b1, half(b2)), (mid, b2)] {
+                    let (u, v) = reduce((u.0 * period, u.1 * period), (v.0 * period, v.1 * period));
+                    let Some(m) = refine(&r, orient(u, v, period), period, radius) else { continue };
+                    let (a, b) = reduce((m[0], m[2]), (m[1], m[3]));
+                    let d = det(m);
+                    let in_range = |len: f64| len >= s_lo && len <= s_hi;
+                    let fits = in_range(a.0.hypot(a.1)) && in_range(b.0.hypot(b.1)) && d >= s_lo * s_lo && d <= s_hi * s_hi;
+                    if fits && !found.iter().any(|e| same_map(e.map, m)) {
+                        found.push(Estimate { map: m, score: lattice_score(&r, m, period, radius) });
+                        next.push(m);
+                    }
+                }
+            }
+            queue = next;
+        }
+    }
     found.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.map.partial_cmp(&b.map).unwrap_or(core::cmp::Ordering::Equal)));
     Some(Lattices { autocorrelation: r, period, radius, peaks, found })
 }
@@ -538,7 +601,10 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
 /// 4. Maps are sorted by score; those below `min_relative_score` times the best score or
 ///    below `min_score`, and those within [`SAME_MAP`] of a better one, are dropped.
 pub fn estimate(plane: &[u8], width: usize, height: usize, chip: usize, sync: &Sync) -> Vec<Estimate> {
-    let Some(lat) = lattices(plane, width, height, chip, sync) else { return Vec::new() };
+    let Some(mut lat) = lattices(plane, width, height, chip, sync) else { return Vec::new() };
+    if sync.dense {
+        lat.found = drop_sublattices(lat.found, sync.min_relative_score);
+    }
     let floor = lat.found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
     let mut out: Vec<Estimate> = Vec::new();
     for e in lat.found {
@@ -550,6 +616,46 @@ pub fn estimate(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
         }
     }
     out
+}
+
+/// Largest distance of an entry of `B⁻¹ A` from an integer for which [`drop_sublattices`]
+/// takes the lattice of `A` to be a sublattice of that of `B`.
+const SUBLATTICE_TOLERANCE: f64 = 0.05;
+
+/// `found` (best score first) without the maps whose lattice is a sublattice of another
+/// map's in `found`: map `A` is dropped for `B` if `B⁻¹ A` is within
+/// [`SUBLATTICE_TOLERANCE`] of an integer matrix and either `det A / det B ≥ 1.5` (a proper
+/// sublattice) and `B` scores at least `min_relative` times as much, or `det A / det B` is
+/// within 0.1 of 1 and the integer matrix is not ±I (the same lattice in another basis) and
+/// `B` comes before `A`. The order of the rest is kept.
+pub fn drop_sublattices(found: Vec<Estimate>, min_relative: f64) -> Vec<Estimate> {
+    // `Some((det A / det B, whether that integer matrix is ±I))` if `B⁻¹ A` is near an
+    // integer matrix.
+    let index = |a: [f64; 4], b: [f64; 4]| {
+        let d = det(b);
+        if d.abs() < 1e-12 {
+            return None;
+        }
+        let inv = [b[3] / d, -b[1] / d, -b[2] / d, b[0] / d];
+        let n = [
+            inv[0] * a[0] + inv[1] * a[2],
+            inv[0] * a[1] + inv[1] * a[3],
+            inv[2] * a[0] + inv[3] * a[2],
+            inv[2] * a[1] + inv[3] * a[3],
+        ];
+        let unit = n.map(f64::round) == [1.0, 0.0, 0.0, 1.0] || n.map(f64::round) == [-1.0, 0.0, 0.0, -1.0];
+        n.iter().all(|v| (v - v.round()).abs() <= SUBLATTICE_TOLERANCE).then(|| (det(a) / d, unit))
+    };
+    let dropped = |i: usize, a: &Estimate| {
+        found.iter().enumerate().any(|(j, b)| match index(a.map, b.map) {
+            Some((r, _)) if r >= 1.5 => b.score >= min_relative * a.score.max(0.0),
+            // Another basis of the same lattice; two nearby estimates of one basis (`B⁻¹ A`
+            // near ±I) are both kept.
+            Some((r, unit)) => j < i && !unit && (r.abs() - 1.0).abs() < 0.1,
+            None => false,
+        })
+    };
+    found.iter().enumerate().filter(|&(i, a)| !dropped(i, a)).map(|(_, a)| *a).collect()
 }
 
 /// Two maps within [`SAME_MAP`] of each other in every entry.
@@ -687,9 +793,27 @@ pub fn estimate_homography(
     if n < 2 {
         return (local, None);
     }
-    let Some(reference) = lattices(plane, width, height, chip, sync).and_then(|l| l.found.first().copied()) else {
+    // The reference and the windows' range are those of section 15 whenever that range yields
+    // a map, so that a wider range leaves the homography of such images as it was: a window
+    // of a quarter of the area has fewer tile periods, and a lattice of the content at a small
+    // scale, as the reference or as a window's map, spoils the fit (a keystone was lost on a
+    // real image). Only when it yields none, the reference is the best map of the full range
+    // (after the densest-lattice choice), and the windows search that range.
+    let narrow = Sync { min_scale: sync.min_scale.max(CORE_MIN_SCALE), dense: false, ..*sync };
+    let best = |s: &Sync| {
+        lattices(plane, width, height, chip, s)
+            .and_then(|l| (if s.dense { drop_sublattices(l.found, s.min_relative_score) } else { l.found }).first().copied())
+    };
+    let Some((reference, windowed)) = best(&narrow).map(|r| (r, narrow)).or_else(|| {
+        if narrow == *sync {
+            None
+        } else {
+            best(sync).map(|r| (r, *sync))
+        }
+    }) else {
         return (local, None);
     };
+    let found = |l: Lattices| if windowed.dense { drop_sublattices(l.found, windowed.min_relative_score) } else { l.found };
     let side = 2 * width.min(height) / (n + 1);
     let step = |extent: usize| if n > 1 { (extent - side) as f64 / (n - 1) as f64 } else { 0.0 };
     let (sx, sy) = (step(width), step(height));
@@ -700,9 +824,10 @@ pub fn estimate_homography(
             for y in y0..y0 + side {
                 sub.extend_from_slice(&plane[y * width + x0..y * width + x0 + side]);
             }
-            let Some(lat) = lattices(&sub, side, side, chip, &Sync { window: side, ..*sync }) else { continue };
-            let floor = lat.found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
-            let near = lat.found.iter().filter(|e| e.score >= floor).min_by(|p, q| {
+            let Some(lat) = lattices(&sub, side, side, chip, &Sync { window: side, ..windowed }) else { continue };
+            let lat_found = found(lat);
+            let floor = lat_found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
+            let near = lat_found.iter().filter(|e| e.score >= floor).min_by(|p, q| {
                 frobenius(p.map, reference.map).total_cmp(&frobenius(q.map, reference.map)).then(q.score.total_cmp(&p.score))
             });
             if let Some(e) = near {
@@ -762,7 +887,7 @@ pub fn estimate_homography(
     let s = det(h.a).max(0.0).sqrt();
     let weight: f64 = local.iter().map(|l| l.2).sum();
     let rms = (r.iter().map(|v| v * v).sum::<f64>() / (4.0 * weight)).sqrt();
-    let ok = rms <= MAX_FIT_RMS && s >= sync.min_scale && s <= sync.max_scale && h.a.iter().chain(&h.g).all(|v| v.is_finite());
+    let ok = rms <= MAX_FIT_RMS && s >= windowed.min_scale && s <= windowed.max_scale && h.a.iter().chain(&h.g).all(|v| v.is_finite());
     (local, ok.then_some(h))
 }
 
@@ -1246,5 +1371,72 @@ mod tests {
                 assert_eq!(out[y * ow + x], (src * 4.0).round() as u8, "({x}, {y})");
             }
         }
+    }
+
+    /// With a scale range below [`CORE_MIN_SCALE`], every map refined with the range of
+    /// section 15 is still refined, because the peaks of that range are chosen apart from
+    /// those below it. Checks of 20 to 48 pixels (against the tile's 64) put many high peaks
+    /// below the range, which take the places of peaks within it if the 8 highest are chosen
+    /// from the whole annulus; that loses 3 to 5 of the narrow range's maps in four of these
+    /// eight cases, so this fails without the separate choice.
+    #[test]
+    fn a_wider_range_keeps_every_map_of_the_narrow_one() {
+        let narrow = Sync { whiten: Some(WHITEN), ..Sync::default() };
+        let wide = Sync { min_scale: WIDE_MIN_SCALE, ..narrow };
+        for (i, period) in [20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 44.0, 48.0].into_iter().enumerate() {
+            let m = rotation(3.0);
+            let mark = distorted(0xC0FFEE, 2, 2.0, 2.0, 256, m, 20 + i as u64);
+            let plane = with_checks(&mark, 256, period, 7.0 * i as f64, 20.0);
+            let maps = |sync: &Sync| lattices(&plane, 256, 256, 2, sync).map_or(Vec::new(), |l| l.found);
+            let (n, w) = (maps(&narrow), maps(&wide));
+            assert!(n.iter().any(|e| near(e.map, m, 2e-3)), "period {period}: the tile is not refined at all");
+            for e in &n {
+                assert!(w.iter().any(|f| same_map(f.map, e.map)), "period {period}: {:?} not refined with the wider range", e.map);
+            }
+        }
+    }
+
+    /// The homography of a level with the wider range is that of the range of section 15
+    /// whenever that range yields a map: under a keystone with checks whose period lies in
+    /// the wider range (32 and 36 pixels against the tile's 64), the best map of the full
+    /// range is a lattice of the checks, and windows around it do not fit the keystone
+    /// (cases found by search). Fails if the reference or the windows take the full range.
+    #[test]
+    fn a_wider_range_keeps_the_homography_of_the_narrow_one() {
+        let narrow = Sync { whiten: Some(WHITEN), min_score: MIN_SCORE, windows: 3, ..Sync::default() };
+        let wide = Sync { min_scale: WIDE_MIN_SCALE, dense: true, ..narrow };
+        let truth = Homography { a: [1.0, 0.0, 0.0, 1.0], g: [0.0, 2.5e-4] };
+        for (amp, contrast, period, turn, seed) in [(2.0, 10.0, 32.0, 21.0, 12), (4.0, 20.0, 32.0, 21.0, 12), (4.0, 50.0, 36.0, 28.0, 13)] {
+            let mark = distorted_h(0xC0FFEE, 2, amp, 12.0, 512, truth, seed);
+            let plane = with_checks(&mark, 512, period, turn, contrast);
+            let (local, fit) = estimate_homography(&plane, 512, 512, 2, &narrow);
+            assert!(fit.is_some(), "{amp} {contrast} {period}: no fit to begin with");
+            assert_eq!(estimate_homography(&plane, 512, 512, 2, &wide), (local, fit), "{amp} {contrast} {period}");
+        }
+    }
+
+    /// The densest-lattice rule: a proper sublattice (index 2 or 4) is dropped for a map that
+    /// scores at least `min_relative` times as much and kept otherwise; the same lattice in
+    /// another basis is dropped for the one before it, so that it cannot take one of the `K`
+    /// places (a woven texture at 45° gave two bases of its lattice, which pushed out the
+    /// tile's map on a periodic image), but two nearby estimates of one basis are both kept
+    /// (the second read a keystone on a real image); an unrelated lattice is kept.
+    #[test]
+    fn drop_sublattices_keeps_the_densest_lattice_once() {
+        let e = |map: [f64; 4], score: f64| Estimate { map, score };
+        let tile = [0.5, 0.0, 0.0, 0.5];
+        let half = [1.0, 0.0, 0.0, 0.5]; // index 2
+        let quarter = [1.0, 0.0, 0.0, 1.0]; // index 4
+        let texture = [0.558, -0.558, 0.626, 0.626];
+        let texture_other_basis = [0.558, 0.558, -0.626, 0.626]; // the same lattice, its basis turned by 90°
+        let other = [0.9, 0.1, -0.1, 0.9];
+        let kept = |v: Vec<Estimate>| drop_sublattices(v, 0.75).iter().map(|e| e.map).collect::<Vec<_>>();
+        assert_eq!(kept(vec![e(half, 0.2), e(tile, 0.19), e(quarter, 0.18), e(other, 0.1)]), vec![tile, other]);
+        assert_eq!(kept(vec![e(half, 0.2), e(tile, 0.1)]), vec![half, tile], "a weak superlattice drops nothing");
+        assert_eq!(kept(vec![e(texture, 0.116), e(texture_other_basis, 0.116), e(other, 0.096)]), vec![texture, other]);
+        assert_eq!(kept(vec![e(texture_other_basis, 0.116), e(texture, 0.116)]), vec![texture_other_basis]);
+        let nearby = [0.905, 0.005, 0.001, 0.92]; // another estimate of the same basis (a keystone)
+        let first = [0.903, -0.016, -0.001, 0.918];
+        assert_eq!(kept(vec![e(first, 0.067), e(nearby, 0.065)]), vec![first, nearby], "both estimates are kept");
     }
 }

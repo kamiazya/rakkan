@@ -7,7 +7,7 @@ datasets/wallpaper-pd-cc0/fetch.sh
 ./target/release/rakkan-eval --images datasets/wallpaper-pd-cc0/png --out runs/real-default
 ```
 
-The default is robustness level `L` (since 2026-12-01). The run above should give `summary.md` `b46d409cb008c7ff19d4872c36c4b5fd2e6763c6c1a7f37e618365405b5310dd`, `trials.jsonl` `d16c4c55c759bd70436d454f953dba7c9d17af31cac7ecdd1c9a21aa4a8c56e3` and `images.jsonl` `df58abd5a5218af254d433e23b7291d585c5312c584a4b46199eddc8c465ad0f` (SHA-256). With `--legacy`, the earlier default of `results/2026-11-30-real-images.md`, it gives `3243b8c4…be82`, `5d84fb97…a9` and `5306df6a…58`.
+The default is robustness level `L`. The run above should give `summary.md` `b46d409cb008c7ff19d4872c36c4b5fd2e6763c6c1a7f37e618365405b5310dd`, `trials.jsonl` `d16c4c55c759bd70436d454f953dba7c9d17af31cac7ecdd1c9a21aa4a8c56e3` and `images.jsonl` `df58abd5a5218af254d433e23b7291d585c5312c584a4b46199eddc8c465ad0f` (SHA-256). With `--legacy` (the plain packet of `results/2026-11-30-real-images.md`), it gives `3243b8c4…be82`, `5d84fb97…a9` and `5306df6a…58`.
 
 ## Licences
 

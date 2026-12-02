@@ -17,7 +17,7 @@ What has been measured, on a small set:
 
 - At the default level `L`, 39 of 40 untransformed real images were read ([results/2026-12-01-levels.md](results/2026-12-01-levels.md)). The 40 images are public-domain and CC0 wallpapers chosen by hand ([datasets/wallpaper-pd-cc0](datasets/wallpaper-pd-cc0/README.md)), not a random sample.
 - No unmarked image was detected in any of the 17,640 unmarked trials of the level runs. With no event observed, `n` trials bound the rate only at about `3 / n` per configuration, far above the estimate.
-- `L` does not survive JPEG or resizing. `M` reads JPEG down to quality 50 on most of the images; `H` adds rotations, aspect changes and keystones. None of the levels reads an image resized without knowing the original size, unless the optional scale search is used.
+- `L` does not survive JPEG or resizing. `M` reads JPEG down to quality 50 on most of the images; `H` adds rotations, aspect changes and keystones. `H` also reads images downscaled to 75 % and 50 % without knowing the original size ([results/2026-12-02-scale-default.md](results/2026-12-02-scale-default.md)); `L` and `M` read them only with the optional scale search.
 
 ## Crates
 
