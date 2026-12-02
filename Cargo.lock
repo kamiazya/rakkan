@@ -319,7 +319,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 [[package]]
 name = "evident-kernels"
 version = "0.0.1"
-source = "git+https://github.com/kamiazya/takakazu?rev=3fc9c13f793d9f98f4492298835d6b323da1311c#3fc9c13f793d9f98f4492298835d6b323da1311c"
+source = "git+https://github.com/kamiazya/takakazu?rev=0c435e79eb41e0634bf3aa61542d77de903d0e54#0c435e79eb41e0634bf3aa61542d77de903d0e54"
 dependencies = [
  "wesl",
  "wesl-core",
