@@ -1,4 +1,4 @@
-//! Evaluation harness for the rakkan PoC (docs/poc-algorithm.md, section 8).
+//! Evaluation harness for the rakkan PoC (docs/reference/specification.md, section 8).
 //!
 //! For every image it embeds one ID at each amplitude, applies each transformation to the
 //! marked and the unmarked image, runs detection with the key of `rakkan-poc`, and writes
@@ -1207,7 +1207,7 @@ fn transforms(scale_search: bool, geometric: bool, flips: bool, perspective: boo
 }
 
 /// Two maps count as the same lattice in the diagnosis when they are this close in every
-/// entry (the tolerance of `results/2026-12-01-sync.md`).
+/// entry (the tolerance of `docs/contributing/results/2026-12-01-sync.md`).
 const DIAG_SAME: f64 = 5e-3;
 
 /// The lattice diagnosis of one trial (`--sync-diagnose`), as a JSON object, with `truth`

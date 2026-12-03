@@ -1,7 +1,5 @@
 # GPU embedding against the CPU reference, on lavapipe (2026-11-30)
 
-> **Note (2026-12-01): the default changed to level `L`** (section 16 of `docs/poc-algorithm.md`). The runs, numbers and digests of the default below were made with the earlier default, the plain packet without a prefilter at amplitudes 1, 2 and 4. The current `rakkan-eval` reproduces them with `--legacy` added to each command line without `--level`; lines with `--level` reproduce as they are. `rakkan-gpu` now compares the default packet code (parity) first, then the default level against `rakkan_embed::embed`, the masked embedding, and last the plain packet code against `embed_with`; the hashes of each set are unchanged.
-
 **Question.** Does the embedding shader `crates/rakkan-gpu/shaders/embed.wesl`, run with wgpu, give the same bytes as `rakkan::embed_with` on the CPU for the same image, ID, seed, amplitude, chip size and channel?
 
 ## Result in short

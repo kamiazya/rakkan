@@ -58,8 +58,8 @@ jobs:
         run: cargo test --workspace --locked
 
       # Also part of the step above; run on its own so that its result is visible.
-      - name: README example
-        run: cargo test -p rakkan-embed --doc --locked -- ReadmeDoctests
+      - name: Examples in the README and the docs
+        run: cargo test -p rakkan-embed --doc --locked -- ReadmeDoctests docs_doctests
 
   gpu:
     name: GPU embedding on lavapipe

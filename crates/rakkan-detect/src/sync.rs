@@ -1,4 +1,4 @@
-//! Synchronization against linear distortions (`docs/poc-algorithm.md`, section 15): the
+//! Synchronization against linear distortions (`docs/reference/specification.md`, section 15): the
 //! tile lattice is estimated from the autocorrelation of the prefiltered plane, the plane
 //! is resampled to undo the estimated 2 × 2 map, and the phase search of the detector runs
 //! on the result.
@@ -66,7 +66,7 @@ impl Default for Sync {
     }
 }
 
-/// Clipped spectral whitening (`results/2026-12-01-sync-periodic.md`): before the inverse
+/// Clipped spectral whitening (`docs/contributing/results/2026-12-01-sync-periodic.md`): before the inverse
 /// transform, each bin of the power spectrum is divided by the mean power of the ring of
 /// bins around it (the `(2 · radius + 1)²` square without its central 3 × 3, wrapping
 /// around), and its weight becomes that ratio minus `floor`, at least 0 and at most `cap`.
@@ -81,14 +81,14 @@ pub struct Whiten {
     pub cap: f64,
 }
 
-/// The whitening measured in `results/2026-12-01-sync-periodic.md`: a ring out to 6 bins,
+/// The whitening measured in `docs/contributing/results/2026-12-01-sync-periodic.md`: a ring out to 6 bins,
 /// floor 3, cap 20.
 pub const WHITEN: Whiten = Whiten { radius: 6, floor: 3.0, cap: 20.0 };
 
-/// The absolute score floor used with [`WHITEN`] in `results/2026-12-01-sync-periodic.md`.
+/// The absolute score floor used with [`WHITEN`] in `docs/contributing/results/2026-12-01-sync-periodic.md`.
 pub const MIN_SCORE: f64 = 0.015;
 
-/// The smallest scale of level `H`'s synchronization since `results/2026-12-02-scale-default.md`:
+/// The smallest scale of level `H`'s synchronization (`docs/contributing/results/2026-12-02-scale-default.md`):
 /// it reaches downscales to 50 % (with a margin for the refinement's error) without a scale
 /// search, together with [`Sync::dense`]. The upper end stays 1.25.
 pub const WIDE_MIN_SCALE: f64 = 0.45;
@@ -456,7 +456,7 @@ const SAME_MAP: f64 = 2e-3;
 /// What the estimate of [`estimate`] looked at: the autocorrelation of the window, the
 /// peaks it took the coarse bases from, and every refined map in range, best score first,
 /// before the relative-score floor, the deduplication and the limit of `sync.candidates`.
-/// For diagnosis (`results/2026-12-01-sync-periodic.md`); [`estimate`] selects from it.
+/// For diagnosis (`docs/contributing/results/2026-12-01-sync-periodic.md`); [`estimate`] selects from it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lattices {
     pub autocorrelation: Autocorrelation,
@@ -1290,7 +1290,7 @@ mod tests {
             .collect()
     }
 
-    /// The failure of `results/2026-12-01-sync-periodic.md` and its countermeasure: a check
+    /// The failure of `docs/contributing/results/2026-12-01-sync-periodic.md` and its countermeasure: a check
     /// pattern whose period lies in the lattice range (15 pixels against the tile's 16)
     /// outranks the tile's peaks in the plain autocorrelation, so the rotation of the mark is
     /// not estimated; with the whitening of [`Whiten`] it is, and the mark is read.

@@ -1,7 +1,5 @@
 # Real images (2026-11-30)
 
-> **Note (2026-12-01): the default changed to level `L`** (section 16 of `docs/poc-algorithm.md`). The runs, numbers and digests of the default below were made with the earlier default, the plain packet without a prefilter at amplitudes 1, 2 and 4. The current `rakkan-eval` reproduces them with `--legacy` added to each command line without `--level`; lines with `--level` reproduce as they are.
-
 **These are real images, but only 40 of them, chosen by hand.** The run uses the 40 public-domain and CC0 images of `datasets/wallpaper-pd-cc0` (landscapes, skies, fog and sunsets, textile patterns, dark scenes, night scenes, the Earth from orbit, prints and paintings). Section 8 of `docs/poc-algorithm.md` asks for at least 100 images; with 40, every per-condition rate rests on 40 trials and the 95 % upper bound on a false-positive rate with no observed event is 7.5 % per condition. The set is not a random sample of wallpapers.
 
 **Question.** Every earlier report ran on 100 procedurally generated images and warned that real images may behave differently. Do the read rates, the false positives and the image quality carry over to real images, under the same transformations and the same configurations: the default (`c = 1`, blue), the chip sizes and channels of `2026-11-30-synthetic-chip-size.md`, and the scale search of `2026-11-30-synthetic-scale.md` (`c = 4` and `c = 8`, luma, step 0.01)?

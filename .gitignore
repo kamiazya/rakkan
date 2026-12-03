@@ -1,6 +1,6 @@
 /target/
 # Raw output of evaluation runs (JSON Lines, summaries written by the harness).
-# Only the hand-checked reports in results/*.md are committed.
+# Only the hand-checked reports in docs/contributing/results/*.md are committed.
 /runs/
 # Downloaded and prepared images. Only the manifests and the fetch scripts are committed.
 /datasets/*/downloads/

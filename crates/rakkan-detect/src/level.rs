@@ -1,4 +1,4 @@
-//! Detection at a named robustness level (`docs/poc-algorithm.md`, section 16), and without
+//! Detection at a named robustness level (`docs/reference/specification.md`, section 16), and without
 //! knowing the level.
 
 use crate::{
@@ -26,11 +26,11 @@ impl LevelDetector {
             level,
             filter: Prefilter::Wiener,
             decoder: Decoder::new(level.code(), level.max_errors()),
-            // The whitening and the score floor of `results/2026-12-01-sync-periodic.md`
+            // The whitening and the score floor of `docs/contributing/results/2026-12-01-sync-periodic.md`
             // (periodic content outranked the tile lattice), the homography from windows of
-            // `results/2026-12-01-perspective.md` (perspective), and the scale range down to
+            // `docs/contributing/results/2026-12-01-perspective.md` (perspective), and the scale range down to
             // 0.45 with the densest lattice preferred, which reads downscales to 75 % and 50 %
-            // without a scale search (`results/2026-12-02-scale-default.md`).
+            // without a scale search (`docs/contributing/results/2026-12-02-scale-default.md`).
             sync: (level.sync_maps() > 0).then(|| Sync {
                 candidates: level.sync_maps(),
                 whiten: Some(WHITEN),
@@ -196,7 +196,7 @@ mod tests {
     }
 
     /// Level `H`'s synchronization, spelled out: its guarantees and its fair-coin bound were
-    /// measured with exactly these settings (`results/2026-12-01-levels.md`,
+    /// measured with exactly these settings (`docs/contributing/results/2026-12-01-levels.md`,
     /// `2026-12-01-sync-periodic.md` and `2026-12-01-perspective.md`), so any change to them
     /// must come with new measurements. `M` and `L` have none.
     #[test]

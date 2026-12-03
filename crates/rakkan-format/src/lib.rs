@@ -1,4 +1,4 @@
-//! The format of the rakkan PoC watermark, as specified in `docs/poc-algorithm.md`: the key
+//! The format of the rakkan PoC watermark, as specified in `docs/reference/specification.md`: the key
 //! (seed and chips), the 64-bit packet (magic, 32-bit ID, CRC-16), and the pattern it
 //! determines on an 8 × 8 tile. Embedding is in `rakkan-embed` and detection in
 //! `rakkan-detect`; both build on this crate.
@@ -91,7 +91,7 @@ pub fn packet(id: u32) -> u64 {
     (MAGIC as u64) << 48 | (id as u64) << 16 | payload_crc(MAGIC, id) as u64
 }
 
-/// How the 32-bit ID is turned into the 64 payload bits (`docs/poc-algorithm.md`,
+/// How the 32-bit ID is turned into the 64 payload bits (`docs/reference/specification.md`,
 /// section 14). Either way the packet is `head << 48 | id << 16 | crc`, with the CRC of
 /// [`packet`]; only the 16 head bits differ. The default is the code of the default level
 /// ([`Level::default`]), [`Code::Parity`].
@@ -203,7 +203,7 @@ impl Default for Pattern {
     }
 }
 
-/// A named robustness level (`docs/poc-algorithm.md`, section 16), in the manner of the
+/// A named robustness level (`docs/reference/specification.md`, section 16), in the manner of the
 /// error-correction levels of a QR code: each fixes the embedding (amplitude, chip size,
 /// channel, packet code) and the detector policy (correction radius, synchronization,
 /// prefilter; the prefilter is chosen in `rakkan-detect`, the same for every level).
@@ -281,7 +281,7 @@ impl Level {
         }
     }
 
-    /// Estimated maps searched besides the identity (`docs/poc-algorithm.md`, section 15);
+    /// Estimated maps searched besides the identity (`docs/reference/specification.md`, section 15);
     /// 0 without synchronization.
     pub fn sync_maps(self) -> usize {
         match self {
@@ -291,7 +291,7 @@ impl Level {
     }
 
     /// The side `N` of the grid of windows whose local lattice maps are fitted with a
-    /// homography that is searched as one more map (`docs/poc-algorithm.md`, section 15,
+    /// homography that is searched as one more map (`docs/reference/specification.md`, section 15,
     /// "a homography from windows"); 0 without.
     pub fn sync_windows(self) -> usize {
         match self {
@@ -328,7 +328,7 @@ pub fn signs_coded(key: &Key, id: u32, code: Code) -> [i16; 64] {
 mod tests {
     use super::*;
 
-    // Vectors from docs/poc-algorithm.md, computed there with an independent script.
+    // Vectors from docs/reference/specification.md, computed there with an independent script.
     /// Independent oracle for the generated CRC: the textbook bitwise CRC-16/CCITT-FALSE
     /// over arbitrary bytes, kept only in tests.
     fn crc16_ccitt_false(data: &[u8]) -> u16 {

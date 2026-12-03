@@ -1,7 +1,5 @@
 # Scale search on synthetic images (2026-11-30)
 
-> **Note (2026-12-01): the default changed to level `L`** (section 16 of `docs/poc-algorithm.md`). The runs, numbers and digests of the default below were made with the earlier default, the plain packet without a prefilter at amplitudes 1, 2 and 4. The current `rakkan-eval` reproduces them with `--legacy` added to each command line without `--level`; lines with `--level` reproduce as they are.
-
 **These are synthetic images.** The run uses the same 100 procedurally generated images as `2026-11-30-synthetic.md` (gradients, smooth noise, flat-colour shapes, and a mix with grain), not photographs. Their statistics differ from real images, and the numbers below may not carry over.
 
 **Question.** Can the ID be read from a downscaled image without knowing the original size? In `2026-11-30-synthetic-chip-size.md`, resizing to 75 % and 50 % read 0 % in every configuration, while the same images read up to 80 % once the harness scaled them back to the known original size (assisted). The explanation left was loss of synchronization: the tile period changes with the scale, and the phase search covers only translations. This run adds a scale search to the detector (`docs/poc-algorithm.md`, section 11) and repeats the resize conditions without the assisted restore.

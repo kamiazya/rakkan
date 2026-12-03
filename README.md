@@ -2,22 +2,9 @@
 
 An invisible watermark that carries a 32-bit ID in an image, with a detector that reads it back after crops, JPEG compression and, at the stronger levels, rotation and perspective, and that rarely finds a mark where there is none.
 
-**Status: research preview.** The format, the API and the defaults may change in any release, and marks made by one preview are not promised to be readable by the next (see [docs/formats.md](docs/formats.md)). rakkan is a working name.
+**Status: research preview.** The format, the API and the defaults may change in any release, and marks made by one preview are not promised to be readable by the next (see [docs/reference/formats.md](docs/reference/formats.md)). rakkan is a working name.
 
-## What a mark can and cannot show
-
-A detected mark shows that the image carries the pattern that a given key and ID produce, with a stated chance of a false detection. It does not show more than that:
-
-- **Not ownership, authorship or legal status.** Anyone who holds the key can embed any ID, and the ID means only what the party that assigned it says it means.
-- **Not that the image is unmodified.** The mark is designed to survive some processing, so its presence says nothing about edits made afterwards.
-- **Not tamper-proof.** The mark is weak by design (at the default level it changes the blue channel by one 8-bit step). Resizing without the original size, strong blurring or noise, regeneration by a model, or anyone who knows the key can remove it or make it unreadable. An image without a readable mark may still have been marked.
-- **Not certain.** The chance of a false detection is an estimate under a model in which an unmarked image's bits behave like fair coins: at most 1.5 · 10⁻⁸ per image at the default level `L`, 1.5 · 10⁻⁵ at `M` and 6.2 · 10⁻⁵ at `H` ([docs/poc-algorithm.md](docs/poc-algorithm.md), section 16). It is not a bound on real images.
-
-What has been measured, on a small set:
-
-- At the default level `L`, 39 of 40 untransformed real images were read ([results/2026-12-01-levels.md](results/2026-12-01-levels.md)). The 40 images are public-domain and CC0 wallpapers chosen by hand ([datasets/wallpaper-pd-cc0](datasets/wallpaper-pd-cc0/README.md)), not a random sample.
-- No unmarked image was detected in any of the 17,640 unmarked trials of the level runs. With no event observed, `n` trials bound the rate only at about `3 / n` per configuration, far above the estimate.
-- `L` does not survive JPEG or resizing. `M` reads JPEG down to quality 50 on most of the images; `H` adds rotations, aspect changes and keystones. `H` also reads images downscaled to 75 % and 50 % without knowing the original size ([results/2026-12-02-scale-default.md](results/2026-12-02-scale-default.md)); `L` and `M` read them only with the optional scale search.
+A detected mark shows that the image carries the pattern of a key and an ID, with an estimated chance of a false detection. It does not show ownership, that the image is unmodified, or that it was never marked; read [what a mark can and cannot show](docs/explanation/what-a-mark-shows.md) before you rely on one.
 
 ## Crates
 
@@ -59,13 +46,9 @@ assert_eq!(found.decide(0.0), Decision::Detected(42));
 
 CI runs this example as a doctest of `rakkan-embed`.
 
-Other levels: `rakkan_embed::embed_level` and `rakkan_detect::LevelDetector`. A detector that does not know the level: `rakkan_detect::detect_any_level`.
+## Documentation
 
-## Documents
-
-- [docs/poc-algorithm.md](docs/poc-algorithm.md): the specification of the embedding, the detection and the evaluation.
-- [docs/formats.md](docs/formats.md): formats, embedding profiles and detection policies, and what a preview promises.
-- [results/](results/): measurements, each with the commands and digests that reproduce it.
+Start with the [tutorial](docs/tutorials/embed-and-read-a-mark.md), then [choose a level](docs/how-to-guides/choose-a-level.md). Everything else, from the [specification](docs/reference/specification.md) to the [measurements](docs/contributing/results/README.md), is listed in [docs/](docs/README.md).
 
 ## Contributing
 

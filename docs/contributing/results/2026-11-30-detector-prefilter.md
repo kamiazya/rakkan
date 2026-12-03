@@ -1,7 +1,5 @@
 # Detector prefilter (2026-11-30)
 
-> **Note (2026-12-01): the default changed to level `L`** (section 16 of `docs/poc-algorithm.md`). The runs, numbers and digests of the default below were made with the earlier default, the plain packet without a prefilter at amplitudes 1, 2 and 4. The current `rakkan-eval` reproduces them with `--legacy` added to each command line without `--level`; lines with `--level` reproduce as they are.
-
 **False positives did not increase.** No prefilter produced a false positive: 0 in 600 unmarked trials per configuration on the 40 real images and 0 in 1,500 per configuration on the 100 synthetic images, for each of the 16 new configurations, as without a prefilter. With 40 images this bounds the false-positive rate at 0.5 % per configuration (95 %, `3 / n`), not lower. The `wiener` prefilter did lower some read rates: at `c = 1` with luma under JPEG on real images, and in a few JPEG cells on synthetic images (listed under "Where the prefilter reads less").
 
 **Question.** On real images the default configuration read only 37.5 % of untransformed marked images at `A = 1` (`2026-11-30-real-images.md`), and that report traced the loss to image content at the tile scale, which the detector treats as noise. Does suppressing that content in the detector, without changing the embedding, raise the read rates, and at what cost in false positives?

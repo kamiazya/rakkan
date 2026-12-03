@@ -1,0 +1,30 @@
+# rakkan documentation
+
+The documents are arranged by what you need from them, following [Diátaxis](https://diataxis.fr/).
+
+## Tutorials: learn by doing
+
+- [Embed a mark and read it back](tutorials/embed-and-read-a-mark.md): embed a 32-bit ID, read it, and check an unmarked image, in a few minutes.
+
+## How-to guides: get a task done
+
+- [Choose a level](how-to-guides/choose-a-level.md): pick `L`, `M` or `H` for what will happen to your images, and measure a level on your own images.
+- [Read without knowing the level](how-to-guides/read-without-knowing-the-level.md): one reader for images of several levels, and what it costs.
+- [Read images that were downscaled](how-to-guides/read-downscaled-images.md): when the original size is unknown.
+
+## Reference: look things up
+
+- [Specification](reference/specification.md): the embedding, the detection, the p-value and the levels, section by section.
+- [Formats](reference/formats.md): formats, embedding profiles and detection policies, and what a preview promises.
+- The API documentation: `cargo doc --workspace --no-deps --open`.
+
+## Explanation: understand
+
+- [What a mark can and cannot show](explanation/what-a-mark-shows.md): what a detection means, what the p-value is, and what has been measured.
+
+## Contributing
+
+- [Working on rakkan](contributing/README.md): the tests, the GPU comparison, the evaluation harness and the measurements.
+- [Results](contributing/results/README.md): every measurement, with the commands and digests that reproduce it.
+
+CI runs every complete Rust example in the tutorial and the how-to guides as a doctest of `rakkan-embed`.

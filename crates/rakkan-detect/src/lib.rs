@@ -1,4 +1,4 @@
-//! Detector of the rakkan PoC watermark, as specified in `docs/poc-algorithm.md`: it searches
+//! Detector of the rakkan PoC watermark, as specified in `docs/reference/specification.md`: it searches
 //! the tile phases of a plane for the packet of `rakkan-format`, optionally after a
 //! prefilter, under several scale hypotheses, or after undoing a linear map estimated from
 //! the tile lattice, also at a named robustness level or without knowing the level. It does
@@ -207,13 +207,13 @@ fn decode_phase(key: &Key, sums: &[f64], width: usize, height: usize, dx: usize,
 }
 
 /// Detection at the default robustness level, [`Level::default`] (level `L`,
-/// `docs/poc-algorithm.md`, section 16), on an interleaved 8-bit image (`channels` bytes per
+/// `docs/reference/specification.md`, section 16), on an interleaved 8-bit image (`channels` bytes per
 /// pixel, R, G, B first): the 64 phases of the blue plane after the `wiener` prefilter,
 /// checked against the parity packet without correction. The same as
 /// [`LevelDetector::detect`] of [`Level::default`], without the (empty) estimated maps.
 ///
-/// Before 2026-12-01 the default searched the blue plane without a prefilter for the plain
-/// packet; that is [`detect_with`] on [`blue_plane`] with chip size 1.
+/// The plain packet in the blue plane without a prefilter is read by [`detect_with`] on
+/// [`blue_plane`] with chip size 1.
 pub fn detect(key: &Key, pixels: &[u8], width: usize, height: usize, channels: usize) -> Detection {
     LevelDetector::new(Level::default()).detect(key, pixels, width, height, channels).0
 }
@@ -325,7 +325,7 @@ pub fn detect_coded(
 }
 
 /// Soft-decision correction of up to `max_errors` bits of a packet of [`Code`]
-/// (`docs/poc-algorithm.md`, section 14).
+/// (`docs/reference/specification.md`, section 14).
 ///
 /// Both codes are affine in the ID, so the 32 bits of [`Decoder::syndrome`] (head and CRC
 /// bits against those recomputed from the ID bits) change by a fixed linear function of the

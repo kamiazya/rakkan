@@ -5,7 +5,7 @@ Embedding of the rakkan PoC watermark: the CPU reference (`embed`, `embed_level`
 a WESL compute shader (`shaders/embed.wesl`) and compares it byte for byte with the CPU
 reference. The
 experimental `embed_masked` scales the amplitude with the local variance of the image
-(texture masking, `docs/poc-algorithm.md`, section 13); `rakkan-gpu` compares it with
+(texture masking, `docs/reference/specification.md`, section 13); `rakkan-gpu` compares it with
 `shaders/embed_masked.wesl` in the same way.
 
 The key, the packet and the pattern come from `rakkan-format`. Detection is in
@@ -14,7 +14,7 @@ The key, the packet and the pattern come from `rakkan-format`. Detection is in
 ## Usage
 
 - Library, the default: `rakkan_embed::embed(&key, id, &mut pixels, width, height, channels)`
-  embeds at robustness level `L` (`docs/poc-algorithm.md`, section 16): the parity packet in
+  embeds at robustness level `L` (`docs/reference/specification.md`, section 16): the parity packet in
   the blue channel at amplitude 1, one pixel per chip. `rakkan_detect::detect(&key, &pixels,
   width, height, channels)` reads it. Other levels: `embed_level(&key, id, level, ...)`.
 - Library, the plain packet (spec sections 3 to 6):

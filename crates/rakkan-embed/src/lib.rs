@@ -1,5 +1,5 @@
 //! Embedding of the rakkan PoC watermark, CPU reference, as specified in
-//! `docs/poc-algorithm.md`: the pattern of `rakkan-format` added to an 8-bit sRGB image.
+//! `docs/reference/specification.md`: the pattern of `rakkan-format` added to an 8-bit sRGB image.
 //! The binary `rakkan-gpu` (feature `gpu`) runs the same embedding as a WESL compute
 //! shader and compares it with this reference.
 
@@ -9,18 +9,32 @@
 #[doc = include_str!("../../../README.md")]
 pub struct ReadmeDoctests;
 
+/// The examples of the tutorial and the how-to guides under `docs/`, run as doctests for the
+/// same reason.
+#[cfg(doctest)]
+pub mod docs_doctests {
+    #[doc = include_str!("../../../docs/tutorials/embed-and-read-a-mark.md")]
+    pub struct Tutorial;
+    #[doc = include_str!("../../../docs/how-to-guides/choose-a-level.md")]
+    pub struct ChooseALevel;
+    #[doc = include_str!("../../../docs/how-to-guides/read-without-knowing-the-level.md")]
+    pub struct ReadWithoutKnowingTheLevel;
+    #[doc = include_str!("../../../docs/how-to-guides/read-downscaled-images.md")]
+    pub struct ReadDownscaledImages;
+}
+
 use rakkan_format::{position, signs, signs_coded, Channel, Code, Key, Level, Pattern};
 
 /// Adds the watermark for `id` at the default robustness level, [`Level::default`] (level
-/// `L`, `docs/poc-algorithm.md`, section 16): the parity packet in the blue channel at
+/// `L`, `docs/reference/specification.md`, section 16): the parity packet in the blue channel at
 /// amplitude 1, one pixel per chip, `B' = clamp(B + s_k, 0, 255)` with
 /// `s_k = (−1)^(b_k ⊕ g_k)`. The same as [`embed_level`] with [`Level::default`].
 ///
 /// `pixels` holds `width * height` pixels of `channels` bytes each (3 for RGB, 4 for
 /// RGBA), with blue at index 2. Other channels are not touched.
 ///
-/// Before 2026-12-01 the default embedded the plain packet at a given amplitude; that is
-/// [`embed_with`] with [`Pattern::default`].
+/// The plain packet at a given amplitude, without the parity code, is [`embed_with`] with
+/// [`Pattern::default`].
 pub fn embed(key: &Key, id: u32, pixels: &mut [u8], width: usize, height: usize, channels: usize) {
     embed_level(key, id, Level::default(), pixels, width, height, channels)
 }
@@ -42,7 +56,7 @@ pub fn embed_with(
     embed_coded(key, id, Code::Plain, amplitude, pattern, pixels, width, height, channels)
 }
 
-/// [`embed_with`] for the packet of `id` under `code` (`docs/poc-algorithm.md`, section
+/// [`embed_with`] for the packet of `id` under `code` (`docs/reference/specification.md`, section
 /// 14). With [`Code::Plain`] it is [`embed_with`].
 #[allow(clippy::too_many_arguments)]
 pub fn embed_coded(
@@ -80,12 +94,12 @@ pub fn embed_coded(
 }
 
 /// [`embed_coded`] with the amplitude, chip size, channel and code of a robustness `level`
-/// (`docs/poc-algorithm.md`, section 16).
+/// (`docs/reference/specification.md`, section 16).
 pub fn embed_level(key: &Key, id: u32, level: Level, pixels: &mut [u8], width: usize, height: usize, channels: usize) {
     embed_coded(key, id, level.code(), level.amplitude(), level.pattern(), pixels, width, height, channels)
 }
 
-/// Parameters of texture masking ([`embed_masked`], `docs/poc-algorithm.md`, section 13).
+/// Parameters of texture masking ([`embed_masked`], `docs/reference/specification.md`, section 13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Masking {
     /// Variance knee `V0` in squared levels, 1 to 255: a window of variance `V0` gets

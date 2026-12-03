@@ -1,7 +1,5 @@
 # Chip size and channel on synthetic images (2026-11-30)
 
-> **Note (2026-12-01): the default changed to level `L`** (section 16 of `docs/poc-algorithm.md`). The runs, numbers and digests of the default below were made with the earlier default, the plain packet without a prefilter at amplitudes 1, 2 and 4. The current `rakkan-eval` reproduces them with `--legacy` added to each command line without `--level`; lines with `--level` reproduce as they are.
-
 **These are synthetic images.** The run uses the same 100 procedurally generated images as `2026-11-30-synthetic.md` (gradients, smooth noise, flat-colour shapes, and a mix with grain), not photographs. Their statistics differ from real images, and the numbers below may not carry over.
 
 **Question.** The first run read no ID after any resize or JPEG setting. The guess was that the pattern's spatial frequency is too high: with one pixel per chip, the signs change from pixel to pixel. This run lowers the frequency by letting each chip cover a `c × c` pixel block (`c ∈ {1, 2, 4, 8}`), and also moves the signal from blue to luma. All other parts of the protocol stay the same: images, IDs, amplitudes 1, 2 and 4, transformations and detector rules. Parameters are defined in `docs/poc-algorithm.md`, section 10.

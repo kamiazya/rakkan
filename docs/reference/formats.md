@@ -7,18 +7,18 @@ rakkan is a preview. The software version, the watermark format, the embedding p
 - **Detection policy.** How a detector searches and decides: the prefilter, the correction radius, synchronization, the scale search and the threshold. A policy can change without a new format, and images marked today can be read later with a policy that does not exist yet.
 - **Software version.** The crates' version. Releases are `0.x` while rakkan is a preview.
 
-The names in this file are labels for the preview, given so that the current formats can be referred to and reproduced. They are not stable identifiers and are not embedded in the mark (the mark has no header; `docs/poc-algorithm.md`, section 16, "Reading without knowing the level").
+The names in this file are labels for the preview, given so that the current formats can be referred to and reproduced. They are not stable identifiers and are not embedded in the mark (the mark has no header; `docs/reference/specification.md`, section 16, "Reading without knowing the level").
 
 ## Preview guarantees
 
 - A format, a profile or a policy may change or be removed in any preview release. Nothing is promised about reading marks made by an earlier preview.
-- The output of the default (level `L`) does not change without an entry in this file. The reference digests are in `results/2026-12-01-levels.md`, section "Default".
+- The output of the default (level `L`) does not change without an entry in this file. The reference digests are in `docs/contributing/results/2026-12-01-levels.md`, section "Default".
 - Backward reading compatibility (a v1 detector reads every v1 format) is planned for v1, with its own rules for deprecation and safety exceptions. It is not in force before v1.
 - Formats are told apart by the seed of their pattern, not by version bits in the packet. The three preview formats below are the exception: they share one seed and differ in packet code or chip layout instead. A new format gets its own seed.
 
 ## Formats
 
-All current formats use the namespace `rakkan-poc`, its seed `0xd5976a94` (`docs/poc-algorithm.md`, section 2), xorshift32 (13, 17, 5) chips with `G0 = 0x5b8ee2c9` and `G1 = 0x41648457` (section 4), the 8 × 8 tile with one position per payload bit, and the 32-bit ID with CRC-16/CCITT-FALSE over `magic || id` (section 3). They differ in the packet code and in the chip size and channel.
+All current formats use the namespace `rakkan-poc`, its seed `0xd5976a94` (`docs/reference/specification.md`, section 2), xorshift32 (13, 17, 5) chips with `G0 = 0x5b8ee2c9` and `G1 = 0x41648457` (section 4), the 8 × 8 tile with one position per payload bit, and the 32-bit ID with CRC-16/CCITT-FALSE over `magic || id` (section 3). They differ in the packet code and in the chip size and channel.
 
 | Format | Packet code | Chip, channel | Used by |
 |---|---|---|---|
@@ -53,7 +53,7 @@ The scale search (section 11) is an option of a policy, not part of one. The fai
 
 ## References
 
-- Specification: `docs/poc-algorithm.md`, sections 2 to 6 (seed, payload, chips, embedding, detection), 14 (packet codes), 16 (levels).
+- Specification: `docs/reference/specification.md`, sections 2 to 6 (seed, payload, chips, embedding, detection), 14 (packet codes), 16 (levels).
 - Test vectors: seed and chip words (sections 2 and 4; tests `seed_vector` and `chip_vectors` in `crates/rakkan-format/src/lib.rs`), CRC of the payload (section 3; tests `crc_check_value` and `crc_payload_vectors`), the parity code against an independent long division (`parity_matches_long_division`), and the minimum distances (`parity_code_has_minimum_distance_six` in `crates/rakkan-format/src/lib.rs`, `minimum_distances_of_the_packet_codes` in `crates/rakkan-detect/src/lib.rs`).
 - Generated code: `evident-kernels` at the pinned commit, with the SHA-256 of each generated file, in `PROVENANCE.md`.
-- Output digests of the default and of `--legacy`: `results/2026-12-01-levels.md`, section "Default".
+- Output digests of the default and of `--legacy`: `docs/contributing/results/2026-12-01-levels.md`, section "Default".

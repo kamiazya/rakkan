@@ -1,4 +1,4 @@
-// Embedding of the rakkan PoC watermark (docs/poc-algorithm.md, sections 3 to 5 and 10),
+// Embedding of the rakkan PoC watermark (docs/reference/specification.md, sections 3 to 5 and 10),
 // as a compute shader. The same rules as `rakkan_embed::embed_coded` on the CPU; with the
 // parameters of the default level (L: code 1, amplitude 1, chip size 1, blue), the same as
 // `rakkan_embed::embed`.
