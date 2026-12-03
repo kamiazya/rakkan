@@ -12,7 +12,7 @@ The names in this file are labels for the preview, given so that the current for
 ## Preview guarantees
 
 - A format, a profile or a policy may change or be removed in any preview release. Nothing is promised about reading marks made by an earlier preview.
-- The output of the default (level `L`) does not change without an entry in this file. The reference digests are in `docs/contributing/results/2026-12-01-levels.md`, section "Default".
+- The output of the default (level `L`) does not change without an entry in this file. CI runs `rakkan-eval --synthetic 100` on every change and compares its `summary.md`, `trials.jsonl` and `images.jsonl` with the SHA-256 digests in `crates/rakkan-eval/default-output.sha256`; a change of the default updates that file and this one together.
 - Backward reading compatibility (a v1 detector reads every v1 format) is planned for v1, with its own rules for deprecation and safety exceptions. It is not in force before v1.
 - Formats are told apart by the seed of their pattern, not by version bits in the packet. The three preview formats below are the exception: they share one seed and differ in packet code or chip layout instead. A new format gets its own seed.
 
@@ -56,4 +56,4 @@ The scale search (section 11) is an option of a policy, not part of one. The fai
 - Specification: `docs/reference/specification.md`, sections 2 to 6 (seed, payload, chips, embedding, detection), 14 (packet codes), 16 (levels).
 - Test vectors: seed and chip words (sections 2 and 4; tests `seed_vector` and `chip_vectors` in `crates/rakkan-format/src/lib.rs`), CRC of the payload (section 3; tests `crc_check_value` and `crc_payload_vectors`), the parity code against an independent long division (`parity_matches_long_division`), and the minimum distances (`parity_code_has_minimum_distance_six` in `crates/rakkan-format/src/lib.rs`, `minimum_distances_of_the_packet_codes` in `crates/rakkan-detect/src/lib.rs`).
 - Generated code: `evident-kernels` at the pinned commit, with the SHA-256 of each generated file, in `PROVENANCE.md`.
-- Output digests of the default and of `--legacy`: `docs/contributing/results/2026-12-01-levels.md`, section "Default".
+- Output digests of the default on synthetic images: `crates/rakkan-eval/default-output.sha256`, checked by CI. On the real images of `datasets/wallpaper-pd-cc0`, which CI does not fetch: [its README](../../datasets/wallpaper-pd-cc0/README.md). Of `--legacy`: `docs/contributing/results/2026-12-01-levels.md`, section "Default".

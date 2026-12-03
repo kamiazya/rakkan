@@ -31,7 +31,7 @@ cargo build --release --locked -p rakkan-eval
 ./target/release/rakkan-eval --synthetic 100 --out runs/synthetic-default
 ```
 
-`--synthetic N` generates images, `--images DIR` reads PNG files, and `--level L|M|H` picks a level (the default is `L`). The real images of the reports are fetched by `datasets/wallpaper-pd-cc0/fetch.sh` ([its README](../../datasets/wallpaper-pd-cc0/README.md)). A run writes `summary.md`, `trials.jsonl` and `images.jsonl`; their SHA-256 digests are what a report records, so a rerun can be compared with it byte for byte.
+`--synthetic N` generates images, `--images DIR` reads PNG files, and `--level L|M|H` picks a level (the default is `L`). The real images of the reports are fetched by `datasets/wallpaper-pd-cc0/fetch.sh` ([its README](../../datasets/wallpaper-pd-cc0/README.md)). A run writes `summary.md`, `trials.jsonl` and `images.jsonl`; their SHA-256 digests are what a report records, so a rerun can be compared with it byte for byte. CI does this for the default on 100 synthetic images, against `crates/rakkan-eval/default-output.sha256`; when a change is meant to alter the default's output, update that file and `docs/reference/formats.md` in the same change.
 
 ## Results
 

@@ -1,7 +1,8 @@
 name: ci
 
-# Build and tests (with the README example), the GPU embedding against the CPU on Mesa
-# lavapipe, the REUSE check, and the licenses, sources and advisories of the dependencies.
+# Build and tests (with the examples of the README and the docs), the output of the default
+# against its reference digests, the GPU embedding against the CPU on Mesa lavapipe, the REUSE
+# check, and the licenses, sources and advisories of the dependencies.
 # The job `ci` fails unless every other job succeeded; it is the required status check.
 # No path filter, so that the required check always reports.
 on:
@@ -60,6 +61,42 @@ jobs:
       # Also part of the step above; run on its own so that its result is visible.
       - name: Examples in the README and the docs
         run: cargo test -p rakkan-embed --doc --locked -- ReadmeDoctests docs_doctests
+
+  # The output of the default (level L) does not change without an entry in
+  # docs/reference/formats.md. Its reference digests are in crates/rakkan-eval/default-output.sha256.
+  default-output:
+    name: output of the default
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-release-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Build rakkan-eval
+        run: cargo build --release --locked -p rakkan-eval
+
+      - name: Run the default on 100 synthetic images
+        run: ./target/release/rakkan-eval --synthetic 100 --out runs/default
+
+      - name: Compare with the reference digests
+        working-directory: runs/default
+        run: sha256sum --strict --check ../../crates/rakkan-eval/default-output.sha256
 
   gpu:
     name: GPU embedding on lavapipe
@@ -144,7 +181,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [test, gpu, reuse, deny]
+    needs: [test, default-output, gpu, reuse, deny]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
