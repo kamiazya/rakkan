@@ -915,14 +915,14 @@ dependencies = [
 
 [[package]]
 name = "rakkan-detect"
-version = "0.0.0"
+version = "0.0.0-preview"
 dependencies = [
  "rakkan-format",
 ]
 
 [[package]]
 name = "rakkan-embed"
-version = "0.0.0"
+version = "0.0.0-preview"
 dependencies = [
  "evident-kernels",
  "pollster",
@@ -934,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "rakkan-eval"
-version = "0.0.0"
+version = "0.0.0-preview"
 dependencies = [
  "evident-kernels",
  "image",
@@ -947,7 +947,7 @@ dependencies = [
 
 [[package]]
 name = "rakkan-format"
-version = "0.0.0"
+version = "0.0.0-preview"
 dependencies = [
  "evident-kernels",
  "sha2",

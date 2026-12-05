@@ -1,6 +1,6 @@
 [package]
 name = "rakkan-eval"
-version = "0.0.0"
+version = "0.0.0-preview"
 description = "Evaluation harness for the rakkan watermark PoC"
 edition.workspace = true
 publish.workspace = true
