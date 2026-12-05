@@ -1,6 +1,6 @@
 [package]
 name = "rakkan-detect"
-version = "0.0.0"
+version = "0.0.0-preview"
 description = "Detector of the rakkan PoC watermark: phase search, prefilters, scale search and lattice synchronization, CPU reference"
 license.workspace = true
 edition.workspace = true

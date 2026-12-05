@@ -1,6 +1,6 @@
 [package]
 name = "rakkan-format"
-version = "0.0.0"
+version = "0.0.0-preview"
 description = "Format of the rakkan PoC watermark: key, packet, CRC and the pattern they determine"
 license.workspace = true
 edition.workspace = true

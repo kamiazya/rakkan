@@ -1,6 +1,6 @@
 [package]
 name = "rakkan-embed"
-version = "0.0.0"
+version = "0.0.0-preview"
 description = "Embedding of the rakkan PoC watermark: CPU reference, and a WESL compute shader compared with it"
 license.workspace = true
 edition.workspace = true
