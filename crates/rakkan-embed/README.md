@@ -6,7 +6,10 @@ a WESL compute shader (`shaders/embed.wesl`) and compares it byte for byte with 
 reference. The
 experimental `embed_masked` scales the amplitude with the local variance of the image
 (texture masking, `docs/reference/specification.md`, section 13); `rakkan-gpu` compares it with
-`shaders/embed_masked.wesl` in the same way.
+`shaders/embed_masked.wesl` in the same way. `embed_amplitudes` embeds with one amplitude
+per pixel (texture masking with any packet code), and the experimental `embed_channels`
+with a weight per pixel and colour channel at a gain in 256ths of a level; these run on the
+CPU only.
 
 The key, the packet and the pattern come from `rakkan-format`. Detection is in
 `rakkan-detect`, which does not depend on this crate.

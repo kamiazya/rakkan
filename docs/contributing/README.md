@@ -33,6 +33,14 @@ cargo build --release --locked -p rakkan-eval
 
 `--synthetic N` generates images, `--images DIR` reads PNG files, and `--level L|M|H` picks a level (the default is `L`). The real images of the reports are fetched by `datasets/wallpaper-pd-cc0/fetch.sh` ([its README](../../datasets/wallpaper-pd-cc0/README.md)). A run writes `summary.md`, `trials.jsonl` and `images.jsonl`; their SHA-256 digests are what a report records, so a rerun can be compared with it byte for byte. CI does this for the default on 100 synthetic images, against `crates/rakkan-eval/default-output.sha256`; when a change is meant to alter the default's output, update that file and `docs/reference/formats.md` in the same change.
 
+To see what a change does to the evaluation, `crates/rakkan-eval/eval-diff.sh` builds an earlier commit next to the working tree, runs `rakkan-eval` with the same arguments on both, and prints the digests of the three files side by side, with the trials whose verdict changed (that part needs `jq`):
+
+```sh
+bash crates/rakkan-eval/eval-diff.sh HEAD~1 -- --synthetic 100 --level M
+```
+
+The crate also has research binaries that read no image or that study variants outside the levels: `rakkan-seeds` and `rakkan-separation` (format seeds and their family), `rakkan-phases` (second passes and risky IDs at phases off the embedding) and `rakkan-tiles` (tiles of other shapes). Each one's usage is at the top of its source in `crates/rakkan-eval/src/bin/`, and the report it was written for names the commands.
+
 ## Results
 
-Each measurement is a report in [results](results/README.md), with the commands, versions and digests that reproduce it, and the way to add one.
+Each measurement is a report in [results](results/README.md), with the commands, versions and digests that reproduce it, and the way to add one. The conclusions of the reports are catalogued in [findings](findings.md), with their status and whether they are adopted.

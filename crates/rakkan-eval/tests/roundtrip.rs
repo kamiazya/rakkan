@@ -359,8 +359,11 @@ fn levels_read_a_halved_image_with_the_scale_search() {
 /// lattices that explain the same peaks it keeps the densest. With the earlier range
 /// (0.8 to 1.25) neither downscale is read, and without the densest lattice the halved
 /// images are not (their tile lattice has sublattices of the tile's own size in range,
-/// which score alike), so this fails if either part is removed. The hypotheses and the
-/// fair-coin bound are those of the earlier `H`.
+/// which score alike), so this fails if either part is removed. The peak voting and the
+/// harmonic order of `H` (`docs/contributing/results/2026-12-03-lattice-scoring.md`) also reach the halved
+/// tile's lattice (a sublattice covers only part of the tile's harmonics), so the
+/// densest-lattice part is checked without them. The hypotheses and the fair-coin bound are
+/// those of the earlier `H`.
 #[test]
 fn level_h_reads_unknown_downscales_without_a_scale_search() {
     let mut rng = Rng(0x5eed_0155);
@@ -375,7 +378,7 @@ fn level_h_reads_unknown_downscales_without_a_scale_search() {
     };
     let loose = {
         let mut d = LevelDetector::new(Level::H);
-        d.sync = d.sync.map(|s| rakkan_detect::Sync { dense: false, ..s });
+        d.sync = d.sync.map(|s| rakkan_detect::Sync { dense: false, vote: false, harmonic: false, ..s });
         d
     };
     let mut loose_halved_reads = 0;

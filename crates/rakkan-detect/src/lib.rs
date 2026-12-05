@@ -13,8 +13,8 @@ pub use rakkan_format::blue_plane;
 
 mod sync;
 pub use sync::{
-    autocorrelation, autocorrelation_with, detect_synced, drop_sublattices, estimate, estimate_homography, fft, lattices, same_map, warp,
-    warp_homography, Autocorrelation, Estimate, Homography, Lattices, Sync, Whiten, IDENTITY, MAX_FIT_RMS, MIN_SCORE, WHITEN,
+    autocorrelation, autocorrelation_with, detect_synced, drop_sublattices, estimate, estimate_homography, fft, harmonic_coverage,
+    lattices, same_map, vote_bases, warp, warp_homography, Autocorrelation, Estimate, Homography, Lattices, Spectrum, Sync, Whiten, IDENTITY, MAX_FIT_RMS, MIN_SCORE, WHITEN,
     CORE_MIN_SCALE, WIDE_MIN_SCALE,
 };
 
@@ -127,6 +127,28 @@ impl Detection {
     pub fn best(&self) -> Option<&Passing> {
         self.passing.iter().max_by(|a, b| a.z_min.total_cmp(&b.z_min))
     }
+
+    /// Experiment option, off unless called (`docs/contributing/results/2026-12-04-smooth-packets.md`): removes
+    /// the passing hypotheses whose packet under `code`, xor the key's chips, has
+    /// [`smoothness`] at least `min`, and returns them. It only removes passes, so the
+    /// hypotheses searched and [`Detection::fair_coin_passes`] are unchanged. It looks at the
+    /// decoded packet only after it passed, like the CRC, and is meant to go with an issuer
+    /// that never issues those IDs.
+    pub fn drop_smooth(&mut self, key: &Key, code: Code, min: u32) -> Vec<Passing> {
+        let g = (key.g0 as u64) << 32 | key.g1 as u64;
+        let (dropped, kept) = self.passing.drain(..).partition(|p| smoothness(packet_coded(p.id, code) ^ g) >= min);
+        self.passing = kept;
+        dropped
+    }
+}
+
+/// Pairs of neighbouring tile positions (on the torus, 128 pairs) whose bits agree, for a
+/// word with position `k = u + 8v` at bit `63 − k`: 128 for a constant word, 64 on average
+/// for a random one. Smooth content reads a smooth sign pattern at every phase.
+pub fn smoothness(x: u64) -> u32 {
+    // Row v is a byte, u runs from its top bit.
+    let across = (x << 1 & 0xFEFE_FEFE_FEFE_FEFE) | (x >> 7 & 0x0101_0101_0101_0101);
+    128 - (x ^ across).count_ones() - (x ^ x.rotate_left(8)).count_ones()
 }
 
 /// `P(B(32, 1/2) ≤ w)`: the probability that at most `w` of 32 fair coins come up heads.
@@ -672,6 +694,21 @@ mod tests {
         d.syndrome_weights = [0; 33];
         d.syndrome_weights[20] = 64;
         assert_eq!(d.p_value(), 1.0);
+    }
+
+    /// The unmarked false positive of `docs/contributing/results/2026-12-04-risky-ids.md` (ID 3990249066,
+    /// smoothness 98) is dropped at 98 and kept at 99; the counts and the bound stay.
+    #[test]
+    fn drop_smooth_removes_only_smooth_packets() {
+        let key = Key::poc();
+        let pass = |id| Passing { dx: 0, dy: 0, id, z_min: 1.0, scale: 1.0, corrected: 0, map: IDENTITY };
+        let mut d = Detection { decodable: 9, passing: vec![pass(3_990_249_066), pass(7)], fair_coin_passes: 0.5, ..Detection::empty() };
+        let g = (key.g0 as u64) << 32 | key.g1 as u64;
+        assert!(smoothness(packet_coded(7, Code::Parity) ^ g) < 98);
+        assert!(d.clone().drop_smooth(&key, Code::Parity, 99).is_empty());
+        assert_eq!(d.drop_smooth(&key, Code::Parity, 98), vec![pass(3_990_249_066)]);
+        assert_eq!((d.passing.clone(), d.decodable, d.fair_coin_passes), (vec![pass(7)], 9, 0.5));
+        assert_eq!(d.decide(0.0), Decision::Detected(7));
     }
 
     #[test]

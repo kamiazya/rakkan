@@ -30,7 +30,9 @@ impl LevelDetector {
             // (periodic content outranked the tile lattice), the homography from windows of
             // `docs/contributing/results/2026-12-01-perspective.md` (perspective), and the scale range down to
             // 0.45 with the densest lattice preferred, which reads downscales to 75 % and 50 %
-            // without a scale search (`docs/contributing/results/2026-12-02-scale-default.md`).
+            // without a scale search (`docs/contributing/results/2026-12-02-scale-default.md`), and the peak
+            // voting with the harmonic order, which find the tile's lattice under periodic
+            // content (`docs/contributing/results/2026-12-03-lattice-scoring.md`).
             sync: (level.sync_maps() > 0).then(|| Sync {
                 candidates: level.sync_maps(),
                 whiten: Some(WHITEN),
@@ -38,6 +40,8 @@ impl LevelDetector {
                 windows: level.sync_windows(),
                 min_scale: WIDE_MIN_SCALE,
                 dense: true,
+                harmonic: true,
+                vote: true,
                 ..Sync::default()
             }),
             scales: None,
@@ -212,6 +216,8 @@ mod tests {
             whiten: Some(Whiten { radius: 6, floor: 3.0, cap: 20.0 }),
             windows: 3,
             dense: true,
+            harmonic: true,
+            vote: true,
         };
         assert_eq!(LevelDetector::new(Level::H).sync, Some(want));
         assert_eq!(MAX_FIT_RMS, 0.01);

@@ -1,0 +1,1646 @@
+//! Second passing IDs at phases off the embedding, computed from the key and the ID alone:
+//! the issuer-side model of `docs/contributing/results/2026-12-04-risky-ids.md`.
+//!
+//! usage:
+//!   rakkan-phases sample N [SEED] [THREADS]   the risk of N IDs drawn from SEED (xorshift32),
+//!                                             as Markdown: its distribution, the IDs an
+//!                                             issuer would avoid at each threshold, cost
+//!   rakkan-phases exact                       the IDs whose tile, shifted by whole chips, is
+//!                                             read as another valid packet: all 2³² IDs
+//!   rakkan-phases smooth                      the smoothness of every ID's sign pattern, all
+//!                                             2³² IDs (the unmarked false positive)
+//!   rakkan-phases id ID                       the phases of one ID with a nonzero risk or a
+//!                                             whole-word phase, and its smoothness
+//!   rakkan-phases stream EVAL_SEED COUNT MODE [THETA] [THREADS]
+//!                                             COUNT IDs of the harness's stream from EVAL_SEED
+//!                                             (`rakkan-eval --eval-seed`): MODE `avoid` skips
+//!                                             the IDs an issuer avoids at THETA (risk at
+//!                                             least THETA, or a whole-word phase), `risky`
+//!                                             keeps only those; one ID per line, for
+//!                                             `rakkan-eval --ids`; MODE `all` lists every
+//!                                             ID with its risk (THETA ignored)
+//!   rakkan-phases issue LEVEL EVAL_SEED COUNT T THETA [THREADS]
+//!                                             COUNT IDs of the same stream that an issuer
+//!                                             gives out under both rules of
+//!                                             `docs/contributing/results/2026-12-04-smooth-packets.md`: the
+//!                                             smoothness of the sign pattern below T (129:
+//!                                             no limit), and at level M or H a risk below
+//!                                             THETA and no whole-word phase, at L no shifted
+//!                                             tile read as another packet (THETA `none`: no
+//!                                             risk rule); one ID per line, for `--ids`
+//!   rakkan-phases shifts [MAX_R] [THREADS] [MEMBERS]
+//!                                             whole-chip maps (the 63 cyclic shifts of the
+//!                                             tile, and all 511 maps with the turns and
+//!                                             mirrors), all 2³² IDs: the IDs whose moved mark
+//!                                             is within `r` bits of another ID's packet, for
+//!                                             MEMBERS (default 0,11,38) at `r ≤ MAX_R`
+//!                                             (default 2), both packet codes; at MAX_R ≤ 2
+//!                                             also every family member (parity code) (`docs/contributing/results/2026-12-05-shift-codes.md`)
+//!   rakkan-phases shift-sample N [SEED] [THREADS]
+//!                                             the same at all 1,023 phases of `c = 4` (the
+//!                                             model below), for N IDs drawn from SEED and
+//!                                             members 0, 11 and 38: the whole model word, and
+//!                                             the strong positions alone, within `r ≤ 2`
+//!   rakkan-phases invariant [THREADS]         codes invariant under the tile's shifts: why
+//!                                             the horizontal shifts of the packet code have
+//!                                             low rank, the monomial ideals of the 8 × 8
+//!                                             torus, a sample of other ideals, keys whose
+//!                                             shifted copy stays far from such a code, and
+//!                                             the cyclic codes of the 7 × 9 torus (length
+//!                                             63) (`docs/contributing/results/2026-12-05-shift-invariant-formats.md`)
+//!
+//! **The model.** At chip size `c` the detector reads `(8c)²` phases. Phase `(dx, dy)`, taken
+//! relative to the embedding, splits into a sub-chip offset `(qx, qy) = (dx mod c, dy mod c)`
+//! and a tile phase `(dx / c, dy / c)` in chips. Each block the detector sums covers
+//! `(c − qx)(c − qy)`, `qx (c − qy)`, `(c − qx) qy` and `qx qy` pixels of up to four
+//! neighbouring chips, so position `k` reads `r_k = Σ w s_j` over their embedded signs
+//! `s_j = (−1)^(b_j ⊕ g_j)`. The prefilter and the tile mean subtract the same amount from
+//! every position, `S / 64` of the aligned amplitude with `S = Σ_j s_j`, so in units of
+//! `A / 64` (and up to the prefilter's division by the local variance) the detector sees
+//! `v_k = (−1)^(g_k) (64 r_k / c² − S)`, and reads bit `k` as 1 where `v_k < 0`. This gives
+//! the model word `W` of the phase. Positions with `r_k = 0` (the chips cancel) or `v_k = 0`
+//! are **weak**: their read bit is decided by the image and the noise, and the model takes
+//! it as a fair coin. The others are **strong** and are read as `W` says.
+//!
+//! **The risk** of a phase is the expected number of IDs other than the embedded one that
+//! pass there, per trial, under that model: an ID passes when its packet agrees with the
+//! read word up to the decoder's radius `t`. With `m` weak positions whose syndrome columns
+//! span a space `V` of rank `ρ`, the packets that agree with `W` on the strong positions
+//! are `W ⊕ e` for the `2^(m − ρ)` patterns `e` on the weak positions with syndrome `s(W)`
+//! (if `s(W) ∈ V`), and those that differ at one strong position `j` the same with
+//! `s(W) ⊕ col_j`. A packet of the first kind passes with probability `(1 + m) 2⁻ᵐ` at
+//! `t = 1` (`2⁻ᵐ` at `t = 0`), of the second kind with `2⁻ᵐ`; so the risk is
+//! `2^(−ρ) ([s(W) ∈ V] (1 + m) + #{j strong : s(W) ⊕ col_j ∈ V})` at `t = 1`, minus the
+//! embedded ID's own term. A phase with no weak position has risk 0 or at least 1: its
+//! strong word is itself within `t` bits of another packet, and every trial reads it.
+//! **The risk of an ID** is the sum over the phases other than the embedding's (`(8c)² − 1`),
+//! the expected number of other-ID passes per trial if every phase is decodable. Under the
+//! fair-coin model of the spec every phase would add `N_t · 2⁻³²`.
+//!
+//! **Whole-word phases.** The weak bits are not fair coins on every image: where the image
+//! adds little at a weak position, the detector reads the sign of the tile-mean term, which
+//! `W` holds there. A phase whose whole `W`, weak positions included, is within `t` bits of
+//! another packet then passes with that ID at every such trial; the risk above does not see
+//! it, so it is counted apart ([`whole_word_other`]).
+//!
+//! Nothing here is used by the embedding or the detector.
+
+mod gf2;
+
+use evident_kernels::random::xorshift32::xorshift32_step;
+use gf2::{aliases, apply, columns, combinations, expand, id_span, mask, nearest_packet, perms, phase_risk, Basis, Perm, Span};
+use rakkan_detect::{smoothness, syndrome};
+use rakkan_format::{packet_coded, Code, TILE};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+/// The seed of `rakkan-poc`.
+const POC: u32 = 0xd597_6a94;
+/// Seed of the IDs drawn by `sample` when none is given; not an evaluation seed of any report.
+const SAMPLE_SEED: u32 = 0x7215_0001;
+
+fn packet(id: u32) -> u64 {
+    packet_coded(id, Code::Parity)
+}
+
+fn bit(w: u64, k: usize) -> u64 {
+    (w >> (63 - k)) & 1
+}
+
+/// The model word `W` and the weak positions (bit `63 − k` for position `k`) of phase
+/// `(dx, dy)` for the packet `p` embedded with chip mask `g` at chip size `chip`. At a weak
+/// position with `v_k ≠ 0`, `W` has the sign of the tile-mean term alone.
+pub fn read_model(g: u64, p: u64, chip: usize, dx: usize, dy: usize) -> (u64, u64) {
+    let s: [i32; 64] = core::array::from_fn(|j| if bit(p ^ g, j) == 0 { 1 } else { -1 });
+    let total: i32 = s.iter().sum();
+    let (qx, px, qy, py) = (dx % chip, dx / chip, dy % chip, dy / chip);
+    let (wx, wy) = ([(chip - qx) as i32, qx as i32], [(chip - qy) as i32, qy as i32]);
+    let (mut w, mut weak) = (0u64, 0u64);
+    for v in 0..TILE {
+        for u in 0..TILE {
+            let k = u + TILE * v;
+            let mut r = 0i32;
+            for (a, &wa) in wx.iter().enumerate() {
+                for (b, &wb) in wy.iter().enumerate() {
+                    r += wa * wb * s[(px + u + a) % TILE + TILE * ((py + v + b) % TILE)];
+                }
+            }
+            let sign = if bit(g, k) == 0 { 1 } else { -1 };
+            let value = sign * (r * 64 / (chip * chip) as i32 - total);
+            if r == 0 || value == 0 {
+                weak |= 1 << (63 - k);
+            }
+            if value < 0 {
+                w |= 1 << (63 - k);
+            }
+        }
+    }
+    (w, weak)
+}
+
+/// The ID other than the one with packet `own` whose packet is within radius `t` of the
+/// whole model word `w`, weak positions included: what a phase reads when the image adds
+/// nothing to the tile-mean term.
+pub fn whole_word_other(w: u64, own: u64, t: u32, cols: &[u32; 64]) -> Option<u32> {
+    let p = nearest_packet(w, t, cols)?;
+    (p != own).then_some((p >> 16) as u32)
+}
+
+/// One ID's risk at a chip size and radius: the sum over the phases other than the
+/// embedding's, the largest phase risk and its phase, and the phases whose whole model word
+/// is within `t` of another packet ([`whole_word_other`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Risk {
+    pub sum: f64,
+    pub max: f64,
+    pub at: (usize, usize),
+    pub whole: u32,
+}
+
+pub fn id_risk(g: u64, id: u32, chip: usize, t: u32, cols: &[u32; 64]) -> Risk {
+    let p = packet(id);
+    let n = TILE * chip;
+    let mut r = Risk { sum: 0.0, max: 0.0, at: (0, 0), whole: 0 };
+    for dy in 0..n {
+        for dx in 0..n {
+            if (dx, dy) == (0, 0) {
+                continue;
+            }
+            let (w, weak) = read_model(g, p, chip, dx, dy);
+            let x = phase_risk(w, weak, p, t, cols);
+            r.sum += x;
+            r.whole += u32::from(whole_word_other(w, p, t, cols).is_some());
+            if x > r.max {
+                r = Risk { max: x, at: (dx, dy), ..r };
+            }
+        }
+    }
+    r
+}
+
+/// The IDs of the stream from `seed` (the harness's `Prng`: xorshift32, with 0 replaced).
+fn stream(seed: u32) -> impl Iterator<Item = u32> {
+    let mut x = if seed == 0 { 0x9E37_79B9 } else { seed };
+    std::iter::repeat_with(move || {
+        x = xorshift32_step(x);
+        x
+    })
+}
+
+/// `f` over `ids` on `threads` threads, in order.
+fn par_map<T: Send>(ids: &[u32], threads: usize, f: impl Fn(u32) -> T + Sync) -> Vec<T> {
+    let chunk = ids.len().div_ceil(threads.max(1)).max(1);
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = ids.chunks(chunk).map(|c| sc.spawn(|| c.iter().map(|&id| f(id)).collect::<Vec<T>>())).collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    })
+}
+
+/// Wilson 95 % interval of a proportion `k / n`.
+fn wilson(k: usize, n: usize) -> (f64, f64) {
+    let (z, n, p) = (1.96f64, n as f64, k as f64 / n as f64);
+    let c = (p + z * z / (2.0 * n)) / (1.0 + z * z / n);
+    let h = z * (p * (1.0 - p) / n + z * z / (4.0 * n * n)).sqrt() / (1.0 + z * z / n);
+    ((c - h).max(0.0), (c + h).min(1.0))
+}
+
+/// The fair-coin expectation of other-ID passes per trial over the phases off the embedding.
+fn fair(chip: usize, t: u32) -> f64 {
+    let n = (TILE * chip).pow(2) - 1;
+    n as f64 * if t >= 1 { 65.0 } else { 1.0 } / 4_294_967_296.0
+}
+
+const THETAS: [f64; 8] = [1.0, 1e-2, 1e-3, 1e-4, 3e-5, 1e-5, 3e-6, 1e-6];
+
+fn sample(n: usize, seed: u32, threads: usize) {
+    let (g, cols) = (mask(POC), columns());
+    let ids: Vec<u32> = stream(seed).take(n).collect();
+    println!("# Risk of {n} IDs drawn from the xorshift32 stream of `{seed:#010x}`\n");
+    for (name, chip, t) in [("L", 1, 0), ("M and H", 4, 1)] {
+        let start = Instant::now();
+        let risks = par_map(&ids, threads, |id| id_risk(g, id, chip, t, &cols));
+        let secs = start.elapsed().as_secs_f64();
+        let total: f64 = risks.iter().map(|r| r.sum).sum();
+        let mut sums: Vec<f64> = risks.iter().map(|r| r.sum).collect();
+        sums.sort_by(|a, b| b.total_cmp(a));
+        let top = |q: f64| sums[..((n as f64 * q).ceil() as usize).max(1)].iter().sum::<f64>() / total;
+        println!("## Level {name} (`c = {chip}`, `t = {t}`, {} phases off the embedding)\n", (TILE * chip).pow(2) - 1);
+        println!(
+            "- Time: {secs:.1} s on {threads} threads, {:.2} ms of one thread per ID.",
+            secs * threads as f64 / n as f64 * 1e3
+        );
+        println!(
+            "- Mean risk per trial {:.3e}; fair-coin value {:.3e}; ratio {:.3}. Share of the total carried by the riskiest 0.1 % / 1 % / 10 % of IDs: {:.2} / {:.2} / {:.2}.",
+            total / n as f64,
+            fair(chip, t),
+            total / n as f64 / fair(chip, t),
+            top(0.001),
+            top(0.01),
+            top(0.1)
+        );
+        let certain = risks.iter().filter(|r| r.max >= 1.0).count();
+        let (lo, hi) = wilson(certain, n);
+        println!(
+            "- IDs with a phase of risk at least 1 (a strong word within `t` bits of another packet, read at every trial): {certain} ({:.2e}, 95 % interval {lo:.2e}–{hi:.2e}).\n",
+            certain as f64 / n as f64
+        );
+        let listed: Vec<String> =
+            ids.iter().zip(&risks).filter(|(_, r)| r.max >= 1.0).take(8).map(|(id, r)| format!("{id} at {:?}", r.at)).collect();
+        if !listed.is_empty() {
+            println!("  The first of them: {}.\n", listed.join(", "));
+        }
+        let whole = risks.iter().filter(|r| r.whole > 0).count();
+        let (lo, hi) = wilson(whole, n);
+        println!(
+            "- IDs with a phase whose whole model word (weak positions at the sign of the tile-mean term) is within `t` bits of another packet: {whole} ({:.2e}, 95 % interval {lo:.2e}–{hi:.2e}); such phases: {} in all.\n",
+            whole as f64 / n as f64,
+            risks.iter().map(|r| r.whole as u64).sum::<u64>()
+        );
+        println!("An issuer avoids an ID when its risk is at least θ or it has such a phase.\n");
+        println!("| θ | IDs with risk at least θ | IDs avoided | Fraction avoided (95 % interval) | Share of the total risk removed | Mean risk of the rest, against the fair-coin value |\n|---|---|---|---|---|---|");
+        for theta in THETAS {
+            let by_risk = risks.iter().filter(|r| r.sum >= theta).count();
+            let avoided = |r: &&Risk| r.sum >= theta || r.whole > 0;
+            let k = risks.iter().filter(avoided).count();
+            let removed: f64 = risks.iter().filter(avoided).map(|r| r.sum).sum();
+            let (lo, hi) = wilson(k, n);
+            let rest = if k < n { (total - removed) / (n - k) as f64 / fair(chip, t) } else { f64::NAN };
+            println!("| {theta:.0e} | {by_risk} | {k} | {:.2e} ({lo:.2e}–{hi:.2e}) | {:.3} | {rest:.3} |", k as f64 / n as f64, removed / total);
+        }
+        // Both rules: the smooth sign patterns as well (`docs/contributing/results/2026-12-04-smooth-packets.md`).
+        let smooth: Vec<u32> = ids.iter().map(|&id| smoothness(packet(id) ^ g)).collect();
+        println!("\nIDs avoided with a smoothness at least T as well:\n\n| T | θ | IDs avoided | Fraction avoided (95 % interval) |\n|---|---|---|---|");
+        for t_min in [129, 92, 88, 84] {
+            for theta in [f64::INFINITY, 1e-3, 1e-4] {
+                let k = risks.iter().zip(&smooth).filter(|(r, &e)| e >= t_min || r.sum >= theta || (theta.is_finite() && r.whole > 0)).count();
+                let (lo, hi) = wilson(k, n);
+                println!("| {t_min} | {theta:.0e} | {k} | {:.2e} ({lo:.2e}–{hi:.2e}) |", k as f64 / n as f64);
+            }
+        }
+        if chip > 1 {
+            // Per sub-chip offset: mean weak positions and mean risk against fair coins.
+            let classes = par_map(&ids[..n.min(2000)], threads, |id| {
+                let p = packet(id);
+                let mut c = [[0f64; 3]; 16];
+                for dy in 0..TILE * chip {
+                    for dx in 0..TILE * chip {
+                        if (dx, dy) == (0, 0) {
+                            continue;
+                        }
+                        let (w, weak) = read_model(g, p, chip, dx, dy);
+                        let e = &mut c[dx % chip + chip * (dy % chip)];
+                        e[0] += 1.0;
+                        e[1] += weak.count_ones() as f64;
+                        e[2] += phase_risk(w, weak, p, t, &cols);
+                    }
+                }
+                c
+            });
+            println!("\nPer sub-chip offset, over the first {} IDs:\n\n| Offset | Mean weak positions | Mean risk per phase, against `65 · 2⁻³²` |\n|---|---|---|", n.min(2000));
+            for q in 0..chip * chip {
+                let (a, b, c) = classes.iter().fold((0.0, 0.0, 0.0), |acc, cl| (acc.0 + cl[q][0], acc.1 + cl[q][1], acc.2 + cl[q][2]));
+                println!("| ({}, {}) | {:.2} | {:.3} |", q % chip, q / chip, b / a, c / a / (65.0 / 4_294_967_296.0));
+            }
+        }
+        println!();
+    }
+}
+
+/// Every ID whose tile shifted by whole chips (one of the 63 shifts) is read within radius
+/// `t` as the packet of another ID: by the algebra of `rakkan-separation`, all 2³² IDs.
+fn exact() {
+    let (g, cols) = (mask(POC), columns());
+    println!("# IDs whose tile, shifted by whole chips, reads as another valid packet (all 2³² IDs)\n");
+    println!("| Radius `t` | Level | IDs | Fraction |\n|---|---|---|---|");
+    let mut listed = Vec::new();
+    for (t, level) in [(0, "L (all its phases)"), (1, "M and H (the 63 phases at sub-chip offset (0, 0))")] {
+        let mut ids = BTreeSet::new();
+        for (sym, _, _, pi) in perms().iter().skip(1).take(63) {
+            assert_eq!(*sym, 0);
+            let span: Span = id_span(pi);
+            for id in aliases(&span, pi, g, g, t, &cols) {
+                ids.extend(expand(&span, id));
+            }
+        }
+        // The model of this file, independently: every ID the algebra finds has a phase of
+        // risk at least 1, unless its shifted tile reads as its own packet (not a second ID).
+        let before = ids.len();
+        ids.retain(|&id| {
+            let r = id_risk(g, id, 1, t, &cols).max;
+            assert!(r == 0.0 || r >= 1.0, "ID {id}: a whole-chip shift has no weak position");
+            r >= 1.0
+        });
+        println!("| {t} | {level} | {} | {:.2e} |", ids.len(), ids.len() as f64 / 4_294_967_296.0);
+        if before > ids.len() {
+            println!("| | (read as their own packet, not counted) | {} | |", before - ids.len());
+        }
+        listed.push(ids);
+    }
+    assert_eq!(listed[0], listed[1], "no shifted tile is one bit from a packet: shifts keep the weight parity");
+    let smooth: Vec<u32> = listed[0].iter().map(|&id| smoothness(packet(id) ^ g)).collect();
+    for t_min in [84, 88, 92] {
+        println!("\nOf them, with a smoothness at least {t_min}: {}", smooth.iter().filter(|&&e| e >= t_min).count());
+    }
+    println!("\nLargest smoothness among them: {}", smooth.iter().max().unwrap_or(&0));
+    println!("\nThe IDs: {}", listed[0].iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
+}
+
+fn one(id: u32) {
+    let (g, cols) = (mask(POC), columns());
+    let p = packet(id);
+    println!("ID {id}, packet {p:#018x}, smoothness of its sign pattern {}", smoothness(p ^ g));
+    for (chip, t) in [(1, 0), (4, 1)] {
+        let r = id_risk(g, id, chip, t, &cols);
+        println!("c = {chip}, t = {t}: risk {:.3e} (fair coins {:.3e}), largest {:.3e} at {:?}", r.sum, fair(chip, t), r.max, r.at);
+        let mut rows = Vec::new();
+        for dy in 0..TILE * chip {
+            for dx in 0..TILE * chip {
+                let (w, weak) = read_model(g, p, chip, dx, dy);
+                let x = phase_risk(w, weak, p, t, &cols);
+                if (dx, dy) == (0, 0) {
+                    continue;
+                }
+                if let Some(other) = whole_word_other(w, p, t, &cols) {
+                    println!("  phase ({dx}, {dy}): the whole model word reads ID {other} ({} weak positions)", weak.count_ones());
+                }
+                if x > 0.0 {
+                    rows.push((x, dx, dy, weak.count_ones()));
+                }
+            }
+        }
+        rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (x, dx, dy, m) in rows.iter().take(10) {
+            println!("  phase ({dx}, {dy}): risk {x:.3e}, weak positions {m}");
+        }
+    }
+}
+
+/// `Some(true)`: the IDs with risk at least `theta`; `Some(false)`: those below; `None`:
+/// every ID, each with its risk, largest phase risk and that phase.
+fn select(seed: u32, count: usize, keep: Option<bool>, theta: f64, threads: usize) {
+    let (g, cols) = (mask(POC), columns());
+    let (mut out, mut ids) = (Vec::new(), stream(seed));
+    let mut seen = 0usize;
+    while out.len() < count {
+        let batch: Vec<u32> = ids.by_ref().take(if keep.is_none() { count } else { 4096 }).collect();
+        seen += batch.len();
+        let r = par_map(&batch, threads, |id| id_risk(g, id, 4, 1, &cols));
+        out.extend(batch.iter().copied().zip(r).filter(|(_, r)| keep.is_none_or(|k| (r.sum >= theta || r.whole > 0) == k)));
+    }
+    out.truncate(count);
+    match keep {
+        None => {
+            println!("# The first {count} IDs of the stream from {seed:#010x}: ID, risk at level M, largest phase risk, its phase, whole-word phases");
+            for (id, r) in out {
+                println!("{id} {:.6e} {:.6e} {} {} {}", r.sum, r.max, r.at.0, r.at.1, r.whole);
+            }
+        }
+        Some(k) => {
+            let rel = if k {
+                format!("with risk at level M at least {theta:e} or a whole-word phase")
+            } else {
+                format!("with risk at level M below {theta:e} and no whole-word phase")
+            };
+            println!("# {} IDs of the stream from {seed:#010x} {rel} (of the first {seen} drawn)", out.len());
+            for (id, _) in out {
+                println!("{id}");
+            }
+        }
+    }
+}
+
+/// The first `count` IDs of the stream from `seed` that an issuer gives out under both rules:
+/// smoothness below `t_min`, and no risk (level `L`: `chip` 1, no shifted tile read as another
+/// packet; `M` and `H`: risk below `theta` and no whole-word phase). `theta` `None`: no risk
+/// rule.
+fn issue(chip: usize, t: u32, seed: u32, count: usize, t_min: u32, theta: Option<f64>, threads: usize) {
+    let (g, cols) = (mask(POC), columns());
+    let (mut out, mut ids) = (Vec::new(), stream(seed));
+    let (mut seen, mut smooth, mut risky) = (0usize, 0usize, 0usize);
+    while out.len() < count {
+        let batch: Vec<u32> = ids.by_ref().take(4096).collect();
+        seen += batch.len();
+        let kept: Vec<u32> = batch.into_iter().filter(|&id| smoothness(packet(id) ^ g) < t_min).collect();
+        smooth += 4096 - kept.len();
+        let ok = par_map(&kept, threads, |id| {
+            theta.is_none_or(|theta| {
+                let r = id_risk(g, id, chip, t, &cols);
+                if chip == 1 { r.max == 0.0 } else { r.sum < theta && r.whole == 0 }
+            })
+        });
+        risky += ok.iter().filter(|&&o| !o).count();
+        out.extend(kept.into_iter().zip(ok).filter(|&(_, o)| o).map(|(id, _)| id));
+    }
+    out.truncate(count);
+    let rule = match theta {
+        None => "no risk rule".to_string(),
+        Some(_) if chip == 1 => "no shifted tile read as another packet (level L)".to_string(),
+        Some(theta) => format!("risk at level M below {theta:e} and no whole-word phase"),
+    };
+    println!(
+        "# {} IDs of the stream from {seed:#010x} with smoothness below {t_min} and {rule}; of the first {seen} drawn, {smooth} had a smooth sign pattern and {risky} more a risk",
+        out.len()
+    );
+    for id in out {
+        println!("{id}");
+    }
+}
+
+/// The smoothness of `packet(id) ⊕ g` for every one of the 2³² IDs (Gray-code order on 4
+/// threads): its histogram and the IDs at or above `list_from`.
+fn smooth_all(list_from: u32) -> ([u64; 129], Vec<u32>) {
+    let g = mask(POC);
+    let basis: Vec<u64> = (0..32).map(|j| packet(1 << j) ^ packet(0)).collect();
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..4u32)
+            .map(|top| {
+                let basis = &basis;
+                sc.spawn(move || {
+                    let mut id = top << 30;
+                    let mut x = packet(id) ^ g;
+                    let (mut hist, mut listed) = ([0u64; 129], Vec::new());
+                    for i in 0u32..1 << 30 {
+                        if i > 0 {
+                            let j = i.trailing_zeros() as usize;
+                            x ^= basis[j];
+                            id ^= 1 << j;
+                        }
+                        let e = smoothness(x);
+                        hist[e as usize] += 1;
+                        if e >= list_from {
+                            listed.push(id);
+                        }
+                    }
+                    (hist, listed)
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).fold(([0u64; 129], Vec::new()), |(a, mut l), (h, m)| {
+            l.extend(m);
+            (core::array::from_fn(|e| a[e] + h[e]), l)
+        })
+    })
+}
+
+fn smooth() {
+    let (hist, mut listed) = smooth_all(100);
+    listed.sort_unstable();
+    println!("# Smoothness of the sign pattern `packet(id) ⊕ g` over all 2³² IDs\n");
+    println!("| Smoothness at least | IDs | Fraction |\n|---|---|---|");
+    for e in [76u32, 80, 84, 88, 92, 96, 100, 104, 108] {
+        let n: u64 = hist[e as usize..].iter().sum();
+        println!("| {e} | {n} | {:.2e} |", n as f64 / 4_294_967_296.0);
+    }
+    let top = (0..129).rev().find(|&e| hist[e] > 0).unwrap();
+    println!("\nLargest smoothness: {top}. Histogram (smoothness: IDs): {}.", (0..129).filter(|&e| hist[e] > 0).map(|e| format!("{e}: {}", hist[e])).collect::<Vec<_>>().join(", "));
+    println!("IDs at 100 or more: {}", listed.iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
+}
+
+/// The generators of the seed family (`docs/reference/formats.md`, "Seed family and registry").
+const FAMILY: [u32; 8] = [0xd02c_b81c, 0xa2cc_6aeb, 0xddb2_b943, 0x146b_19c0, 0xed3d_59d5, 0x8652_d53e, 0xab81_3350, 0x9cae_6756];
+
+/// The seed of family member `n`.
+fn member(n: usize) -> u32 {
+    (0..8).filter(|k| n >> k & 1 == 1).fold(POC, |a, k| a ^ FAMILY[k])
+}
+
+/// The linear part of the syndrome of `code` (the module `gf2` fixes the parity code).
+fn syn_lin(x: u64, code: Code) -> u32 {
+    syndrome(x, code) ^ syndrome(0, code)
+}
+
+/// The error patterns of weight `r` with their linear syndromes, for every `r ≤ max_r`.
+fn layers(code: Code, max_r: usize) -> Vec<Vec<(u64, u32)>> {
+    fn walk(out: &mut Vec<Vec<(u64, u32)>>, code: Code, from: usize, r: usize, e: u64) {
+        out[r].push((e, syn_lin(e, code)));
+        if r + 1 < out.len() {
+            for k in from..64 {
+                walk(out, code, k + 1, r + 1, e | 1 << (63 - k));
+            }
+        }
+    }
+    let mut out = vec![Vec::new(); max_r + 1];
+    walk(&mut out, code, 0, 0, 0);
+    out
+}
+
+/// A whole-chip map other than the identity: the turn or mirror `sym` (0: none) followed by
+/// the cyclic shift `(dx, dy)` in chips, with the span of `A_σ x = s_lin(σ ℓ(x))`.
+struct Moved {
+    sym: usize,
+    dx: usize,
+    dy: usize,
+    perm: Perm,
+    span: Span,
+}
+
+fn moved_maps(code: Code) -> Vec<Moved> {
+    let p0 = packet_coded(0, code);
+    perms()
+        .into_iter()
+        .skip(1)
+        .map(|(sym, dx, dy, perm)| {
+            let cols: Vec<u32> = (0..32).map(|j| syn_lin(apply(&perm, packet_coded(1 << j, code) ^ p0), code)).collect();
+            Moved { sym, dx, dy, span: Span::new(&cols), perm }
+        })
+        .collect()
+}
+
+/// Calls `f(map, x, e, other)` for every map `σ` of `maps`, pattern `e` of `layer` and ID `x`
+/// whose mark `m = packet(x) ⊕ g`, moved by `σ` and unmasked, `σ(m) ⊕ g`, is a packet `⊕ e`;
+/// `other` is false when that packet is `x`'s own. These IDs are the solutions of
+/// `A_σ x = s_lin((I ⊕ σ)(packet(0) ⊕ g)) ⊕ s_lin(e)`; every one is checked by computing the
+/// read word.
+fn moved_reads(code: Code, g: u64, maps: &[&Moved], layer: &[(u64, u32)], mut f: impl FnMut(&Moved, u32, u64, bool)) {
+    let m0 = packet_coded(0, code) ^ g;
+    for mv in maps {
+        let c = syn_lin(apply(&mv.perm, m0) ^ m0, code);
+        let kernel = combinations(&mv.span.kernel);
+        for &(e, se) in layer {
+            if let Some(x0) = mv.span.solve(c ^ se) {
+                for &k in &kernel {
+                    let x = x0 ^ k;
+                    let read = apply(&mv.perm, packet_coded(x, code) ^ g) ^ g ^ e;
+                    assert_eq!(syndrome(read, code), 0, "the algebra of moved_reads");
+                    f(mv, x, e, (read >> 16) as u32 != x);
+                }
+            }
+        }
+    }
+}
+
+/// A set of IDs: one bit per ID (512 MiB), shared between threads.
+struct IdSet(Vec<AtomicU64>);
+
+impl IdSet {
+    fn new() -> IdSet {
+        IdSet((0..1usize << 26).map(|_| AtomicU64::new(0)).collect())
+    }
+    fn insert(&self, x: u32) {
+        self.0[(x >> 6) as usize].fetch_or(1 << (x & 63), Ordering::Relaxed);
+    }
+    fn len(&self) -> u64 {
+        self.0.iter().map(|w| w.load(Ordering::Relaxed).count_ones() as u64).sum()
+    }
+    fn clear(&self) {
+        self.0.iter().for_each(|w| w.store(0, Ordering::Relaxed));
+    }
+}
+
+fn median(mut v: Vec<u64>) -> u64 {
+    v.sort_unstable();
+    v[v.len() / 2]
+}
+
+/// Whole-chip maps, all 2³² IDs: `rakkan-phases shifts` (module documentation).
+fn shifts(max_r: usize, threads: usize, members: &[usize]) {
+    let codes = [Code::Parity, Code::Plain];
+    let maps: Vec<Vec<Moved>> = codes.iter().map(|&c| moved_maps(c)).collect();
+    let layers: Vec<Vec<Vec<(u64, u32)>>> = codes.iter().map(|&c| layers(c, max_r.max(2))).collect();
+    println!("# Moved marks read as another packet: whole-chip maps, all 2³² IDs\n");
+    println!("Rank of `A_σ` (32 at most) over the maps, as rank: maps.\n");
+    println!("| Code | 63 shifts | 448 maps with a turn or mirror |\n|---|---|---|");
+    for (ci, code) in codes.iter().enumerate() {
+        let hist = |shift: bool| {
+            let mut h = std::collections::BTreeMap::new();
+            for m in maps[ci].iter().filter(|m| (m.sym == 0) == shift) {
+                *h.entry(m.span.rank()).or_insert(0) += 1;
+            }
+            h.iter().map(|(r, n)| format!("{r}: {n}")).collect::<Vec<_>>().join(", ")
+        };
+        println!("| {} | {} | {} |", code.name(), hist(true), hist(false));
+    }
+    println!("\nPattern syndromes up to each radius (distinct values; the fair-coin count of IDs per map):\n");
+    for (ci, code) in codes.iter().enumerate() {
+        let mut seen = BTreeSet::new();
+        let row: Vec<String> = layers[ci]
+            .iter()
+            .enumerate()
+            .map(|(r, l)| {
+                seen.extend(l.iter().map(|&(_, s)| s));
+                format!("r ≤ {r}: {}", seen.len())
+            })
+            .collect();
+        println!("- {}: {}", code.name(), row.join(", "));
+    }
+
+    // Per shift, member 0, parity code: the solutions at r ≤ 0 and r ≤ 2 against the
+    // fair-coin count (one per pattern syndrome).
+    println!("\n## Per shift: member 0, parity code\n\nSolutions `x` (other ID) per shift; the fair-coin count per map is 1 at `r ≤ 0` and 2,081 at `r ≤ 2`.\n");
+    println!("| Shift `(dx, dy)` | Rank of `A_σ` | r ≤ 0 | r ≤ 2 |\n|---|---|---|---|");
+    for mv in maps[0].iter().filter(|m| m.sym == 0) {
+        let mut n = [0u64; 3];
+        for r in 0..=2 {
+            moved_reads(Code::Parity, mask(member(0)), &[mv], &layers[0][r], |_, _, _, other| n[r] += u64::from(other));
+        }
+        println!("| ({}, {}) | {} | {} | {} |", mv.dx, mv.dy, mv.span.rank(), n[0], n[0] + n[1] + n[2]);
+    }
+    if max_r > 2 {
+        return shifts_far(max_r, threads, members, &codes, &maps, &layers);
+    }
+
+    // Every member, parity code, r ≤ 2.
+    let start = Instant::now();
+    let pmaps: Vec<&Moved> = maps[0].iter().collect();
+    let every: Vec<u32> = (0..256).collect();
+    let rows = par_map(&every, threads, |n| {
+        let g = mask(member(n as usize));
+        // [shifts, all maps] × [other, own] × r = 0, 1, 2 (cumulative).
+        let mut sets: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); 4];
+        let mut counts = [[0u64; 3]; 4];
+        for r in 0..=2 {
+            moved_reads(Code::Parity, g, &pmaps, &layers[0][r], |mv, x, _, other| {
+                let o = usize::from(!other);
+                if mv.sym == 0 {
+                    sets[o].insert(x);
+                }
+                sets[2 + o].insert(x);
+            });
+            for i in 0..4 {
+                counts[i][r] = sets[i].len() as u64;
+            }
+        }
+        counts
+    });
+    println!("\n## Every family member, parity code, `r ≤ 2` ({:.0} s on {threads} threads)\n", start.elapsed().as_secs_f64());
+    println!("IDs with some map reading their mark within `r` bits of another ID's packet (own: of their own packet).\n");
+    println!("| Members | Maps | r ≤ 0 | r ≤ 1 | r ≤ 2 | own, r ≤ 2 |\n|---|---|---|---|---|---|");
+    for (name, sel) in [("member 0", vec![0usize]), ("member 11", vec![11]), ("member 38", vec![38]), ("all 256: min / median / max", (0..256).collect())] {
+        for (mi, maps_name) in [(0usize, "63 shifts"), (2, "511 maps")] {
+            let col = |i: usize, r: usize| -> String {
+                let v: Vec<u64> = sel.iter().map(|&n| rows[n][i][r]).collect();
+                if v.len() == 1 {
+                    v[0].to_string()
+                } else {
+                    format!("{} / {} / {}", v.iter().min().unwrap(), median(v.clone()), v.iter().max().unwrap())
+                }
+            };
+            println!("| {name} | {maps_name} | {} | {} | {} | {} |", col(mi, 0), col(mi, 1), col(mi, 2), col(mi + 1, 2));
+        }
+    }
+    let by = |i: usize, r: usize| -> String {
+        let mut v: Vec<(u64, usize)> = rows.iter().enumerate().map(|(n, c)| (c[i][r], n)).collect();
+        v.sort_unstable_by(|a, b| b.cmp(a));
+        v.iter().take(5).map(|(c, n)| format!("{n} ({c})")).collect::<Vec<_>>().join(", ")
+    };
+    println!("\nMost IDs, shifts, r ≤ 0: {}. r ≤ 2: {}.", by(0, 0), by(0, 2));
+    println!("Most IDs, 511 maps, r ≤ 0: {}. r ≤ 2: {}.", by(2, 0), by(2, 2));
+
+    shifts_far(max_r, threads, members, &codes, &maps, &layers);
+}
+
+/// `members`, both codes, every radius up to `max_r`, in one set of all IDs.
+fn shifts_far(max_r: usize, threads: usize, members: &[usize], codes: &[Code], maps: &[Vec<Moved>], layers: &[Vec<Vec<(u64, u32)>>]) {
+    let set = IdSet::new();
+    for (ci, code) in codes.iter().enumerate() {
+        println!("\n## Code {}, `r ≤ {max_r}`\n", code.name());
+        println!("| Member | Maps | {} | own, r ≤ {max_r} | Time |\n|---|---|{}---|---|", (0..=max_r).map(|r| format!("r ≤ {r}")).collect::<Vec<_>>().join(" | "), "---|".repeat(max_r + 1));
+        for &n in members {
+            let g = mask(member(n));
+            for (shift_only, maps_name) in [(true, "63 shifts"), (false, "511 maps")] {
+                let start = Instant::now();
+                set.clear();
+                let sel: Vec<&Moved> = maps[ci].iter().filter(|m| !shift_only || m.sym == 0).collect();
+                let chunk = sel.len().div_ceil(threads.max(1));
+                let mut counts = Vec::new();
+                let own = std::sync::Mutex::new(BTreeSet::new());
+                for r in 0..=max_r {
+                    let layer = &layers[ci][r];
+                    std::thread::scope(|sc| {
+                        for part in sel.chunks(chunk) {
+                            let (set, own) = (&set, &own);
+                            sc.spawn(move || {
+                                let mut mine = Vec::new();
+                                moved_reads(*code, g, part, layer, |_, x, _, other| if other { set.insert(x) } else { mine.push(x) });
+                                own.lock().unwrap().extend(mine);
+                            });
+                        }
+                    });
+                    counts.push(set.len());
+                }
+                println!(
+                    "| {n} | {maps_name} | {} | {} | {:.0} s |",
+                    counts.iter().map(u64::to_string).collect::<Vec<_>>().join(" | "),
+                    own.lock().unwrap().len(),
+                    start.elapsed().as_secs_f64()
+                );
+            }
+        }
+    }
+}
+
+/// Bit of the flags of [`sample_flags`]: whole-chip or sub-chip phase, whole word or strong
+/// positions, radius.
+fn flag(sub: usize, strong: usize, r: usize) -> u32 {
+    1 << (sub * 6 + strong * 3 + r)
+}
+
+/// For one ID with mask `g` at `c = 4`, over the 1,023 phases off the embedding: whether some
+/// phase's model word is within `r ≤ 2` of another ID's packet, the whole word (weak positions
+/// at the sign of the tile-mean term) or the strong positions alone (weak positions free).
+/// `ball` maps the syndrome of every pattern of weight at most 2 to the pattern.
+fn sample_flags(g: u64, id: u32, ball: &HashMap<u32, u64>, cols: &[u32; 64]) -> u32 {
+    let own = packet(id);
+    let mut flags = 0;
+    for dy in 0..TILE * 4 {
+        for dx in 0..TILE * 4 {
+            if (dx, dy) == (0, 0) {
+                continue;
+            }
+            let sub = usize::from(dx % 4 != 0 || dy % 4 != 0);
+            let (w, weak) = read_model(g, own, 4, dx, dy);
+            let s0 = syndrome(w, Code::Parity);
+            if let Some(&e) = ball.get(&s0) {
+                if (w ^ e) != own {
+                    for r in e.count_ones() as usize..3 {
+                        flags |= flag(sub, 0, r);
+                    }
+                }
+            }
+            // Strong positions: the packets W ⊕ e ⊕ f, e of weight ≤ r on strong positions, f
+            // on weak positions; for each e there are 2^(m − ρ) if s(W) ⊕ s_lin(e) lies in the
+            // span V of the weak columns, none otherwise.
+            let (mut basis, mut rank) = (Basis::new(), 0u32);
+            for k in (0..64).filter(|&k| bit(weak, k) == 1) {
+                rank += u32::from(basis.insert(cols[k]));
+            }
+            let free = weak.count_ones() - rank;
+            let big = basis.reduce(s0);
+            let mut rs: Vec<u32> = (0..64).filter(|&k| bit(weak, k) == 0).map(|k| basis.reduce(cols[k])).collect();
+            rs.sort_unstable();
+            let count = |v: u32| (rs.partition_point(|&x| x <= v) - rs.partition_point(|&x| x < v)) as u64;
+            let c0 = u64::from(big == 0);
+            let c1 = count(big);
+            let c2 = (rs.iter().map(|&a| count(a ^ big)).sum::<u64>() - if big == 0 { rs.len() as u64 } else { 0 }) / 2;
+            let d_own = ((own ^ w) & !weak).count_ones() as usize;
+            let mut cum = 0;
+            for (r, c) in [c0, c1, c2].into_iter().enumerate() {
+                cum += c;
+                let packets = if cum == 0 { 0 } else if free >= 1 { 2 } else { cum };
+                if packets > u64::from(d_own <= r) {
+                    flags |= flag(sub, 1, r);
+                }
+            }
+        }
+    }
+    flags
+}
+
+fn shift_sample(n: usize, seed: u32, threads: usize) {
+    let cols = columns();
+    let ball: HashMap<u32, u64> = layers(Code::Parity, 2).into_iter().flatten().map(|(e, s)| (s, e)).collect();
+    assert_eq!(ball.len(), 2081, "patterns of weight ≤ 2 have distinct syndromes");
+    let ids: Vec<u32> = stream(seed).take(n).collect();
+    println!("# Phases of `c = 4` read within `r` bits of another packet: {n} IDs from the xorshift32 stream of `{seed:#010x}`\n");
+    let fair = |r: usize, phases: f64| phases * [1.0, 65.0, 2081.0][r] / 4_294_967_296.0;
+    println!("Fraction of IDs with such a phase, 95 % interval in brackets. Fair coins: a uniform word at each phase. Whole-chip phases: 63, sub-chip: 960.\n");
+    println!("| Member | Phases | Word | r ≤ 0 | r ≤ 1 | r ≤ 2 |\n|---|---|---|---|---|---|");
+    for m in [0usize, 11, 38] {
+        let g = mask(member(m));
+        let start = Instant::now();
+        let flags = par_map(&ids, threads, |id| sample_flags(g, id, &ball, &cols));
+        let secs = start.elapsed().as_secs_f64();
+        for (sub, phases) in [(0usize, "whole-chip"), (1, "sub-chip"), (2, "all")] {
+            for (strong, word) in [(0usize, "whole"), (1, "strong")] {
+                let cells: Vec<String> = (0..3)
+                    .map(|r| {
+                        let hit = |f: u32| match sub {
+                            2 => f & (flag(0, strong, r) | flag(1, strong, r)) != 0,
+                            s => f & flag(s, strong, r) != 0,
+                        };
+                        let k = flags.iter().filter(|&&f| hit(f)).count();
+                        let (lo, hi) = wilson(k, n);
+                        format!("{k} ({:.1e}; {lo:.1e}–{hi:.1e})", k as f64 / n as f64)
+                    })
+                    .collect();
+                println!("| {m} | {phases} | {word} | {} |", cells.join(" | "));
+            }
+        }
+        eprintln!("member {m}: {secs:.0} s, {:.2} ms of one thread per ID", secs * threads as f64 / n as f64 * 1e3);
+    }
+    println!("\nFair-coin fraction per ID (all 1,023 phases): r ≤ 0 {:.1e}, r ≤ 1 {:.1e}, r ≤ 2 {:.1e}.", fair(0, 1023.0), fair(1, 1023.0), fair(2, 1023.0));
+}
+
+// ---- Shift-invariant codes: `rakkan-phases invariant` (docs/contributing/results/2026-12-05-shift-invariant-formats.md) ----
+
+/// A binary linear code as an echelon basis, leading bits distinct and descending. `reduce`
+/// is a linear projection whose value is a canonical representative of the coset.
+#[derive(Clone)]
+struct Lin(Vec<u64>);
+
+impl Lin {
+    fn new() -> Lin {
+        Lin(Vec::new())
+    }
+    fn reduce(&self, mut w: u64) -> u64 {
+        for &r in &self.0 {
+            if w & (1 << (63 - r.leading_zeros())) != 0 {
+                w ^= r;
+            }
+        }
+        w
+    }
+    fn insert(&mut self, w: u64) -> bool {
+        let w = self.reduce(w);
+        if w == 0 {
+            return false;
+        }
+        let at = self.0.partition_point(|&r| r.leading_zeros() < w.leading_zeros());
+        self.0.insert(at, w);
+        true
+    }
+    fn dim(&self) -> usize {
+        self.0.len()
+    }
+}
+
+/// Every pattern of weight at most `max_w` on the positions `0..n` (bit `i` for position
+/// `i`), lightest first.
+fn patterns(n: usize, max_w: usize) -> Vec<u64> {
+    let mut out = vec![0u64];
+    let mut layer = vec![(0u64, 0usize)];
+    for _ in 0..max_w {
+        let mut next = Vec::new();
+        for &(e, from) in &layer {
+            for i in from..n {
+                next.push((e | 1 << i, i + 1));
+            }
+        }
+        out.extend(next.iter().map(|p| p.0));
+        layer = next;
+    }
+    out
+}
+
+/// The coset representatives of the patterns of `pats`, each with its least weight.
+fn low_cosets(k: &Lin, pats: &[u64]) -> HashMap<u64, u32> {
+    let mut t = HashMap::with_capacity(pats.len());
+    for &e in pats {
+        t.entry(k.reduce(e)).or_insert(e.count_ones());
+    }
+    t
+}
+
+/// The minimum distance of `k` if it is at most `2 · max_w` (`None` above), from collisions
+/// of the coset representatives of the patterns of weight `≤ max_w`: a lightest codeword
+/// `c = e₁ ⊕ e₂` with both halves of weight `≤ max_w` makes them collide.
+fn min_distance(k: &Lin, n: usize, max_w: usize) -> Option<u32> {
+    let mut t: HashMap<u64, u64> = HashMap::new();
+    let mut best = u32::MAX;
+    for e in patterns(n, max_w) {
+        match t.entry(k.reduce(e)) {
+            std::collections::hash_map::Entry::Occupied(o) => best = best.min((e ^ *o.get()).count_ones()),
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(e);
+            }
+        }
+    }
+    (best != u32::MAX).then_some(best)
+}
+
+/// The tile word of `(x + 1)^i (y + 1)^j` on the 8 × 8 torus (position `u + 8v` at bit
+/// `63 − u − 8v`): by Lucas's theorem its ones are the `(u, v)` with `u ⊆ i`, `v ⊆ j` bitwise.
+fn monomial(i: usize, j: usize) -> u64 {
+    (0..64).filter(|k| k % 8 & !i == 0 && k / 8 & !j == 0).fold(0, |w, k| w | 1 << (63 - k))
+}
+
+/// `2^(popcount i + popcount j)`, the weight of [`monomial`] `(i, j)`.
+fn mono_weight(i: usize, j: usize) -> u32 {
+    1 << (i.count_ones() + j.count_ones())
+}
+
+/// The least weight of the monomials `(i', j')` with `i' ≥ i`, `j' ≥ j`: the minimum distance
+/// of the ideal generated by `a^i b^j` (section B; it is monotone, unlike [`mono_weight`]).
+fn mono_d(i: usize, j: usize) -> u32 {
+    (i..8).flat_map(|i2| (j..8).map(move |j2| mono_weight(i2, j2))).min().unwrap()
+}
+
+/// The span of the monomials of the cells in `cells`, an ideal when `cells` is an upper set.
+fn monomial_code(cells: impl Iterator<Item = (usize, usize)>) -> Lin {
+    let mut k = Lin::new();
+    for (i, j) in cells {
+        assert!(k.insert(monomial(i, j)));
+    }
+    k
+}
+
+/// The ideal generated by `gens` on the 8 × 8 torus: the span of all their cyclic shifts.
+fn ideal88(gens: &[u64], maps: &[(usize, usize, usize, Perm)]) -> Lin {
+    let mut k = Lin::new();
+    for &g in gens {
+        for m in maps.iter().filter(|m| m.0 == 0) {
+            k.insert(apply(&m.3, g));
+        }
+    }
+    k
+}
+
+/// The fraction of uniform keys `g` for which `(I ⊕ σ) g` lies within `r` of the code `k`,
+/// exactly: `g ↦ reduce((I ⊕ σ) g)` is linear, so its value is uniform on its image `V`, and the
+/// fraction is the share of `V` taken by the cosets of weight `≤ r`.
+fn key_fail(k: &Lin, n: usize, sigma: impl Fn(u64) -> u64, low: &HashMap<u64, u32>, r: u32) -> (usize, f64) {
+    let mut image = Lin::new();
+    for i in 0..n {
+        image.insert(k.reduce((1u64 << i) ^ sigma(1 << i)));
+    }
+    let hits = low.iter().filter(|&(&s, &w)| w <= r && image.reduce(s) == 0).count();
+    (image.dim(), hits as f64 / 2f64.powi(image.dim() as i32))
+}
+
+/// The irreducible factors of a binary polynomial (bit `i` for `x^i`), by trial division.
+fn factor(mut p: u64) -> Vec<u64> {
+    let divide = |p: u64, f: u64| -> (u64, u64) {
+        let (mut r, mut q) = (p, 0u64);
+        let df = 63 - f.leading_zeros();
+        while r != 0 && 63 - r.leading_zeros() >= df {
+            let s = 63 - r.leading_zeros() - df;
+            q |= 1 << s;
+            r ^= f << s;
+        }
+        (q, r)
+    };
+    let mut out = Vec::new();
+    let mut f = 2u64;
+    while p.leading_zeros() < 63 {
+        if 2 * (63 - f.leading_zeros()) > 63 - p.leading_zeros() {
+            out.push(p);
+            break;
+        }
+        let (q, r) = divide(p, f);
+        if r == 0 {
+            out.push(f);
+            p = q;
+        } else {
+            f += 1;
+        }
+    }
+    out
+}
+
+/// Multiplication in GF(64) modulo `x⁶ + x + 1`; `α = 2` is primitive.
+fn gf64_mul(a: u8, b: u8) -> u8 {
+    let (mut a, mut r) = (a as u16, 0u16);
+    for i in 0..6 {
+        if b >> i & 1 == 1 {
+            r ^= a;
+        }
+        a <<= 1;
+        if a & 0x40 != 0 {
+            a ^= 0x43;
+        }
+    }
+    r as u8
+}
+
+fn gf64_pow(a: u8, e: usize) -> u8 {
+    (0..e).fold(1, |r, _| gf64_mul(r, a))
+}
+
+/// A binary polynomial at a point of GF(64).
+fn gf64_eval(p: u64, x: u8) -> u8 {
+    (0..64).rev().fold(0, |r, i| gf64_mul(r, x) ^ (p >> i & 1) as u8)
+}
+
+fn clmul(a: u64, b: u64) -> u64 {
+    (0..64).filter(|i| b >> i & 1 == 1).fold(0, |r, i| r ^ a << i)
+}
+
+/// The cyclotomic cosets of 2 modulo 63.
+fn cosets63() -> Vec<Vec<usize>> {
+    let mut seen = [false; 63];
+    let mut out = Vec::new();
+    for c in 0..63 {
+        if !seen[c] {
+            let mut v = Vec::new();
+            let mut j = c;
+            while !seen[j] {
+                seen[j] = true;
+                v.push(j);
+                j = 2 * j % 63;
+            }
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// The minimal polynomial of `α^c` for the coset `cos`.
+fn min_poly(cos: &[usize]) -> u64 {
+    let mut p: Vec<u8> = vec![1];
+    for &j in cos {
+        let root = gf64_pow(2, j);
+        let mut q = vec![0u8; p.len() + 1];
+        for (i, &c) in p.iter().enumerate() {
+            q[i + 1] ^= c;
+            q[i] ^= gf64_mul(c, root);
+        }
+        p = q;
+    }
+    p.iter().enumerate().fold(0, |w, (i, &c)| {
+        assert!(c <= 1, "a minimal polynomial is binary");
+        w | (c as u64) << i
+    })
+}
+
+const M63: u64 = (1 << 63) - 1;
+
+fn rot63(w: u64, r: usize) -> u64 {
+    let r = r % 63;
+    if r == 0 {
+        w
+    } else {
+        ((w << r) | (w >> (63 - r))) & M63
+    }
+}
+
+/// The cyclic code of length 63 generated by `gen`.
+fn cyclic63(gen: u64) -> Lin {
+    let deg = 63 - gen.leading_zeros() as usize;
+    let mut k = Lin::new();
+    for j in 0..63 - deg {
+        k.insert(gen << j);
+    }
+    k
+}
+
+/// The BCH bound of a zero set: one more than the longest run `a, a + b, …` in it, over the
+/// steps `b` prime to 63.
+fn bch_bound(zeros: &[bool; 63]) -> usize {
+    let mut best = 0;
+    for b in (1..63).filter(|b| b % 3 != 0 && b % 7 != 0) {
+        for a in 0..63 {
+            let run = (0..63).take_while(|i| zeros[(a + i * b) % 63]).count();
+            best = best.max(run);
+        }
+    }
+    best + 1
+}
+
+/// Positions of the 8 × 8 tile in the columns `cols`.
+fn column_mask(cols: impl Iterator<Item = usize> + Clone) -> u64 {
+    (0..8).flat_map(|v| cols.clone().map(move |u| 1u64 << (63 - u - 8 * v))).fold(0, |a, b| a | b)
+}
+
+fn invariant(threads: usize) {
+    let maps = perms();
+    let shift = |dx: usize, dy: usize| &maps[dy * 8 + dx].3;
+    println!("# Shift-invariant codes on the tile, and the rank of the shifts of the packet code\n");
+
+    // A. Why the horizontal shifts have low rank.
+    println!("## A. Ranks of `A_σ` and the columns that wrap\n");
+    for (name, p) in [("C (CRC-16/CCITT)", 0x1_1021u64), ("G (parity, 0x13D65)", 0x1_3D65)] {
+        let f: Vec<String> = factor(p).iter().map(|f| format!("{f:#x} (deg {})", 63 - f.leading_zeros())).collect();
+        println!("- factors of {name}: {}", f.join(" · "));
+    }
+    println!("\n| Shift | rank `A_σ` | rank on cols `0..s` | kernel ⊆ by cols `0..s` | rank on cols `s..8` | kernel ⊆ by cols `s..8` |\n|---|---|---|---|---|---|");
+    let ell = |x: u32| gf2::ell(x);
+    let rank_kernel = |m: u64, p: &Perm| -> (usize, bool) {
+        // The IDs whose packet difference is zero on the mask, and whether each maps into L.
+        let mut sp: Vec<(u64, u32)> = Vec::new();
+        let mut kernel = Vec::new();
+        for j in 0..32 {
+            let (mut v, mut c) = (ell(1 << j) & m, 1u32 << j);
+            for &(r, rc) in &sp {
+                if v ^ r < v {
+                    v ^= r;
+                    c ^= rc;
+                }
+            }
+            if v == 0 {
+                kernel.push(c);
+            } else {
+                sp.push((v, c));
+                sp.sort_by(|a, b| b.0.cmp(&a.0));
+            }
+        }
+        (sp.len(), kernel.iter().all(|&x| gf2::s_lin(apply(p, ell(x))) == 0))
+    };
+    for (dx, dy) in (1..8).map(|s| (s, 0)).chain((1..8).map(|s| (0, s))) {
+        let p = shift(dx, dy);
+        let rank = id_span(p).rank();
+        if dy == 0 {
+            let (r1, k1) = rank_kernel(column_mask(0..dx), p);
+            let (r2, k2) = rank_kernel(column_mask(dx..8), p);
+            println!("| ({dx}, {dy}) | {rank} | {r1} | {k1} | {r2} | {k2} |");
+        } else {
+            println!("| ({dx}, {dy}) | {rank} | | | | |");
+        }
+    }
+
+    // B. Monomial ideals on the 8 × 8 torus.
+    println!("\n## B. Monomial ideals of GF(2)[x, y] / (x⁸ − 1, y⁸ − 1)\n");
+    let mut best: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
+    let mut count = 0;
+    // An upper set is given by its staircase: row j starts at h[j], h non-increasing in j.
+    fn stairs(j: usize, max: usize, h: &mut [usize; 8], f: &mut impl FnMut(&[usize; 8])) {
+        if j == 8 {
+            f(h);
+            return;
+        }
+        for v in 0..=max {
+            h[j] = v;
+            stairs(j + 1, v, h, f);
+        }
+    }
+    let mut frontier: HashMap<u32, [usize; 8]> = HashMap::new();
+    stairs(0, 8, &mut [0; 8], &mut |h| {
+        count += 1;
+        let dim: usize = h.iter().map(|&s| 8 - s).sum();
+        let d = (0..8).flat_map(|j| (h[j]..8).map(move |i| mono_weight(i, j))).min().unwrap_or(0);
+        if dim > 0 {
+            let e = best.entry(d).or_insert(0);
+            if dim > *e {
+                *e = dim;
+                frontier.insert(d, *h);
+            }
+        }
+    });
+    println!("{count} monomial ideals (upper sets of the 8 × 8 grid of `a^i b^j`, `a = x + 1`, `b = y + 1`). The largest dimension for each minimum distance `min 2^(popcount i + popcount j)` over the set (derived):\n");
+    println!("| d (formula) | largest dim | rows `j`: first `i` | d (search, exact ≤ 8) | invariant under the 512 maps |\n|---|---|---|---|---|");
+    let check_code = |k: &Lin| -> (String, bool) {
+        let d = min_distance(k, 64, 4).map_or("> 8".to_string(), |d| d.to_string());
+        let inv = k.0.iter().all(|&w| maps.iter().all(|m| k.reduce(apply(&m.3, w)) == 0));
+        (d, inv)
+    };
+    for (&d, &dim) in &best {
+        let h = frontier[&d];
+        let k = monomial_code((0..8).flat_map(|j| (h[j]..8).map(move |i| (i, j))));
+        assert_eq!(k.dim(), dim);
+        let (ds, inv) = if dim >= 8 { check_code(&k) } else { ("-".into(), true) };
+        println!("| {d} | {dim} | {h:?} | {ds} | {inv} |");
+    }
+    let even = monomial_code((1..8).flat_map(|j| (1..8).map(move |i| (i, j))));
+    let (ds, inv) = check_code(&even);
+    println!("| even rows and columns, `(a b)` | {} | | {ds} | {inv} |", even.dim());
+
+    // C. A sample of other ideals.
+    println!("\n## C. A sample of ideals with 1 to 3 random generators (not exhaustive)\n");
+    let k35 = monomial_code((0..8).flat_map(|j| (0..8).map(move |i| (i, j))).filter(|&(i, j)| mono_d(i, j) >= 8));
+    assert_eq!(k35.dim(), 35);
+    let mut state = 0x7215_0006u64;
+    let mut rnd = move || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let mut jobs: Vec<Vec<u64>> = Vec::new();
+    for _ in 0..3000 {
+        // Generators: random sums of monomials of total degree at least `lo`.
+        let lo = 2 + (rnd() % 7) as usize;
+        let gens: Vec<u64> = (0..1 + rnd() % 3)
+            .map(|_| (0..64).filter(|c| c % 8 + c / 8 >= lo).filter(|_| rnd() & 1 == 1).fold(0, |w, c| w ^ monomial(c % 8, c / 8)))
+            .collect();
+        jobs.push(gens);
+    }
+    let extra: Vec<u64> = (0..1000).map(|_| rnd()).collect();
+    let results: Vec<(usize, Option<u32>)> = std::thread::scope(|sc| {
+        let chunks: Vec<_> = jobs.chunks(jobs.len().div_ceil(threads)).collect();
+        let hs: Vec<_> = chunks
+            .into_iter()
+            .map(|ch| {
+                let maps = &maps;
+                sc.spawn(move || {
+                    ch.iter()
+                        .map(|gens| {
+                            let k = ideal88(gens, maps);
+                            let d = if k.dim() >= 32 && k.dim() < 64 { min_distance(&k, 64, 4) } else { None };
+                            (k.dim(), d)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    let mut by_dim: std::collections::BTreeMap<usize, (usize, u32)> = std::collections::BTreeMap::new();
+    for &(dim, d) in &results {
+        if (32..64).contains(&dim) {
+            let e = by_dim.entry(dim).or_insert((0, 0));
+            e.0 += 1;
+            e.1 = e.1.max(d.unwrap_or(99));
+        }
+    }
+    println!("{} ideals drawn; those of dimension 32 to 63, with the largest distance seen (99: none ≤ 8, not seen):\n", results.len());
+    println!("| dim | ideals | largest d |\n|---|---|---|");
+    for (dim, (n, d)) in &by_dim {
+        println!("| {dim} | {n} | {d} |");
+    }
+    // The largest ideal of distance 8 in the sample, kept for section D.
+    let (bi, &(bdim, _)) = results.iter().enumerate().filter(|r| r.1 .1 == Some(8)).max_by_key(|r| (r.1 .0, std::cmp::Reverse(r.0))).expect("an ideal of distance 8");
+    let kbest = ideal88(&jobs[bi], &maps);
+    let dihedral = kbest.0.iter().all(|&w| maps.iter().all(|m| kbest.reduce(apply(&m.3, w)) == 0));
+    let gens: Vec<String> = jobs[bi].iter().map(|g| format!("{g:#018x}")).collect();
+    println!("\nThe largest of distance 8: dim {bdim}, generated by {} (bit `63 − u − 8v` for position `(u, v)`); invariant under the 8 turns and mirrors as well: {dihedral}.", gens.join(", "));
+    // The [64, 35, 8] ideal plus one more even word: does any keep distance 8?
+    let mut ext: std::collections::BTreeMap<usize, (usize, u32)> = std::collections::BTreeMap::new();
+    for &f in &extra {
+        let f = if f.count_ones() % 2 == 1 { f ^ 1 } else { f };
+        let mut gens: Vec<u64> = k35.0.clone();
+        gens.push(f);
+        let k = ideal88(&gens, &maps);
+        if k.dim() > 35 && k.dim() < 64 {
+            let d = min_distance(&k, 64, 4).unwrap_or(99);
+            let e = ext.entry(k.dim()).or_insert((0, 0));
+            e.0 += 1;
+            e.1 = e.1.max(d);
+        }
+    }
+    println!("\nThe ideal `[64, 35, 8]` plus the ideal of one random even word ({} draws), by dimension: (count, largest d): {ext:?}", extra.len());
+
+    // D. The key condition for invariant codes on 8 × 8.
+    println!("\n## D. Keys whose shifted copy stays far from an invariant code `K` (8 × 8)\n");
+    println!("Exact fraction of uniform keys with `d((I ⊕ σ) g, K) ≤ r`, summed over the maps (a union bound), and measured over the 256 family members and 10⁵ keys of a xorshift32 stream (`0x72150007`, two words per key). A key passes when no map other than the identity leaves `(I ⊕ σ) g` within `r` of `K`.\n");
+    println!("| K | maps | r | Σ exact fraction | worst map (dim of image, fraction) | family passing | stream passing |\n|---|---|---|---|---|---|---|");
+    let pats4 = patterns(64, 4);
+    let mut keys: Vec<u64> = Vec::new();
+    let mut x = 0x7215_0007u32;
+    for _ in 0..100_000 {
+        let mut w = 0u64;
+        for _ in 0..2 {
+            x = xorshift32_step(x);
+            w = w << 32 | x as u64;
+        }
+        keys.push(w);
+    }
+    let family: Vec<u64> = (0..256).map(|m| mask(member(m))).collect();
+    let k55 = monomial_code((0..8).flat_map(|j| (0..8).map(move |i| (i, j))).filter(|&(i, j)| mono_d(i, j) >= 4));
+    let best_name = format!("[64, {bdim}, 8] (section C)");
+    for (name, k) in [("[64, 35, 8]", &k35), (best_name.as_str(), &kbest), ("[64, 55, 4]", &k55), ("[64, 49, 4] even rows/cols", &even)] {
+        // Code representatives of weight ≤ 4 (for coset weights in place of distances).
+        let pats: &[u64] = if k.dim() > 40 { &pats4[..2081] } else { &pats4 };
+        let low = low_cosets(k, pats);
+        // The bound needs `σ(K) = K`; with turns and mirrors only for codes invariant under them.
+        let dihedral = k.0.iter().all(|&w| maps.iter().all(|m| k.reduce(apply(&m.3, w)) == 0));
+        for (mname, sel) in [("63 shifts", 1usize), ("511 maps", 2)].into_iter().filter(|m| dihedral || m.1 == 1) {
+            let ms: Vec<&Perm> = maps.iter().skip(1).filter(|m| sel == 2 || m.0 == 0).map(|m| &m.3).collect();
+            for r in [2u32, 4] {
+                if k.dim() > 40 && r == 4 {
+                    continue;
+                }
+                let per: Vec<(usize, f64)> = ms.iter().map(|p| key_fail(k, 64, |w| apply(p, w), &low, r)).collect();
+                let sum: f64 = per.iter().map(|p| p.1).sum();
+                let worst = per.iter().cloned().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+                let pass = |g: &u64| ms.iter().all(|p| low.get(&k.reduce(g ^ apply(p, *g))).is_none_or(|&w| w > r));
+                let fam = family.iter().filter(|g| pass(g)).count();
+                let st = keys.iter().filter(|g| pass(g)).count();
+                println!("| {name} | {mname} | {r} | {sum:.3e} | {}, {:.3e} | {fam} / 256 | {st} / 100000 |", worst.0, worst.1);
+            }
+        }
+    }
+    // Words of K with a period (fixed by a shift of order 2), and the orbit count bound.
+    for (name, k) in [("[64, 35, 8]", &k35), (best_name.as_str(), &kbest), ("[64, 55, 4]", &k55)] {
+        let dims: Vec<usize> = [(4, 0), (0, 4), (4, 4)]
+            .iter()
+            .map(|&(dx, dy)| {
+                // dim(K ∩ ker(I ⊕ σ)) = dim K − rank((I ⊕ σ) K)
+                let mut sub = Lin::new();
+                for &w in &k.0 {
+                    sub.insert(w ^ apply(shift(dx, dy), w));
+                }
+                k.dim() - sub.dim()
+            })
+            .collect();
+        println!("\n{name}: dimension of the codewords fixed by the shifts (4,0), (0,4), (4,4) : {dims:?}; free orbits at most 2^{} / 64 = 2^{}", k.dim(), k.dim() as i32 - 6);
+    }
+
+    // E. Length 63: the 7 × 9 (or 9 × 7) torus is the cyclic group of order 63.
+    println!("\n## E. The 7 × 9 torus: cyclic codes of length 63\n");
+    let cos = cosets63();
+    let polys: Vec<u64> = cos.iter().map(|c| min_poly(c)).collect();
+    println!("{} cyclotomic cosets, sizes {:?}.\n", cos.len(), cos.iter().map(Vec::len).collect::<Vec<_>>());
+    let subsets: Vec<u32> = (0u32..1 << cos.len())
+        .filter(|s| {
+            let z: usize = (0..cos.len()).filter(|i| s >> i & 1 == 1).map(|i| cos[i].len()).sum();
+            (63 - z) >= 32 && (63 - z) <= 45
+        })
+        .collect();
+    let rows: Vec<(usize, u32, Option<u32>, usize)> = std::thread::scope(|sc| {
+        let chunks: Vec<_> = subsets.chunks(subsets.len().div_ceil(threads)).collect();
+        let hs: Vec<_> = chunks
+            .into_iter()
+            .map(|ch| {
+                let (cos, polys) = (&cos, &polys);
+                sc.spawn(move || {
+                    ch.iter()
+                        .map(|&s| {
+                            let gen = (0..cos.len()).filter(|i| s >> i & 1 == 1).fold(1u64, |g, i| clmul(g, polys[i]));
+                            let k = cyclic63(gen);
+                            let mut zeros = [false; 63];
+                            (0..cos.len()).filter(|i| s >> i & 1 == 1).for_each(|i| cos[i].iter().for_each(|&j| zeros[j] = true));
+                            (k.dim(), s, min_distance(&k, 63, 4), bch_bound(&zeros))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    println!("{} cyclic codes of dimension 32 to 45. Per dimension: the largest distance found (exact if ≤ 8; else `≥ 9`, with the largest BCH bound among those):\n", rows.len());
+    println!("| dim | codes | largest exact d ≤ 8 | codes with d ≥ 9 | largest BCH bound among them |\n|---|---|---|---|---|");
+    for dim in 32..=45 {
+        let r: Vec<_> = rows.iter().filter(|r| r.0 == dim).collect();
+        if r.is_empty() {
+            continue;
+        }
+        let exact = r.iter().filter_map(|r| r.2).max().unwrap_or(0);
+        let big: Vec<_> = r.iter().filter(|r| r.2.is_none()).collect();
+        println!("| {dim} | {} | {exact} | {} | {} |", r.len(), big.len(), big.iter().map(|r| r.3).max().unwrap_or(0));
+    }
+    // The BCH codes: zeros the cosets of 1, 3, 5, 7 (d ≥ 9), and also 9 (d ≥ 11).
+    let coset_of = |c: usize| cos.iter().position(|v| v.contains(&c)).unwrap();
+    for (name, zs) in [("[63, 39] BCH, zeros α^1..α^8", vec![1, 3, 5, 7]), ("[63, 36] BCH, zeros α^1..α^10", vec![1, 3, 5, 7, 9])] {
+        let gen = zs.iter().fold(1u64, |g, &c| clmul(g, polys[coset_of(c)]));
+        let k = cyclic63(gen);
+        let d5 = min_distance(&k, 63, 5);
+        let neg = zs.iter().all(|&c| zs.iter().any(|&c2| cos[coset_of(c2)].contains(&((63 - c) % 63))));
+        let low = low_cosets(&k, &patterns(63, 2));
+        let shifts63: Vec<usize> = (1..63).collect();
+        let per: Vec<(usize, f64)> = shifts63.iter().map(|&r| key_fail(&k, 63, |w| rot63(w, r), &low, 2)).collect();
+        let sum: f64 = per.iter().map(|p| p.1).sum();
+        let fam = family.iter().filter(|&&g| shifts63.iter().all(|&r| low.get(&k.reduce((g >> 1) ^ rot63(g >> 1, r))).is_none_or(|&w| w > 2))).count();
+        println!(
+            "\n{name}: dim {}, d {} (search to 10), zero set closed under negation (half-turn and mirror invariant): {neg}; keys within 2 of K under some shift: Σ exact {sum:.2e}; family members (first 63 chips) passing all 62 shifts: {fam} / 256",
+            k.dim(),
+            d5.map_or("> 10".to_string(), |d| d.to_string())
+        );
+    }
+    // The shift-recovering encoding of the 2009 construction on [63, 39, 9]: c = gen (q m + 1),
+    // q the minimal polynomial of β = α^11, so c(β) / gen(β) = 1 and a shift x^r gives β^r.
+    let gen = [1, 3, 5, 7].iter().fold(1u64, |g, &c| clmul(g, polys[coset_of(c)]));
+    let q = polys[coset_of(11)];
+    let beta = gf64_pow(2, 11);
+    let gb = gf64_eval(gen, beta);
+    assert_ne!(gb, 0);
+    let mut ok = 0;
+    for _ in 0..10_000 {
+        let m = rnd() & ((1 << 33) - 1);
+        let r = (rnd() % 63) as usize;
+        let c = clmul(gen, clmul(q, m) ^ 1);
+        assert!(c <= M63);
+        let w = rot63(c, r);
+        let v = gf64_eval(w, beta);
+        let found = (0..63).find(|&s| gf64_mul(gf64_pow(beta, s), gb) == v).unwrap();
+        if found == r && rot63(w, 63 - found) == c {
+            ok += 1;
+        }
+    }
+    println!("\nShift recovery (2009 form) on [63, 39, 9] with 33 message bits: {ok} of 10000 random (message, shift) pairs recovered the shift and the word.");
+}
+
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let num = |i: usize| -> Option<u64> { args.get(i).map(|s| s.strip_prefix("0x").map_or_else(|| s.parse(), |h| u64::from_str_radix(h, 16)).expect("a number")) };
+    let threads = |i: usize| num(i).map_or(4, |n| n as usize);
+    match args.first().map(String::as_str) {
+        Some("sample") => sample(num(1).expect("N") as usize, num(2).map_or(SAMPLE_SEED, |s| s as u32), threads(3)),
+        Some("exact") => exact(),
+        Some("smooth") => smooth(),
+        Some("id") => one(num(1).expect("ID") as u32),
+        Some("shifts") => {
+            let members: Vec<usize> = args.get(3).map_or(vec![0, 11, 38], |m| m.split(',').map(|n| n.parse().expect("MEMBERS: numbers")).collect());
+            shifts(num(1).map_or(2, |r| r as usize), threads(2), &members)
+        }
+        Some("invariant") => invariant(threads(1)),
+        Some("shift-sample") => shift_sample(num(1).expect("N") as usize, num(2).map_or(0x7215_0005, |s| s as u32), threads(3)),
+        Some("stream") => {
+            let keep = match args.get(3).map(String::as_str) {
+                Some("risky") => Some(true),
+                Some("avoid") => Some(false),
+                Some("all") => None,
+                _ => panic!("MODE: avoid, risky or all"),
+            };
+            let theta: f64 = args.get(4).map_or(0.0, |t| t.parse().expect("THETA: a number"));
+            select(num(1).expect("EVAL_SEED") as u32, num(2).expect("COUNT") as usize, keep, theta, threads(5));
+        }
+        Some("issue") => {
+            let (chip, t) = match args.get(1).map(String::as_str) {
+                Some("L") => (1, 0),
+                Some("M" | "H") => (4, 1),
+                _ => panic!("LEVEL: L, M or H"),
+            };
+            let theta = match args.get(5).map(String::as_str) {
+                Some("none") => None,
+                Some(x) => Some(x.parse().expect("THETA: a number or none")),
+                None => panic!("THETA: a number or none"),
+            };
+            issue(chip, t, num(2).expect("EVAL_SEED") as u32, num(3).expect("COUNT") as usize, num(4).expect("T") as u32, theta, threads(6));
+        }
+        _ => {
+            eprintln!(
+                "usage: rakkan-phases sample N [SEED] [THREADS] | exact | smooth | id ID | stream EVAL_SEED COUNT avoid|risky|all [THETA] [THREADS] | issue L|M|H EVAL_SEED COUNT T THETA|none [THREADS] | shifts [MAX_R] [THREADS] [MEMBERS] | shift-sample N [SEED] [THREADS] | invariant [THREADS]"
+            );
+            std::process::exit(2);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rakkan_detect::Decoder;
+
+    /// SplitMix64, to draw test inputs (independent of the code under test).
+    fn next(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// The risk formula against brute force: for strong words and weak sets drawn at random
+    /// (up to 12 weak positions), every assignment of the weak bits is decoded by the level's
+    /// decoder, and the passes of other IDs are averaged.
+    #[test]
+    fn phase_risk_equals_the_average_over_the_weak_bits() {
+        let cols = columns();
+        let mut state = 0x7215_0002u64;
+        for t in [0, 1] {
+            let dec = Decoder::new(Code::Parity, t);
+            for trial in 0..300 {
+                let own = packet(next(&mut state) as u32);
+                // Half the words near a packet, so that the risk is often nonzero.
+                let w = if trial % 2 == 0 { packet(next(&mut state) as u32) ^ 1 << (next(&mut state) % 64) } else { next(&mut state) };
+                let mut weak = 0u64;
+                for _ in 0..next(&mut state) % 13 {
+                    weak |= 1 << (next(&mut state) % 64);
+                }
+                let positions: Vec<usize> = (0..64).filter(|&b| weak >> b & 1 == 1).collect();
+                let mut passes = 0u64;
+                for a in 0u64..1 << positions.len() {
+                    let mut r = w & !weak;
+                    for (i, &b) in positions.iter().enumerate() {
+                        r |= (a >> i & 1) << b;
+                    }
+                    if let Some((p, _)) = dec.decode(r, &[1.0; 64]) {
+                        passes += u64::from(p != own);
+                    }
+                }
+                let brute = passes as f64 / (1u64 << positions.len()) as f64;
+                assert_eq!(phase_risk(w, weak, own, t, &cols), brute, "t {t} trial {trial}");
+            }
+        }
+    }
+
+    /// The model against the detector, end to end: ID 1035856394 (found by `sample`) has a
+    /// phase a quarter chip away, (23, 29), without weak positions whose strong word is one
+    /// bit from another packet. Embedded at level `M`, the detector reads that other ID at
+    /// that phase besides the embedded one, so the decision is `unknown`.
+    #[test]
+    fn a_phase_of_risk_one_is_read_by_the_detector() {
+        use rakkan_detect::{Decision, LevelDetector};
+        use rakkan_format::{Key, Level};
+        let (g, cols, id, (dx, dy)) = (mask(POC), columns(), 1_035_856_394u32, (23, 29));
+        let (w, weak) = read_model(g, packet(id), 4, dx, dy);
+        assert_eq!(weak, 0);
+        assert_eq!(phase_risk(w, weak, packet(id), 1, &cols), 1.0);
+        let (other, _) = Decoder::new(Code::Parity, 1).decode(w, &[1.0; 64]).expect("one bit from a packet");
+        let other = (other >> 16) as u32;
+        assert_ne!(other, id);
+        let (n, mut state) = (256, 0x7215_0004u64);
+        let mut img: Vec<u8> = (0..n * n * 3).map(|_| 120 + (next(&mut state) % 3) as u8).collect();
+        rakkan_embed::embed_level(&Key::poc(), id, Level::M, &mut img, n, n, 3);
+        let d = LevelDetector::new(Level::M).detect(&Key::poc(), &img, n, n, 3).0;
+        assert!(d.passing.iter().any(|p| (p.dx, p.dy) == (0, 0) && p.id == id), "{:?}", d.passing);
+        assert!(d.passing.iter().any(|p| (p.dx, p.dy, p.id) == (dx, dy, other)), "{:?}", d.passing);
+        assert_eq!(d.decide(0.0), Decision::Unknown);
+    }
+
+    /// The algebra of `shifts` against direct computation. (0) Packet differences have even
+    /// weight, under both codes. (1) The affine identity it solves,
+    /// `s(σ(m) ⊕ g) = A_σ x ⊕ s_lin((I ⊕ σ)(packet(0) ⊕ g))`, on random IDs, maps, members
+    /// and both codes; with it, the solutions of `Span::solve` and its kernel are every ID.
+    /// (2) At `r ≤ 0`, member 0, the 63 shifts give the 102 IDs of `exact` (the earlier
+    /// exhaustive count, by `aliases`). (3) Every solution at `r ≤ 2`, read by the model of
+    /// `c = 4` at the whole-chip phase of its shift, has no weak position, and its whole word is
+    /// `wt(e)` bits from the packet that the algebra names, the nearest one.
+    #[test]
+    fn moved_reads_agree_with_the_aliases_and_the_model() {
+        let mut state = 0x7215_0006u64;
+        for code in [Code::Parity, Code::Plain] {
+            let maps = moved_maps(code);
+            let p0 = packet_coded(0, code);
+            // Every packet difference has even weight (a basis of them does), so every
+            // distance from a moved read to a packet is even, and no `A_σ` has full rank.
+            assert!((0..32).all(|j| (packet_coded(1 << j, code) ^ p0).count_ones() % 2 == 0), "{code:?}");
+            assert!(maps.iter().all(|m| m.span.rank() <= 31));
+            for _ in 0..500 {
+                let mv = &maps[next(&mut state) as usize % maps.len()];
+                let (x, g) = (next(&mut state) as u32, mask(member(next(&mut state) as usize % 256)));
+                let a = (0..32).filter(|j| x >> j & 1 == 1).fold(0, |s, j| s ^ syn_lin(apply(&mv.perm, packet_coded(1 << j, code) ^ p0), code));
+                let m0 = p0 ^ g;
+                let rhs = a ^ syn_lin(apply(&mv.perm, m0) ^ m0, code);
+                assert_eq!(syndrome(apply(&mv.perm, packet_coded(x, code) ^ g) ^ g, code), rhs, "{code:?}");
+            }
+        }
+        let (g, maps, cols) = (mask(member(0)), moved_maps(Code::Parity), columns());
+        let shifts: Vec<&Moved> = maps.iter().filter(|m| m.sym == 0).collect();
+        let layers = layers(Code::Parity, 2);
+        let mut at_zero = BTreeSet::new();
+        moved_reads(Code::Parity, g, &shifts, &layers[0], |_, x, _, other| {
+            if other {
+                at_zero.insert(x);
+            }
+        });
+        let mut by_aliases = BTreeSet::new();
+        for (_, _, _, pi) in perms().iter().skip(1).take(63) {
+            let span = id_span(pi);
+            for id in aliases(&span, pi, g, g, 0, &cols) {
+                by_aliases.extend(expand(&span, id).into_iter().filter(|&x| apply(pi, packet(x) ^ g) ^ g != packet(x)));
+            }
+        }
+        assert_eq!(at_zero.len(), 102);
+        assert_eq!(at_zero, by_aliases);
+        let mut checked = 0;
+        for layer in &layers {
+            moved_reads(Code::Parity, g, &shifts, layer, |mv, x, e, other| {
+                let (w, weak) = read_model(g, packet(x), 4, 4 * mv.dx, 4 * mv.dy);
+                assert_eq!(weak, 0);
+                assert_eq!(w ^ e, apply(&mv.perm, packet(x) ^ g) ^ g ^ e);
+                assert_eq!(nearest_packet(w, 1, &cols).is_some(), e.count_ones() <= 1);
+                assert_eq!(((w ^ e) >> 16) as u32 != x, other);
+                checked += 1;
+            });
+        }
+        assert!(checked > 63 * 2000, "{checked}");
+    }
+
+    #[test]
+    fn smoothness_counts_equal_neighbours_on_the_torus() {
+        let g = mask(POC);
+        for k in 0..64 {
+            assert_eq!(bit(g, k), rakkan_format::Key::poc().chip(k) as u64, "the mask is the key's chips");
+        }
+        let mut state = 0x7215_0003u64;
+        for _ in 0..1000 {
+            let x = next(&mut state);
+            let direct: u32 = (0..64)
+                .map(|k: usize| {
+                    let (u, v) = (k % 8, k / 8);
+                    u32::from(bit(x, k) == bit(x, (u + 1) % 8 + 8 * v)) + u32::from(bit(x, k) == bit(x, u + 8 * ((v + 1) % 8)))
+                })
+                .sum();
+            assert_eq!(smoothness(x), direct);
+        }
+        assert_eq!((smoothness(0), smoothness(!0), smoothness(0xFF00_FF00_FF00_FF00)), (128, 128, 64));
+        // The unmarked false positive of the report.
+        assert_eq!(smoothness(packet(3_990_249_066) ^ g), 98);
+    }
+
+    /// The tools of `invariant` against independent computations: `min_distance` against
+    /// enumeration of all codewords of small random codes; the `[64, 35, 8]` monomial ideal is
+    /// invariant under the 512 maps with distance 8; the horizontal shift by one chip maps a
+    /// packet difference into the code exactly when its column 0 is zero (section A).
+    #[test]
+    fn invariant_codes_and_the_column_that_wraps() {
+        let mut state = 11u64;
+        for n in [63usize, 64] {
+            for _ in 0..20 {
+                let mut k = Lin::new();
+                let mask = if n == 64 { u64::MAX } else { M63 };
+                while k.dim() < 12 {
+                    k.insert(next(&mut state) & mask & next(&mut state));
+                }
+                let brute = (1u32..1 << 12).map(|c| (0..12).filter(|i| c >> i & 1 == 1).fold(0, |w, i| w ^ k.0[i]).count_ones()).min().unwrap();
+                assert_eq!(min_distance(&k, n, 4), (brute <= 8).then_some(brute));
+            }
+        }
+        let k35 = monomial_code((0..8).flat_map(|j| (0..8).map(move |i| (i, j))).filter(|&(i, j)| mono_d(i, j) >= 8));
+        assert_eq!(k35.dim(), 35);
+        assert_eq!(min_distance(&k35, 64, 4), Some(8));
+        assert!(k35.0.iter().all(|&w| perms().iter().all(|m| k35.reduce(apply(&m.3, w)) == 0)));
+        let p = &perms()[1].3; // shift (1, 0)
+        let col0 = column_mask(0..1);
+        for _ in 0..2000 {
+            let x = next(&mut state) as u32;
+            let into = gf2::s_lin(apply(p, gf2::ell(x))) == 0;
+            assert_eq!(into, gf2::ell(x) & col0 == 0, "ID {x:#x}");
+        }
+        // The IDs whose packet difference is zero on column 0: a space of dimension 24, all
+        // mapped into the code.
+        let mut rows: Vec<(u64, u32)> = Vec::new();
+        let mut kernel = Vec::new();
+        for j in 0..32 {
+            let (mut v, mut c) = (gf2::ell(1 << j) & col0, 1u32 << j);
+            for &(r, rc) in &rows {
+                if v ^ r < v {
+                    v ^= r;
+                    c ^= rc;
+                }
+            }
+            if v == 0 {
+                kernel.push(c);
+            } else {
+                rows.push((v, c));
+                rows.sort_by(|a, b| b.0.cmp(&a.0));
+            }
+        }
+        assert_eq!(kernel.len(), 24);
+        assert!(kernel.iter().all(|&x| gf2::s_lin(apply(p, gf2::ell(x))) == 0));
+    }
+
+}

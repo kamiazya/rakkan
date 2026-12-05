@@ -12,14 +12,14 @@ use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
 use rakkan_detect::{detect_scaled, detect_with};
 use rakkan_detect::{
     any_level_detectors, detect_any_level, detect_coded, detect_prefiltered, detect_scaled_with, detect_synced,
-    Decision, Decoder, Detection, Estimate, LevelDetector, Prefilter, Sync, Whiten,
+    smoothness, Decision, Decoder, Detection, Estimate, LevelDetector, Passing, Prefilter, Sync, Whiten,
 };
 #[cfg(test)]
 use rakkan_detect::blue_plane;
 #[cfg(test)]
 use rakkan_embed::embed_with;
-use rakkan_embed::{embed_coded, embed_masked, Masking};
-use rakkan_format::{Channel, Code, Key, Level, Pattern};
+use rakkan_embed::{embed_amplitudes, embed_channels, embed_coded, texture_amplitudes, Masking};
+use rakkan_format::{packet_coded, Channel, Code, Key, Level, Pattern};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -27,6 +27,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 use evident_kernels::random::xorshift32::xorshift32_step;
+
+// PSNR and SSIM, shared with the research tool `rakkan-tiles`.
+mod quality;
+use quality::{psnr, ssim};
+#[cfg(test)]
+use quality::{gaussian11, ssim_channel};
 
 /// The amplitudes of `--legacy` (the plain packet of spec sections 3 to 6).
 const LEGACY_AMPLITUDES: [u8; 3] = [1, 2, 4];
@@ -47,13 +53,16 @@ const MIN_SCALE: f64 = 0.5;
 const USAGE: &str = "\
 usage: rakkan-eval (--synthetic COUNT [--size PX] [--image-seed HEX] | --periodic COUNT [--size PX]
                     [--image-seed HEX] | --images DIR)
-                   --out DIR [--eval-seed HEX] [--threads N] [--chip C] [--channel blue|luma]
+                   --out DIR [--eval-seed HEX | --ids FILE] [--threads N] [--chip C] [--channel blue|luma]
                    [--scale-search STEP] [--prefilter none|highpass|wiener]
-                   [--amplitudes LIST] [--masking texture] [--ssim]
+                   [--amplitudes LIST] [--masking texture] [--ssim] [--equal ssim|zmin]
                    [--code plain|parity] [--correct T] [--geometric] [--sync K]
-                   [--level L|M|H [--any-level] | --legacy] [--flips] [--p-value] [--fit WxH]
+                   [--level L|M|H [--any-level] | --legacy] [--flips] [--p-value] [--drop-smooth T] [--fit WxH]
                    [--sync-windows N] [--perspective] [--downscales] [--scale-fallback STEP]
                    [--scale-window PX] [--sync-scales MIN,MAX] [--sync-dense]
+                   [--sync-harmonic] [--sync-vote] [--embed-seed HEX] [--detect-seed HEX]
+                   [--rotscale] [--embed-channel blue|luma] [--colour-shifts] [--write-sources]
+                   [--shifts] [--chip-grid]
 
 Without options, the embedding and the detection are those of level L (the default): a run with none of the flags --level stands for is the same as --level L, and
 each of those flags that is not given takes the value of level L. --legacy selects the
@@ -66,7 +75,11 @@ plain packet of spec sections 3 to 6 instead.
                      periods 8 to 64 pixels, many near 32, turned by up to 20 degrees)
   --images DIR       use the *.png files of DIR, in file-name order, instead
   --out DIR          where trials.jsonl, images.jsonl and summary.md are written
+  --write-sources    only write the source images (unmarked) to --out as NNN-KIND.png and
+                     exit, for research tools that read a directory (rakkan-tiles)
   --eval-seed HEX    xorshift32 seed of the embedded IDs (default 20261130)
+  --ids FILE         embed the IDs of FILE instead, one decimal ID per line in image order
+                     (lines starting with # are skipped; at least one ID per image)
   --threads N        worker threads (default: available parallelism)
   --chip C           side of the pixel block each chip covers (default 1, as level L)
   --channel CH       blue (default, as level L) or luma (the same amplitude added to R, G and B)
@@ -80,13 +93,21 @@ plain packet of spec sections 3 to 6 instead.
                      least 1; the default, as level L); with --scale-search and without
                      --level, the default is none
   --amplitudes LIST  comma-separated amplitudes, 1 to 255 (default 1, as level L); with
-                     --masking, gains in sixteenths of a level
+                     --masking, gains in sixteenths of a level; `none` runs the unmarked
+                     trials only (the same unmarked trials as with any amplitudes)
   --masking texture  embed with an amplitude that grows with the variance of the plane over
                      a 7 × 7 window (knee 29, at most 8 levels); the detector is unchanged
+  --equal WHAT       with --masking or --embed-channel: for every image and every amplitude A
+                     of --amplitudes, choose the gain of that embedding by bisection against the uniform
+                     embedding at A of the same image: with ssim, the largest gain whose SSIM
+                     is at least the uniform one's; with zmin, the smallest gain whose Z_min
+                     on the untransformed image reaches the uniform one's (no mark is embedded
+                     where the uniform one is not read); the chosen gains are written to
+                     images.jsonl
   --ssim             also report the SSIM of each marked PNG against the original
   --code CODE        the 16 head bits of the packet: plain (the magic) or parity (16 parity
-                     bits over ID and CRC; the default, as level L); not with --masking,
-                     where the default is plain with the check of section 6
+                     bits over ID and CRC; the default, as level L); with --masking the
+                     default is plain with the check of section 6
   --correct T        detect with the soft-decision decoder, correcting up to T bits (0 to 4)
                      before the check (default 0, as level L)
   --geometric        run the geometric conditions instead: none, JPEG 75 (4:2:0), rotations
@@ -102,7 +123,8 @@ plain packet of spec sections 3 to 6 instead.
                      the image's own peaks (needs --sync or --level H)
   --level LEVEL      a named robustness level (L, M or H): the same as the flags it stands
                      for (--amplitudes, --chip, --channel, --prefilter, --code, --correct and,
-                     for H, --sync, --sync-whiten, --sync-min-score and --sync-windows); not
+                     for H, --sync, --sync-whiten, --sync-min-score, --sync-windows,
+                     --sync-scales, --sync-dense, --sync-harmonic and --sync-vote); not
                      with any of them or --masking; with --scale-search, the level's search
                      runs at every scale
   --any-level        with --level (or the default, level L): embed at that level, but detect
@@ -124,6 +146,9 @@ plain packet of spec sections 3 to 6 instead.
                      shorter, each also followed by JPEG 75 with 4:2:0
   --p-value          also write each trial's p-value and syndrome weights, and add a section
                      that compares them with the fair-coin model on the unmarked trials
+  --drop-smooth T    experiment option: ignore passing hypotheses whose packet's sign pattern
+                     has smoothness at least T (1 to 128), and write the smoothness of every
+                     passing and ignored hypothesis
   --downscales       run the downscale conditions instead: none, JPEG 75 (4:2:0), and downscales
                      to 75 % and 50 % without the original size, by the Triangle filter and by
                      Lanczos3, each also followed by JPEG 75 with 4:2:0
@@ -137,10 +162,44 @@ plain packet of spec sections 3 to 6 instead.
   --sync-dense       prefer the densest lattice: also refine the index-2 superlattices of the
                      refined maps and drop maps whose lattice is a sublattice of a comparable one
                      (level H)
+  --sync-harmonic    order the estimated maps that pass the score floors by the share of the
+                     tile's harmonics (reciprocal-lattice points) that carry power (level H)
+  --sync-vote        also refine the lattices that most autocorrelation peaks vote for, outside
+                     the homography's windows (level H)
+  --rotscale         run the rotation-and-scale conditions instead: none, JPEG 75 (4:2:0),
+                     rotations by ±15, ±20, ±30 and 45 degrees, scales of 50, 60, 70, 80, 120
+                     and 140 %, shears of 5 and 10 %, 1.2 times the width, keystones of 4 and
+                     8 %, and five combinations, each also followed by JPEG 75 with 4:2:0; not
+                     with --geometric, --perspective, --flips, --downscales or --scale-search
+  --embed-seed HEX   embed with the key of this xorshift32 seed instead of that of rakkan-poc
+  --detect-seed HEX  detect with the key of this seed instead of that of rakkan-poc; with
+                     --embed-seed, marks of one seed are read with another, and a detected ID
+                     counts as a wrong ID unless it is the embedded one
   --fit WxH          bring every source image to W × H pixels before embedding: scale it
                      (Lanczos3) to the smallest size that covers W × H, then take the centre;
                      synthetic and periodic images are generated with side max(W, H) unless
-                     --size is given, so they are only cropped";
+                     --size is given, so they are only cropped
+  --embed-channel CH an experiment, in no level: embed in CH (blue or luma) and detect on its
+                     plane, while --channel (or the level's) stays the reference of --equal;
+                     the gain is in 256ths of a level, rounded per pixel with a fixed
+                     threshold; with --equal ssim|zmin it is chosen per image against the
+                     uniform embedding of --channel; not with --masking, --any-level or
+                     --flips
+  --colour-shifts    run the colour-correction conditions instead: none, JPEG 75 (4:2:0 and
+                     4:4:4), JPEG 50 (4:2:0), gamma 0.8 and 1.25, a warm and a cool white
+                     balance (R and B scaled by 1.08 and 0.92), saturation 1.25 and 0.8 about
+                     BT.601 luma, each also followed by JPEG 75 with 4:2:0; not with
+                     --scale-search, --geometric, --flips, --perspective, --downscales or
+                     --rotscale
+  --shifts           run the shift conditions instead: (ox, oy) columns and rows removed at the
+                     top left, for (0, 0), (1, 3), (2, 1) and (3, 2), each also followed by
+                     JPEG 75 with 4:2:0; not with any other condition set or --scale-search
+  --chip-grid        an experiment, in no level (docs/contributing/results/2026-12-05-prestage-experiments.md):
+                     record per trial, for every map the search undid (the identity, each
+                     estimated map, the homography), the mean squared difference of the
+                     prefiltered plane between neighbouring columns (rows) per x mod c (y mod c);
+                     computed without the key; not with --scale-search, --scale-fallback or
+                     --any-level";
 
 // ---------------------------------------------------------------------------------------
 // Image sources
@@ -427,7 +486,68 @@ enum Transform {
     /// Lanczos3 instead of the harness's Triangle filter (true), and followed by JPEG 75
     /// with 4:2:0 (true).
     Down(u32, bool, bool),
+    /// A global colour correction (`--colour-shifts`), followed by JPEG 75 with 4:2:0 (true).
+    Tone(Tone, bool),
+    /// `(ox, oy)` columns and rows removed at the top left (`--shifts`), followed by JPEG 75
+    /// with 4:2:0 (true).
+    Shift(u32, u32, bool),
 }
+
+/// A global colour correction of `--colour-shifts`, applied to every pixel and rounded.
+#[derive(Clone, Copy)]
+enum Tone {
+    /// `255 · (v / 255)^(percent / 100)` in each channel.
+    Gamma(u32),
+    /// R scaled by `percent / 100` and B by `(200 − percent) / 100`, G unchanged.
+    Balance(u32),
+    /// Each channel moved to `Y + (percent / 100) · (v − Y)`, `Y` the BT.601 luma in `f64`.
+    Saturation(u32),
+}
+
+impl Tone {
+    fn name(self) -> String {
+        match self {
+            Tone::Gamma(p) => format!("gamma-{p}"),
+            Tone::Balance(p) => format!("balance-{p}"),
+            Tone::Saturation(p) => format!("saturation-{p}"),
+        }
+    }
+
+    fn apply(self, img: &RgbImage) -> RgbImage {
+        let mut out = img.clone();
+        for px in out.pixels_mut() {
+            let v = px.0.map(|c| c as f64);
+            let y = 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
+            let new = match self {
+                Tone::Gamma(p) => v.map(|c| 255.0 * (c / 255.0).powf(p as f64 / 100.0)),
+                Tone::Balance(p) => [v[0] * p as f64 / 100.0, v[1], v[2] * (200 - p) as f64 / 100.0],
+                Tone::Saturation(p) => v.map(|c| y + p as f64 / 100.0 * (c - y)),
+            };
+            px.0 = new.map(|c| c.round().clamp(0.0, 255.0) as u8);
+        }
+        out
+    }
+}
+
+/// The conditions of `--colour-shifts`.
+const TONE_TRANSFORMS: [Transform; 16] = [
+    Transform::None,
+    Transform::Jpeg(75, true),
+    Transform::Jpeg(75, false),
+    Transform::Jpeg(50, true),
+    Transform::Tone(Tone::Gamma(80), false),
+    Transform::Tone(Tone::Gamma(125), false),
+    Transform::Tone(Tone::Balance(108), false),
+    Transform::Tone(Tone::Balance(92), false),
+    Transform::Tone(Tone::Saturation(125), false),
+    Transform::Tone(Tone::Saturation(80), false),
+    Transform::Tone(Tone::Gamma(80), true),
+    Transform::Tone(Tone::Gamma(125), true),
+    Transform::Tone(Tone::Balance(108), true),
+    Transform::Tone(Tone::Balance(92), true),
+    Transform::Tone(Tone::Saturation(125), true),
+    Transform::Tone(Tone::Saturation(80), true),
+];
 
 /// A chip-flip condition of `--flips`. It acts on the embedded change `marked − original`
 /// of each chip block (the `c × c` pixels of one chip, counted from the image origin, where
@@ -527,6 +647,60 @@ enum Geo {
     /// `percent / 2` % of the height each; the output is the central `H − 2 ⌈H · percent /
     /// 200⌉` rows, over the full width.
     KeystoneLeft(u32),
+    /// The linear map `R(deg) · [sx, k; 0, sy]` about the centre, with `sx` and `sy` the
+    /// scales along x and y in percent and `k = shear / 100` (x grows by `k` per unit of y),
+    /// then the rotation by `deg` degrees as in [`Geo::Rotate`]. The output is the largest
+    /// centred rectangle of the original's aspect inside the image of the original (larger
+    /// than the original for an upscale).
+    Linear { deg: i32, sx: u32, sy: u32, shear: i32 },
+}
+
+impl Geo {
+    /// An isotropic scale to `percent`, after which the image is turned by `deg` degrees.
+    const fn similar(deg: i32, percent: u32) -> Geo {
+        Geo::Linear { deg, sx: percent, sy: percent, shear: 0 }
+    }
+}
+
+/// The distortions of `--rotscale`: rotations beyond those of [`GEOS`], isotropic scales,
+/// shears, a change of aspect, keystones, and combinations.
+const ROTSCALE: [Geo; 23] = [
+    Geo::Rotate(15),
+    Geo::Rotate(-15),
+    Geo::Rotate(20),
+    Geo::Rotate(-20),
+    Geo::Rotate(30),
+    Geo::Rotate(-30),
+    Geo::Rotate(45),
+    Geo::similar(0, 50),
+    Geo::similar(0, 60),
+    Geo::similar(0, 70),
+    Geo::similar(0, 80),
+    Geo::similar(0, 120),
+    Geo::similar(0, 140),
+    Geo::Linear { deg: 0, sx: 100, sy: 100, shear: 5 },
+    Geo::Linear { deg: 0, sx: 100, sy: 100, shear: 10 },
+    Geo::Linear { deg: 0, sx: 120, sy: 100, shear: 0 },
+    Geo::Keystone(4),
+    Geo::Keystone(8),
+    Geo::similar(20, 70),
+    Geo::similar(-30, 120),
+    Geo::similar(-20, 60),
+    Geo::Linear { deg: 15, sx: 110, sy: 100, shear: 0 },
+    Geo::Linear { deg: 10, sx: 90, sy: 90, shear: 5 },
+];
+
+/// The conditions of `--rotscale`: two controls, then every [`ROTSCALE`] entry without and
+/// with JPEG 75.
+fn rotscale_transforms() -> &'static [Transform] {
+    static LIST: std::sync::OnceLock<Vec<Transform>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        let mut v = vec![Transform::None, Transform::Jpeg(75, true)];
+        for jpeg in [false, true] {
+            v.extend(ROTSCALE.iter().map(|&g| Transform::Geo(g, jpeg)));
+        }
+        v
+    })
 }
 
 /// The distortions of `--perspective`: keystones of increasing strength along both axes.
@@ -587,7 +761,48 @@ impl Geo {
             Geo::Aspect(p) => format!("aspect-{p}"),
             Geo::Keystone(p) => format!("keystone-{p}"),
             Geo::KeystoneLeft(p) => format!("keystone-left-{p}"),
+            Geo::Linear { deg, sx, sy, shear } => {
+                let mut parts = Vec::new();
+                if deg != 0 {
+                    parts.push(format!("rotate{deg:+}"));
+                }
+                if sx == sy && sx != 100 {
+                    parts.push(format!("scale-{sx}"));
+                } else if sx != sy {
+                    parts.push(format!("stretch-{sx}x{sy}"));
+                }
+                if shear != 0 {
+                    parts.push(format!("shear{shear:+}"));
+                }
+                if parts.is_empty() {
+                    parts.push("linear-identity".into());
+                }
+                parts.join("+")
+            }
         }
+    }
+
+    /// The 2 × 2 map of [`Geo::Linear`], row-major.
+    fn linear(deg: i32, sx: u32, sy: u32, shear: i32) -> [f64; 4] {
+        let (s, c) = (deg as f64).to_radians().sin_cos();
+        let (sx, sy, k) = (sx as f64 / 100.0, sy as f64 / 100.0, shear as f64 / 100.0);
+        [c * sx, c * k - s * sy, s * sx, s * k + c * sy]
+    }
+
+    /// The size of the output of a [`Geo::Linear`] with map `m`: the largest `t · w × t · h`
+    /// (floored) whose corners, centred, come from inside the original.
+    fn linear_size(m: [f64; 4], w: u32, h: u32) -> (u32, u32) {
+        let det = m[0] * m[3] - m[1] * m[2];
+        let (wf, hf) = (w as f64, h as f64);
+        let mut t = f64::INFINITY;
+        for sy in [1.0, -1.0] {
+            // The original point of the corner `(w / 2, sy · h / 2)`, by `M⁻¹`; the other two
+            // corners are its negatives.
+            let (qx, qy) = (wf / 2.0, sy * hf / 2.0);
+            let (px, py) = ((m[3] * qx - m[1] * qy) / det, (m[0] * qy - m[2] * qx) / det);
+            t = t.min(wf / 2.0 / px.abs()).min(hf / 2.0 / py.abs());
+        }
+        ((t * wf).floor() as u32, (t * hf).floor() as u32)
     }
 
     /// The homography `H` (row-major 3 × 3, pixel coordinates with centres at `+ 0.5`) that
@@ -616,6 +831,14 @@ impl Geo {
                 let to = [(0.0, d), (wf, 0.0), (wf, hf), (0.0, hf - d)];
                 homography_from(from, to)
             }
+            Geo::Linear { deg, sx, sy, shear } => {
+                // The centre of the original lands on the centre of the output.
+                let m = Geo::linear(deg, sx, sy, shear);
+                let (cw, ch) = Geo::linear_size(m, w, h);
+                let (cx, cy) = (wf / 2.0, hf / 2.0);
+                let (ox, oy) = (cw as f64 / 2.0, ch as f64 / 2.0);
+                [m[0], m[1], ox - m[0] * cx - m[1] * cy, m[2], m[3], oy - m[2] * cx - m[3] * cy, 0.0, 0.0, 1.0]
+            }
         }
     }
 
@@ -638,6 +861,10 @@ impl Geo {
             Geo::KeystoneLeft(p) => {
                 let d = (h as f64 * p as f64 / 200.0).ceil() as u32;
                 (0, d, w, h - 2 * d)
+            }
+            Geo::Linear { deg, sx, sy, shear } => {
+                let (cw, ch) = Geo::linear_size(Geo::linear(deg, sx, sy, shear), w, h);
+                (0, 0, cw, ch)
             }
         }
     }
@@ -753,6 +980,20 @@ const TRANSFORMS: [Transform; 15] = [
 /// The conditions of `--downscales`: the controls none and JPEG 75, then downscales to 75 %
 /// and 50 % without the original size, by the Triangle filter and by Lanczos3, each also
 /// followed by JPEG 75 with 4:2:0.
+/// The conditions of `--shifts`: shifts that cover every offset modulo 4 on each axis, each
+/// without and with JPEG 75 (4:2:0), so that the chip grid of `c = 4` and the JPEG block grid
+/// fall apart (`docs/contributing/results/2026-12-05-prestage-experiments.md`).
+const SHIFT_TRANSFORMS: [Transform; 8] = [
+    Transform::Shift(0, 0, false),
+    Transform::Shift(1, 3, false),
+    Transform::Shift(2, 1, false),
+    Transform::Shift(3, 2, false),
+    Transform::Shift(0, 0, true),
+    Transform::Shift(1, 3, true),
+    Transform::Shift(2, 1, true),
+    Transform::Shift(3, 2, true),
+];
+
 const DOWNSCALE_TRANSFORMS: [Transform; 10] = [
     Transform::None,
     Transform::Jpeg(75, true),
@@ -790,6 +1031,10 @@ impl Transform {
             Transform::Down(p, lanczos, jpeg) => {
                 format!("resize-{}{p}{}", if lanczos { "lanczos-" } else { "" }, if jpeg { "+jpeg-75-420" } else { "" })
             }
+            Transform::Tone(t, false) => t.name(),
+            Transform::Tone(t, true) => format!("{}+jpeg-75-420", t.name()),
+            Transform::Shift(ox, oy, false) => format!("shift-{ox}-{oy}"),
+            Transform::Shift(ox, oy, true) => format!("shift-{ox}-{oy}+jpeg-75-420"),
         }
     }
 
@@ -818,6 +1063,12 @@ impl Transform {
             Transform::Down(p, lanczos, with_jpeg) => {
                 let small = imageops::resize(img, w * p / 100, h * p / 100, if lanczos { FIT_FILTER } else { RESIZE_FILTER });
                 (if with_jpeg { jpeg(&small, 75, true)? } else { small }, None)
+            }
+            Transform::Tone(t, false) => (t.apply(img), None),
+            Transform::Tone(t, true) => (jpeg(&t.apply(img), 75, true)?, None),
+            Transform::Shift(ox, oy, with_jpeg) => {
+                let cut = imageops::crop_imm(img, ox, oy, w - ox, h - oy).to_image();
+                (if with_jpeg { jpeg(&cut, 75, true)? } else { cut }, Some((ox % 8, oy % 8)))
             }
         })
     }
@@ -882,78 +1133,6 @@ fn parse_dims(s: &str) -> Result<(u32, u32), String> {
     }
 }
 
-/// PSNR over R, G and B of all pixels.
-fn psnr(a: &RgbImage, b: &RgbImage) -> f64 {
-    let se: f64 = a.as_raw().iter().zip(b.as_raw()).map(|(&x, &y)| (x as f64 - y as f64).powi(2)).sum();
-    let mse = se / a.as_raw().len() as f64;
-    10.0 * (255.0f64 * 255.0 / mse).log10()
-}
-
-/// The normalized 11-tap Gaussian of SSIM, σ = 1.5.
-fn gaussian11() -> [f64; 11] {
-    let mut g = [0.0; 11];
-    for (i, w) in g.iter_mut().enumerate() {
-        let d = i as f64 - 5.0;
-        *w = (-d * d / (2.0 * 1.5 * 1.5)).exp();
-    }
-    let sum: f64 = g.iter().sum();
-    g.map(|w| w / sum)
-}
-
-/// SSIM (Wang, Bovik, Sheikh and Simoncelli, 2004) of one 8-bit channel: an 11 × 11
-/// Gaussian window with σ = 1.5, `K1 = 0.01`, `K2 = 0.03`, `L = 255`, averaged over every
-/// position where the window lies inside the image (`valid`, as in the authors' reference
-/// code, without its downsampling). Images smaller than 11 × 11 have no position; the
-/// function then returns 1 if they are equal and NaN otherwise.
-fn ssim_channel(a: &[u8], b: &[u8], w: usize, h: usize, stride: usize, offset: usize) -> f64 {
-    let g = gaussian11();
-    let (c1, c2) = ((0.01f64 * 255.0).powi(2), (0.03f64 * 255.0).powi(2));
-    if w < 11 || h < 11 {
-        let same = (0..w * h).all(|i| a[i * stride + offset] == b[i * stride + offset]);
-        return if same { 1.0 } else { f64::NAN };
-    }
-    let (ow, oh) = (w - 10, h - 10);
-    // Horizontal pass: five products, each filtered along x, for every row.
-    let mut rows = vec![[0f64; 5]; ow * h];
-    for y in 0..h {
-        for x in 0..ow {
-            let mut acc = [0f64; 5];
-            for (k, gk) in g.iter().enumerate() {
-                let i = (y * w + x + k) * stride + offset;
-                let (p, q) = (a[i] as f64, b[i] as f64);
-                acc[0] += gk * p;
-                acc[1] += gk * q;
-                acc[2] += gk * p * p;
-                acc[3] += gk * q * q;
-                acc[4] += gk * p * q;
-            }
-            rows[y * ow + x] = acc;
-        }
-    }
-    let mut total = 0.0;
-    for y in 0..oh {
-        for x in 0..ow {
-            let mut m = [0f64; 5];
-            for (k, gk) in g.iter().enumerate() {
-                let r = rows[(y + k) * ow + x];
-                for j in 0..5 {
-                    m[j] += gk * r[j];
-                }
-            }
-            let (mx, my) = (m[0], m[1]);
-            let (vx, vy, cxy) = (m[2] - mx * mx, m[3] - my * my, m[4] - mx * my);
-            total += ((2.0 * mx * my + c1) * (2.0 * cxy + c2)) / ((mx * mx + my * my + c1) * (vx + vy + c2));
-        }
-    }
-    total / (ow * oh) as f64
-}
-
-/// SSIM over R, G and B: the mean of the three channels' [`ssim_channel`].
-fn ssim(a: &RgbImage, b: &RgbImage) -> f64 {
-    let (w, h) = a.dimensions();
-    (0..3).map(|c| ssim_channel(a.as_raw(), b.as_raw(), w as usize, h as usize, 3, c)).sum::<f64>() / 3.0
-}
-
 // ---------------------------------------------------------------------------------------
 // Trials
 
@@ -986,6 +1165,11 @@ struct Trial {
     /// the scales found a passing hypothesis; 2: it did not, and the scales were searched
     /// too); written then.
     stage: Option<u8>,
+    /// With `--drop-smooth`: the smoothness of each passing hypothesis, and the hypotheses
+    /// ignored with theirs; written then.
+    smooth: Option<(Vec<u32>, Vec<(Passing, u32)>)>,
+    /// With `--chip-grid`: the edge energies of every searched map; written then.
+    chip_grid: Option<Vec<ChipGrid>>,
 }
 
 type ImageOutcome = Result<(ImageRecord, Vec<Trial>), String>;
@@ -996,12 +1180,54 @@ struct ImageRecord {
     id: u32,
     psnr: Vec<f64>, // per amplitude
     ssim: Option<Vec<f64>>, // per amplitude, with --ssim
+    /// With `--equal`: the gain chosen per amplitude, in levels; `None` where the uniform
+    /// embedding was not read (`--equal zmin`) and nothing was embedded.
+    gains: Option<Vec<Option<f64>>>,
+}
+
+/// `--equal`: what the masked embedding has in common with the uniform one.
+#[derive(Clone, Copy, PartialEq)]
+enum Equal {
+    Ssim,
+    Zmin,
+}
+
+/// The weights of [`embed_channels`] for `--embed-channel`, in 256ths of a level per colour
+/// channel: blue alone or all three (luma).
+fn channel_weights(channel: Channel) -> [u32; 3] {
+    match channel {
+        Channel::Blue => [0, 0, 256],
+        Channel::Luma => [256; 3],
+    }
+}
+
+/// The largest `g` in `0..=limit` with `ok(g)`, by bisection, for an `ok` that holds at 0 and
+/// does not hold again once it has failed. For any other `ok` that holds at 0, some `g` with
+/// `ok(g)` such that `g` is `limit` or `ok(g + 1)` fails.
+fn bisect(limit: u32, mut ok: impl FnMut(u32) -> bool) -> u32 {
+    if ok(limit) {
+        return limit;
+    }
+    let (mut lo, mut hi) = (0, limit);
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if ok(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
 }
 
 /// How the mark is embedded and what is measured on the marked image.
 struct Embedding {
     amplitudes: Vec<u8>,
     masking: Option<Masking>,
+    /// `--equal`: the gain of the masked embedding is chosen per image.
+    equal: Option<Equal>,
+    /// `--embed-channel`: the channel embedded and read instead of the pattern's.
+    channel: Option<Channel>,
     ssim: bool,
     /// The decoder of `--code` and `--correct`; its code is also the one embedded. `None`
     /// keeps the plain packet and the check of section 6.
@@ -1020,6 +1246,8 @@ struct Detector<'a> {
     geometric: bool,
     /// `--perspective`: the conditions of [`perspective_transforms`].
     perspective: bool,
+    /// `--rotscale`: the conditions of [`rotscale_transforms`].
+    rotscale: bool,
     sync: Option<Sync>,
     /// `--level`: the level the options were set from.
     level: Option<Level>,
@@ -1034,11 +1262,19 @@ struct Detector<'a> {
     p_value: bool,
     /// `--downscales`: the conditions of [`DOWNSCALE_TRANSFORMS`].
     downscales: bool,
+    /// `--colour-shifts`: the conditions of [`TONE_TRANSFORMS`].
+    tones: bool,
     /// `--scale-fallback`: the scales (without 1) searched only when the search without
     /// them finds no passing hypothesis.
     fallback: Option<&'a [f64]>,
     /// `--scale-window`: each scale searches only the central `PX · s` pixels per side.
     window: Option<usize>,
+    /// `--drop-smooth`: [`Detection::drop_smooth`] at this smoothness.
+    drop_smooth: Option<u32>,
+    /// `--shifts`: the conditions of [`SHIFT_TRANSFORMS`].
+    shifts: bool,
+    /// `--chip-grid`: record [`chip_grid`] per trial.
+    chip_grid: bool,
 }
 
 /// [`detect_scaled_with`], or with `window` (`--scale-window`), the same scale by scale on the
@@ -1076,6 +1312,7 @@ fn scaled_search(
 #[allow(clippy::too_many_arguments)]
 fn run_image(
     key: &Key,
+    embed_key: &Key,
     pattern: Pattern,
     embedding: &Embedding,
     detector: Detector,
@@ -1084,22 +1321,88 @@ fn run_image(
     index: usize,
 ) -> ImageOutcome {
     let Detector {
-        filter, scales, geometric, perspective, sync, any_level, flips, diagnose, p_value, downscales, fallback, window, ..
+        filter, scales, geometric, perspective, rotscale, sync, any_level, flips, diagnose, p_value, downscales, tones, fallback, window, drop_smooth, shifts, chip_grid: grid, ..
     } = detector;
     let mut trials = Vec::new();
     let mut psnrs = Vec::new();
     let mut ssims = Vec::new();
+    let mut gains = Vec::new();
+    // The search of the options on one image, without the second stage of `--scale-fallback`.
+    let primary = |out: &RgbImage, plane: &[u8]| -> (Detection, Option<Vec<Estimate>>) {
+        let (wu, hu) = (out.width() as usize, out.height() as usize);
+        match (scales, &embedding.decoder, &sync) {
+            _ if any_level => {
+                let (d, e) = detect_any_level(key, out.as_raw(), wu, hu, 3);
+                (d, Some(e))
+            }
+            (None, dec, Some(sync)) => {
+                let (d, e) = detect_synced(key, plane, wu, hu, pattern.chip, filter, dec.as_ref(), sync);
+                (d, Some(e))
+            }
+            (None, None, None) => (detect_prefiltered(key, plane, wu, hu, pattern.chip, filter), None),
+            (None, Some(dec), None) => (detect_coded(key, plane, wu, hu, pattern.chip, filter, dec), None),
+            (Some(scales), dec, sync) => {
+                let (d, e) = scaled_search(key, plane, wu, hu, pattern.chip, scales, filter, dec.as_ref(), sync.as_ref(), window);
+                (d, sync.is_some().then_some(e))
+            }
+        }
+    };
+    let (w, h) = (src.image.width() as usize, src.image.height() as usize);
+    let code = embedding.decoder.as_ref().map_or(Code::Plain, Decoder::code);
+    let uniform = |a: u8| {
+        let mut marked = src.image.clone();
+        embed_coded(embed_key, id, code, a, pattern, &mut marked, w, h, 3);
+        marked
+    };
+    // The masked embedding at a gain in sixteenths of a level.
+    let original_plane = pattern.channel.plane(src.image.as_raw(), 3);
+    let masked = |mask: Masking, gain: u32| {
+        let amplitudes = texture_amplitudes(&original_plane, w, h, gain as u8, mask);
+        let mut marked = src.image.clone();
+        embed_amplitudes(embed_key, id, code, &amplitudes, pattern, &mut marked, w, h, 3);
+        marked
+    };
+    // `--embed-channel`: the embedding at a gain in 256ths of a level, and the plane read.
+    let channel_weights = embedding.channel.map_or(Vec::new(), |c| vec![channel_weights(c); w * h]);
+    let channelled = |gain: u32| {
+        let mut marked = src.image.clone();
+        embed_channels(embed_key, id, code, gain, &channel_weights, pattern.chip, &mut marked, w, h, 3);
+        marked
+    };
+    let read_plane = |img: &RgbImage| embedding.channel.unwrap_or(pattern.channel).plane(img.as_raw(), 3);
+    // Z_min of the untransformed image where the embedded ID is read, 0 elsewhere.
+    let z_min = |img: &RgbImage| {
+        let d = primary(img, &read_plane(img)).0;
+        match d.decide(0.0) {
+            Decision::Detected(got) if got == id => d.best().map_or(0.0, |b| b.z_min),
+            _ => 0.0,
+        }
+    };
     let variants: Vec<(Option<u8>, RgbImage)> = std::iter::once((None, src.image.clone()))
         .chain(embedding.amplitudes.iter().map(|&a| {
-            let mut marked = src.image.clone();
-            let (w, h) = marked.dimensions();
-            match embedding.masking {
-                None => {
-                    let code = embedding.decoder.as_ref().map_or(Code::Plain, Decoder::code);
-                    embed_coded(key, id, code, a, pattern, &mut marked, w as usize, h as usize, 3)
+            let marked = match (embedding.masking, embedding.channel) {
+                (None, None) => uniform(a),
+                (mask, _) => {
+                    // With masking, `--amplitudes` counts sixteenths of a level; so does the
+                    // largest gain. With `--embed-channel`, the gain is in 256ths of a level.
+                    let unit = if mask.is_some() { 16 } else { 256 };
+                    let at = |g: u32| mask.map_or_else(|| channelled(g), |m| masked(m, g));
+                    let limit = 255 * unit / 16;
+                    let gain = match embedding.equal {
+                        None => Some(a as u32 * if mask.is_some() { unit / 16 } else { unit }),
+                        Some(Equal::Ssim) => {
+                            let target = ssim(&src.image, &uniform(a));
+                            Some(bisect(limit, |g| ssim(&src.image, &at(g)) >= target))
+                        }
+                        Some(Equal::Zmin) => {
+                            let target = z_min(&uniform(a));
+                            (target > 0.0).then(|| (bisect(limit, |g| z_min(&at(g)) < target) + 1).min(limit))
+                        }
+                    };
+                    gains.push(gain.map(|g| g as f64 / unit as f64));
+                    at(gain.unwrap_or(0))
                 }
-                Some(m) => embed_masked(key, id, a, m, pattern, &mut marked, w as usize, h as usize, 3),
-            }
+            };
             psnrs.push(psnr(&src.image, &marked));
             if embedding.ssim {
                 ssims.push(ssim(&src.image, &marked));
@@ -1108,7 +1411,16 @@ fn run_image(
         }))
         .collect();
     for (amplitude, img) in &variants {
-        for &t in transforms(scales.is_some(), geometric, flips, perspective, downscales) {
+        let conditions = if rotscale {
+            rotscale_transforms()
+        } else if tones {
+            &TONE_TRANSFORMS
+        } else if shifts {
+            &SHIFT_TRANSFORMS
+        } else {
+            transforms(scales.is_some(), geometric, flips, perspective, downscales)
+        };
+        for &t in conditions {
             let (out, crop_mod8) = match t {
                 // An unmarked image has no change to flip; it is run once, unchanged.
                 Transform::Flip(_) if amplitude.is_none() => continue,
@@ -1116,37 +1428,21 @@ fn run_image(
                 _ => t.apply(img)?,
             };
             let (w, h) = out.dimensions();
-            let plane = pattern.channel.plane(out.as_raw(), 3);
+            let plane = read_plane(&out);
             let start = Instant::now();
             let (wu, hu) = (w as usize, h as usize);
-            let mut estimates = None;
-            let mut detection = match (scales, &embedding.decoder, &sync) {
-                _ if any_level => {
-                    let (d, e) = detect_any_level(key, out.as_raw(), wu, hu, 3);
-                    estimates = Some(e);
-                    d
-                }
-                (None, dec, Some(sync)) => {
-                    let (d, e) = detect_synced(key, &plane, wu, hu, pattern.chip, filter, dec.as_ref(), sync);
-                    estimates = Some(e);
-                    d
-                }
-                (None, None, None) => detect_prefiltered(key, &plane, wu, hu, pattern.chip, filter),
-                (None, Some(dec), None) => detect_coded(key, &plane, wu, hu, pattern.chip, filter, dec),
-                (Some(scales), dec, sync) => {
-                    let (d, e) = scaled_search(key, &plane, wu, hu, pattern.chip, scales, filter, dec.as_ref(), sync.as_ref(), window);
-                    if sync.is_some() {
-                        estimates = Some(e);
-                    }
-                    d
-                }
-            };
+            let (mut detection, mut estimates) = primary(&out, &plane);
+            // `--drop-smooth`, applied to each stage before the decision to run the next.
+            let mut dropped = Vec::new();
+            let mut ignore_smooth = |d: &mut Detection| dropped.extend(drop_smooth.map_or(Vec::new(), |t| d.drop_smooth(key, code, t)));
+            ignore_smooth(&mut detection);
             // The second stage: only if the first found no passing hypothesis, the whole search
             // again under every fallback scale; both stages are counted (`Detection::absorb`).
             let mut stage = fallback.map(|_| 1);
             if let Some(f) = fallback.filter(|_| detection.passing.is_empty()) {
-                let (d, e) =
+                let (mut d, e) =
                     scaled_search(key, &plane, wu, hu, pattern.chip, f, filter, embedding.decoder.as_ref(), sync.as_ref(), window);
+                ignore_smooth(&mut d);
                 detection.absorb(d, |p| p);
                 if let Some(est) = estimates.as_mut() {
                     est.extend(e);
@@ -1156,11 +1452,16 @@ fn run_image(
             let (iw, ih) = img.dimensions();
             let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
             let detect_ms = (scales.is_some() || fallback.is_some()).then_some(elapsed_ms);
-            let attack_map = if geometric || perspective { t.attack_map(iw, ih) } else { None };
+            let attack_map = if geometric || perspective || rotscale { t.attack_map(iw, ih) } else { None };
             let diagnosis = match (diagnose, &sync) {
                 (true, Some(sync)) => Some(diagnosis_json(&plane, wu, hu, pattern.chip, sync, attack_map.unwrap_or(rakkan_detect::IDENTITY))),
                 _ => None,
             };
+            let chip_grid = grid.then(|| chip_grid(&plane, wu, hu, pattern.chip, filter, sync.as_ref(), estimates.as_deref().unwrap_or(&[])));
+            let smooth = drop_smooth.map(|_| {
+                let of = |p: &Passing| smoothness(packet_coded(p.id, code) ^ ((key.g0 as u64) << 32 | key.g1 as u64));
+                (detection.passing.iter().map(of).collect(), dropped.iter().map(|p| (*p, of(p))).collect())
+            });
             trials.push(Trial {
                 image: index,
                 amplitude: *amplitude,
@@ -1178,11 +1479,14 @@ fn run_image(
                 diagnosis,
                 p_value,
                 stage,
+                smooth,
+                chip_grid,
             });
         }
     }
     let ssim = embedding.ssim.then_some(ssims);
-    Ok((ImageRecord { origin: src.origin.clone(), sha256: src.sha256.clone(), id, psnr: psnrs, ssim }, trials))
+    let gains = embedding.equal.map(|_| gains);
+    Ok((ImageRecord { origin: src.origin.clone(), sha256: src.sha256.clone(), id, psnr: psnrs, ssim, gains }, trials))
 }
 
 /// The seed of the random chip flips of image `index`.
@@ -1238,9 +1542,18 @@ fn diagnosis_json(plane: &[u8], w: usize, h: usize, chip: usize, sync: &Sync, tr
     let truth_rank = lat.found.iter().position(|e| near(e.map));
     let best_other = lat.found.iter().find(|e| !near(e.map)).map(|e| e.score);
     let peaks: Vec<String> = lat.peaks.iter().map(|&(v, dx, dy)| format!("[{},{dx},{dy}]", num(v))).collect();
+    // With --sync-harmonic: the harmonic coverage of the true map and of the best other map.
+    let coverage = lat.spectrum.as_ref().map_or(String::new(), |s| {
+        let other = lat.found.iter().find(|e| !near(e.map));
+        format!(
+            ",\"truth_coverage\":{},\"best_other_coverage\":{}",
+            num(rakkan_detect::harmonic_coverage(s, truth, p)),
+            other.map_or("null".into(), |e| num(rakkan_detect::harmonic_coverage(s, e.map, p)))
+        )
+    });
     format!(
         "{{\"tile_basis\":[{},{}],\"tile_score\":{},\"peaks\":[{}],\"tile_peak_rank\":{},\"found\":{},\"truth_rank\":{},\
-\"truth_score\":{},\"best_other\":{}}}",
+\"truth_score\":{},\"best_other\":{}{coverage}}}",
         basis[0],
         basis[1],
         num(lat.score(truth)),
@@ -1251,6 +1564,57 @@ fn diagnosis_json(plane: &[u8], w: usize, h: usize, chip: usize, sync: &Sync, tr
         truth_rank.map_or("null".into(), |i| num(lat.found[i].score)),
         best_other.map_or("null".into(), num),
     )
+}
+
+/// The edge energies of one searched plane (`--chip-grid`).
+struct ChipGrid {
+    /// The map the search undid, as in [`Passing::map`] (the homography by its Jacobian at
+    /// the centre).
+    map: [f64; 4],
+    /// `cols[r]`: the mean of `(Q[y][x] − Q[y][x − 1])²` over the pixels with `x ≥ 1` and
+    /// `x mod c = r`, `Q` the prefiltered plane; a chip-block edge of sub-chip offset `qx`
+    /// lies before every column `x ≡ qx (mod c)`.
+    cols: Vec<f64>,
+    /// The same between neighbouring rows, per `y mod c`.
+    rows: Vec<f64>,
+}
+
+/// `--chip-grid` (`docs/contributing/results/2026-12-05-prestage-experiments.md`): [`ChipGrid`] of every plane
+/// that [`detect_synced`] (or, without `sync`, the plain search) searches: the plane itself,
+/// `warp` under each of `estimates`, and `warp_homography` under the homography if one is
+/// fitted. A function of the plane and of key-free estimates only: it takes no key and no ID.
+fn chip_grid(plane: &[u8], w: usize, h: usize, chip: usize, filter: Prefilter, sync: Option<&Sync>, estimates: &[Estimate]) -> Vec<ChipGrid> {
+    let energies = |p: &[u8], w: usize, h: usize, map: [f64; 4]| {
+        let q = rakkan_detect::prefilter(p, w, h, chip, filter);
+        let (mut cols, mut rows) = (vec![(0.0, 0usize); chip], vec![(0.0, 0usize); chip]);
+        for y in 0..h {
+            for x in 0..w {
+                let v = q[y * w + x];
+                if x >= 1 {
+                    let e = &mut cols[x % chip];
+                    *e = (e.0 + (v - q[y * w + x - 1]).powi(2), e.1 + 1);
+                }
+                if y >= 1 {
+                    let e = &mut rows[y % chip];
+                    *e = (e.0 + (v - q[(y - 1) * w + x]).powi(2), e.1 + 1);
+                }
+            }
+        }
+        let mean = |v: Vec<(f64, usize)>| v.into_iter().map(|(s, n)| s / n.max(1) as f64).collect();
+        ChipGrid { map, cols: mean(cols), rows: mean(rows) }
+    };
+    let mut out = vec![energies(plane, w, h, rakkan_detect::IDENTITY)];
+    let Some(sync) = sync else { return out };
+    for e in estimates {
+        let (warped, ww, wh) = rakkan_detect::warp(plane, w, h, e.map);
+        out.push(energies(&warped, ww, wh, e.map));
+    }
+    if let (_, Some(hom)) = rakkan_detect::estimate_homography(plane, w, h, chip, sync) {
+        if let Some((warped, ww, wh)) = rakkan_detect::warp_homography(plane, w, h, &hom) {
+            out.push(energies(&warped, ww, wh, hom.a));
+        }
+    }
+    out
 }
 
 fn map_json(m: [f64; 4]) -> String {
@@ -1280,16 +1644,15 @@ fn trial_json(t: &Trial, images: &[ImageRecord]) -> String {
     // The scale fields are written only with a scale search, so that default runs keep
     // their earlier output byte for byte.
     let scaled = t.detect_ms.is_some();
-    let hyps: Vec<String> = d
-        .passing
-        .iter()
-        .map(|p| {
-            let scale = if scaled { format!(",\"scale\":{}", p.scale) } else { String::new() };
-            let corrected = if t.coded { format!(",\"corrected\":{}", p.corrected) } else { String::new() };
-            let map = if t.estimates.is_some() { format!(",\"map\":{}", map_json(p.map)) } else { String::new() };
-            format!("{{\"dx\":{},\"dy\":{},\"id\":{},\"z_min\":{}{scale}{corrected}{map}}}", p.dx, p.dy, p.id, p.z_min)
-        })
-        .collect();
+    let hyp = |p: &Passing, smooth: Option<u32>| {
+        let scale = if scaled { format!(",\"scale\":{}", p.scale) } else { String::new() };
+        let corrected = if t.coded { format!(",\"corrected\":{}", p.corrected) } else { String::new() };
+        let map = if t.estimates.is_some() { format!(",\"map\":{}", map_json(p.map)) } else { String::new() };
+        let smooth = smooth.map_or(String::new(), |e| format!(",\"smoothness\":{e}"));
+        format!("{{\"dx\":{},\"dy\":{},\"id\":{},\"z_min\":{}{scale}{corrected}{map}{smooth}}}", p.dx, p.dy, p.id, p.z_min)
+    };
+    let hyps: Vec<String> =
+        d.passing.iter().enumerate().map(|(i, p)| hyp(p, t.smooth.as_ref().map(|(kept, _)| kept[i]))).collect();
     let mut extra = match t.detect_ms {
         Some(ms) => format!(",\"best_scale\":{},\"detect_ms\":{ms:.1}", opt(best.map(|b| b.scale))),
         None => String::new(),
@@ -1308,6 +1671,20 @@ fn trial_json(t: &Trial, images: &[ImageRecord]) -> String {
     }
     if let Some(stage) = t.stage {
         let _ = write!(extra, ",\"stage\":{stage}");
+    }
+    if let Some((_, dropped)) = &t.smooth {
+        let list: Vec<String> = dropped.iter().map(|(p, e)| hyp(p, Some(*e))).collect();
+        let _ = write!(extra, ",\"smooth_dropped\":[{}]", list.join(","));
+    }
+    if let Some(grid) = &t.chip_grid {
+        let list: Vec<String> = grid
+            .iter()
+            .map(|g| {
+                let join = |e: &[f64]| e.iter().map(f64::to_string).collect::<Vec<_>>().join(",");
+                format!("{{\"map\":{},\"cols\":[{}],\"rows\":[{}]}}", map_json(g.map), join(&g.cols), join(&g.rows))
+            })
+            .collect();
+        let _ = write!(extra, ",\"chip_grid\":[{}]", list.join(","));
     }
     if t.p_value {
         let w: Vec<String> = d.syndrome_weights.iter().map(usize::to_string).collect();
@@ -1420,23 +1797,47 @@ fn tables(trials: &[Trial], amplitudes: &[u8], tau: f64, out: &mut String) {
     let _ = writeln!(out, "| all | | | | | {all_magic}/{all_decodable} | {ratio:.2} |");
 }
 
+#[allow(clippy::too_many_arguments)]
 fn summary(
     source: &Source,
     eval_seed: u32,
+    ids_file: Option<&str>,
     key: &Key,
+    seeds: Option<(Key, Key)>,
     pattern: Pattern,
     embedding: &Embedding,
     detector: Detector,
     images: &[ImageRecord],
     trials: &[Trial],
 ) -> String {
-    let Detector { filter, scales, geometric, perspective, sync, level, any_level, flips, p_value, downscales, fallback, window, .. } =
-        detector;
+    let Detector {
+        filter, scales, geometric, perspective, rotscale, sync, level, any_level, flips, p_value, downscales, tones, fallback, window, shifts, chip_grid, ..
+    } = detector;
     let amplitudes = &embedding.amplitudes;
     let mut out = String::new();
     let _ = writeln!(out, "# rakkan PoC evaluation: {}\n", source.label());
     let _ = writeln!(out, "## Parameters\n");
-    let _ = writeln!(out, "- Namespace `{}`, seed `{:#010x}`, chips G0 `{:#010x}`, G1 `{:#010x}`", rakkan_format::NAMESPACE, key.seed, key.g0, key.g1);
+    match seeds {
+        None => {
+            let _ = writeln!(out, "- Namespace `{}`, seed `{:#010x}`, chips G0 `{:#010x}`, G1 `{:#010x}`", rakkan_format::NAMESPACE, key.seed, key.g0, key.g1);
+        }
+        // Printed only with `--embed-seed` or `--detect-seed`.
+        Some((e, d)) => {
+            let _ = writeln!(
+                out,
+                "- Embedded with seed `{:#010x}` (chips G0 `{:#010x}`, G1 `{:#010x}`), detected with seed `{:#010x}` (G0 `{:#010x}`, \
+G1 `{:#010x}`), given by `--embed-seed` and `--detect-seed`; the seed of `{}` is `{:#010x}`",
+                e.seed,
+                e.g0,
+                e.g1,
+                d.seed,
+                d.g0,
+                d.g1,
+                rakkan_format::NAMESPACE,
+                Key::poc().seed
+            );
+        }
+    }
     let tile = 8 * pattern.chip;
     let _ = writeln!(out, "- Magic `{:#06x}`, CRC-16/CCITT-FALSE, tile {tile} × {tile}, phase search over all {} offsets", rakkan_format::MAGIC, tile * tile);
     // Printed only away from the defaults, so that a default run reproduces earlier summaries.
@@ -1515,6 +1916,19 @@ to the local maps, and the phase search also runs under it, so up to {} hypothes
         if sync.min_score > 0.0 {
             let _ = writeln!(out, "- Estimated maps also need a score of at least {}", sync.min_score);
         }
+        if sync.harmonic {
+            let _ = writeln!(
+                out,
+                "- Harmonic order: the maps that pass the floors are ordered by the share of the tile's harmonics \
+(reciprocal-lattice points inside the chip's first zero) whose whitened power is positive"
+            );
+        }
+        if sync.vote {
+            let _ = writeln!(
+                out,
+                "- Peak voting: the lattices that most autocorrelation peaks vote for are also refined and scored"
+            );
+        }
         if let Some(wh) = sync.whiten {
             let _ = writeln!(
                 out,
@@ -1532,6 +1946,16 @@ the ring around it ({r} bins out, without its central 3 × 3), minus {}, clamped
             "- Perspective conditions: keystones whose top edge is 2, 4, 6, 8 or 12 % shorter, cropped to the columns \
 inside, and whose left edge is 4 or 8 % shorter, cropped to the rows inside; bilinear sampling; `+jpeg-75-420` adds \
 JPEG 75 with 4:2:0 after the distortion"
+        );
+    }
+    if rotscale {
+        let _ = writeln!(
+            out,
+            "- Rotation-and-scale conditions: rotations about the centre, isotropic scales (`scale-P`, to P %), shears \
+(`shear+P`: x grows by P % of y), 1.2 times the width (`stretch-120x100`) and their combinations (scale, stretch and \
+shear first, then the rotation), each cropped to the largest centred rectangle of the original's aspect inside the image \
+of the original; keystones whose top edge is 4 % or 8 % shorter, cropped to the columns inside; bilinear sampling without \
+a low-pass filter; `+jpeg-75-420` adds JPEG 75 with 4:2:0 after the distortion"
         );
     }
     if geometric {
@@ -1617,7 +2041,60 @@ original plane over the 7 × 7 window (edges clamped); the column A below is the
             m.max, m.knee, m.knee
         );
     }
-    let _ = writeln!(out, "- Amplitudes {:?}; evaluation seed `{eval_seed:#010x}` (IDs: successive xorshift32 outputs, one per image)", amplitudes);
+    if let Some(c) = embedding.channel {
+        let _ = writeln!(
+            out,
+            "- Embedded channel (experiment, `--embed-channel`, section 10 of the spec): {}; amplitude `⌊(g · W_c + d) / 65536⌋` \
+per pixel and channel, `g` the gain in 256ths of a level, `W_c` the channel's weight in 256ths and `d` the fixed 16-bit \
+threshold of the pixel; the detector reads the {} plane of the image it receives; the reference of `--equal` is the uniform \
+embedding in {}",
+            c.name(),
+            c.name(),
+            pattern.channel.name()
+        );
+    }
+    if tones {
+        let _ = writeln!(
+            out,
+            "- Colour-correction conditions: none, JPEG 75 (4:2:0, 4:4:4), JPEG 50 (4:2:0), gamma 0.8 and 1.25, white balance \
+with R × 1.08 and B × 0.92 (`balance-108`) and the reverse (`balance-92`), saturation 1.25 and 0.8 about BT.601 luma, each \
+also followed by JPEG 75 with 4:2:0"
+        );
+    }
+    if shifts {
+        let _ = writeln!(out, "- Shift conditions: (ox, oy) columns and rows removed at the top left, for (0, 0), (1, 3), (2, 1) and (3, 2), each also followed by JPEG 75 with 4:2:0");
+    }
+    if chip_grid {
+        let _ = writeln!(
+            out,
+            "- Chip-grid statistic (experiment, `--chip-grid`): per trial and searched map, the mean squared difference of the \
+prefiltered plane between neighbouring columns (rows) per x mod c (y mod c), in `chip_grid` of trials.jsonl; computed without \
+the key"
+        );
+    }
+    if let Some(equal) = embedding.equal {
+        let chosen: Vec<f64> = images.iter().flat_map(|r| r.gains.iter().flatten().flatten().copied()).collect();
+        let _ = writeln!(
+            out,
+            "- Gains chosen per image (`--equal`): for the column A below, {}; {} gains chosen, mean {:.3} levels, {} images \
+without one",
+            match equal {
+                Equal::Ssim => "the largest gain whose SSIM against the original is at least that of the uniform embedding at amplitude A",
+                Equal::Zmin => "the smallest gain whose Z_min on the untransformed image reaches that of the uniform embedding at amplitude A",
+            },
+            chosen.len(),
+            chosen.iter().sum::<f64>() / chosen.len().max(1) as f64,
+            images.iter().flat_map(|r| r.gains.iter().flatten()).filter(|g| g.is_none()).count()
+        );
+    }
+    match ids_file {
+        None => {
+            let _ = writeln!(out, "- Amplitudes {:?}; evaluation seed `{eval_seed:#010x}` (IDs: successive xorshift32 outputs, one per image)", amplitudes);
+        }
+        Some(path) => {
+            let _ = writeln!(out, "- Amplitudes {:?}; IDs from `{path}`, one per image in order", amplitudes);
+        }
+    }
     let _ = writeln!(out, "- Images: {}, {} images", source.label(), images.len());
     if let Some((w, h)) = embedding.fit {
         let _ = writeln!(
@@ -1689,6 +2166,19 @@ if no such hypothesis exists, τ stays 0."
     }
     if p_value {
         p_value_section(trials, &mut out);
+    }
+    if let Some(t_min) = detector.drop_smooth {
+        let count = |marked: bool| {
+            let ts: Vec<&Trial> = trials.iter().filter(|t| t.amplitude.is_some() == marked && t.smooth.as_ref().is_some_and(|s| !s.1.is_empty())).collect();
+            (ts.len(), ts.iter().map(|t| t.smooth.as_ref().map_or(0, |s| s.1.len())).sum::<usize>())
+        };
+        let ((mt, mh), (ut, uh)) = (count(true), count(false));
+        let _ = writeln!(
+            out,
+            "\n## Smooth packets ignored (`--drop-smooth {t_min}`)\n\nPassing hypotheses whose packet's sign pattern has smoothness at \
+least {t_min} were ignored before the decision: {uh} in {ut} unmarked trials, {mh} in {mt} marked trials. The tables above count \
+the decisions without them."
+        );
     }
     out
 }
@@ -1787,6 +2277,12 @@ fn level_flags(level: Level) -> Vec<String> {
         if s.dense {
             flags.push("--sync-dense".into());
         }
+        if s.harmonic {
+            flags.push("--sync-harmonic".into());
+        }
+        if s.vote {
+            flags.push("--sync-vote".into());
+        }
     }
     flags
 }
@@ -1794,7 +2290,7 @@ fn level_flags(level: Level) -> Vec<String> {
 /// The flags that `--level` stands for, besides `--masking`, which it excludes, and
 /// `--scale-search`, which it allows (the search then runs under the level) but which unsets
 /// the default level when given without `--level`.
-const LEVEL_SET: [&str; 14] = [
+const LEVEL_SET: [&str; 16] = [
     "--chip",
     "--channel",
     "--prefilter",
@@ -1808,6 +2304,8 @@ const LEVEL_SET: [&str; 14] = [
     "--sync-windows",
     "--sync-scales",
     "--sync-dense",
+    "--sync-harmonic",
+    "--sync-vote",
     "--scale-search",
 ];
 
@@ -1825,8 +2323,12 @@ fn resolve_level(args: &mut Vec<String>) -> Result<(Option<Level>, bool), String
         }
     };
     // `--scale-search` runs under a named level; without one it leaves the level unset, as
-    // the other flags do.
-    let given = LEVEL_SET.iter().filter(|f| named.is_none() || **f != "--scale-search").find(|f| args.iter().any(|a| a == *f));
+    // the other flags do. `--amplitudes none` (unmarked trials only) is allowed with a level.
+    let unmarked_only = args.windows(2).any(|w| w[0] == "--amplitudes" && w[1] == "none");
+    let given = LEVEL_SET
+        .iter()
+        .filter(|f| named.is_none() || (**f != "--scale-search" && !(unmarked_only && **f == "--amplitudes")))
+        .find(|f| args.iter().any(|a| a == *f));
     let level = match (named, given) {
         (Some(_), _) if legacy => return Err("--legacy is not allowed with --level".into()),
         (Some(_), Some(flag)) => return Err(format!("{flag} is not allowed with --level, which sets it")),
@@ -1890,6 +2392,15 @@ fn run() -> Result<(), String> {
         (None, None, Some(dir)) => Source::Directory(dir.into()),
         _ => return Err("give exactly one of --synthetic, --periodic and --images".into()),
     };
+    if args.iter().any(|a| a == "--write-sources") {
+        std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+        for i in 0..source.len()? {
+            let src = source.load(i)?;
+            let name = format!("{i:03}-{}.png", src.origin.split(':').nth(1).unwrap_or("image"));
+            std::fs::write(out.join(&name), encode_png(&src.image)).map_err(|e| format!("{name}: {e}"))?;
+        }
+        return Ok(());
+    }
 
     let chip = get("--chip").map_or(Ok(base.map_or(1, |l| l.pattern().chip)), |s| s.parse::<usize>().map_err(|_| format!("--chip {s}: not a size")))?;
     if chip == 0 {
@@ -1922,6 +2433,8 @@ fn run() -> Result<(), String> {
     };
     let amplitudes = match get("--amplitudes") {
         None => base.map_or(LEGACY_AMPLITUDES.to_vec(), |l| vec![l.amplitude()]),
+        // Unmarked trials only: no marked variant is embedded or detected.
+        Some(s) if s == "none" => Vec::new(),
         Some(s) => {
             let v: Vec<u8> = s
                 .split(',')
@@ -1942,7 +2455,24 @@ fn run() -> Result<(), String> {
         Some("texture") => Some(TEXTURE_MASKING),
         Some(other) => return Err(format!("--masking {other}: expected texture")),
     };
-    // The parity code is not implemented with masking, which keeps the plain packet.
+    let embed_channel = match get("--embed-channel").as_deref() {
+        None => None,
+        Some("blue") => Some(Channel::Blue),
+        Some("luma") => Some(Channel::Luma),
+        Some(other) => return Err(format!("--embed-channel {other}: expected blue or luma")),
+    };
+    if embed_channel.is_some() && (masking.is_some() || args.iter().any(|a| a == "--any-level" || a == "--flips")) {
+        return Err("--embed-channel is not implemented with --masking, --any-level or --flips".into());
+    }
+    let equal = match (get("--equal").as_deref(), masking.is_some() || embed_channel.is_some()) {
+        (None, _) => None,
+        (Some(_), false) => return Err("--equal needs --masking or --embed-channel".into()),
+        (Some("ssim"), _) => Some(Equal::Ssim),
+        (Some("zmin"), _) => Some(Equal::Zmin),
+        (Some(other), _) => return Err(format!("--equal {other}: expected ssim or zmin")),
+    };
+    // Without `--code`, masking keeps the plain packet, the packet of the masked runs in the
+    // reports.
     let base_code = base.filter(|_| masking.is_none());
     let code = match get("--code").as_deref() {
         None => base_code.map_or(Code::Plain, Level::code),
@@ -1957,9 +2487,6 @@ fn run() -> Result<(), String> {
             _ => return Err(format!("--correct {s}: expected 0 to 4")),
         },
     };
-    if code != Code::Plain && masking.is_some() {
-        return Err("--code parity is not implemented with --masking".into());
-    }
     let geometric = args.iter().any(|a| a == "--geometric");
     let perspective = args.iter().any(|a| a == "--perspective");
     if perspective && (geometric || args.iter().any(|a| a == "--flips" || a == "--scale-search")) {
@@ -2013,6 +2540,10 @@ fn run() -> Result<(), String> {
             _ => return Err(format!("--sync-scales {s}: expected MIN,MAX with 0 < MIN < 1 < MAX")),
         },
     };
+    let (harmonic, vote) = (args.iter().any(|a| a == "--sync-harmonic"), args.iter().any(|a| a == "--sync-vote"));
+    if (harmonic || vote) && get("--sync").is_none() {
+        return Err("--sync-harmonic and --sync-vote need --sync or --level H".into());
+    }
     if (get("--sync-scales").is_some() || args.iter().any(|a| a == "--sync-dense")) && get("--sync").is_none() {
         return Err("--sync-scales and --sync-dense need --sync or --level H".into());
     }
@@ -2027,6 +2558,8 @@ fn run() -> Result<(), String> {
                 min_scale: sync_scales.0,
                 max_scale: sync_scales.1,
                 dense: args.iter().any(|a| a == "--sync-dense"),
+                harmonic,
+                vote,
                 ..Sync::default()
             }),
             _ => return Err(format!("--sync {s}: expected a count of at least 1")),
@@ -2039,8 +2572,16 @@ fn run() -> Result<(), String> {
         return Err("--geometric and --any-level are not implemented with --scale-search".into());
     }
     let downscales = args.iter().any(|a| a == "--downscales");
+    let tones = args.iter().any(|a| a == "--colour-shifts");
+    if tones && (geometric || flips || perspective || downscales || scales.is_some() || args.iter().any(|a| a == "--rotscale")) {
+        return Err("--colour-shifts is not implemented with --geometric, --flips, --perspective, --downscales, --rotscale or --scale-search".into());
+    }
     if downscales && (geometric || flips || perspective) {
         return Err("--downscales is not implemented with --geometric, --flips or --perspective".into());
+    }
+    let rotscale = args.iter().any(|a| a == "--rotscale");
+    if rotscale && (geometric || flips || perspective || downscales || scales.is_some()) {
+        return Err("--rotscale is not implemented with --geometric, --flips, --perspective, --downscales or --scale-search".into());
     }
     // The second stage searches the scales below 1 only: the factor 1 is the first stage.
     let fallback = match get("--scale-fallback") {
@@ -2063,26 +2604,67 @@ fn run() -> Result<(), String> {
     // Without --code and --correct, `--legacy` and masking keep the check of section 6.
     let coded = args.iter().any(|a| a == "--code") || correct.is_some() || base_code.is_some();
     let decoder = coded.then(|| Decoder::new(code, correct.unwrap_or(base_code.map_or(0, Level::max_errors))));
-    let embedding = Embedding { amplitudes, masking, ssim: args.iter().any(|a| a == "--ssim"), decoder, fit: fit_dims };
+    let embedding =
+        Embedding { amplitudes, masking, equal, channel: embed_channel, ssim: args.iter().any(|a| a == "--ssim"), decoder, fit: fit_dims };
 
-    let key = Key::poc();
+    // `--embed-seed` and `--detect-seed`: keys from raw seeds, for marks of one seed read with
+    // another (`docs/contributing/results/2026-12-03-format-seeds.md`); either defaults to `rakkan-poc`.
+    let seed_key = |flag: &str| -> Result<Option<Key>, String> {
+        get(flag).map(|s| NonZeroU32::new(parse_hex(&s)?).map(Key::from_seed).ok_or(format!("{flag} must be nonzero"))).transpose()
+    };
+    let (embed_seed, detect_seed) = (seed_key("--embed-seed")?, seed_key("--detect-seed")?);
+    let key = detect_seed.unwrap_or_else(Key::poc);
+    let embed_key = embed_seed.unwrap_or_else(Key::poc);
+    let seeds = (embed_seed.is_some() || detect_seed.is_some()).then_some((embed_key, key));
     let count = source.len()?;
     let mut ids = Prng::new(eval_seed);
     if ids.0 != eval_seed {
         return Err("--eval-seed must be nonzero".into());
     }
-    let ids: Vec<u32> = (0..count).map(|_| ids.next()).collect();
+    let ids_file = get("--ids");
+    let ids: Vec<u32> = match &ids_file {
+        None => (0..count).map(|_| ids.next()).collect(),
+        Some(path) => {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("--ids {path}: {e}"))?;
+            let listed = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .map(|l| l.parse::<u32>().map_err(|_| format!("--ids {path}: {l}: not a decimal ID")))
+                .collect::<Result<Vec<u32>, String>>()?;
+            if listed.len() < count {
+                return Err(format!("--ids {path}: {} IDs for {count} images", listed.len()));
+            }
+            listed[..count].to_vec()
+        }
+    };
 
     let diagnose = args.iter().any(|a| a == "--sync-diagnose");
     if diagnose && sync.is_none() {
         return Err("--sync-diagnose needs --sync or --level H".into());
     }
     let p_value = args.iter().any(|a| a == "--p-value");
+    let shifts = args.iter().any(|a| a == "--shifts");
+    if shifts && (geometric || flips || perspective || downscales || tones || rotscale || scales.is_some()) {
+        return Err("--shifts is not implemented with any other condition set or --scale-search".into());
+    }
+    let chip_grid = args.iter().any(|a| a == "--chip-grid");
+    if chip_grid && (scales.is_some() || fallback.is_some() || any_level) {
+        return Err("--chip-grid is not implemented with --scale-search, --scale-fallback or --any-level".into());
+    }
+    let drop_smooth = match get("--drop-smooth") {
+        None => None,
+        Some(s) => match s.parse::<u32>() {
+            Ok(t @ 1..=128) => Some(t),
+            _ => return Err(format!("--drop-smooth {s}: expected 1 to 128")),
+        },
+    };
     let detector = Detector {
         filter,
         scales: scales.as_deref(),
         geometric,
         perspective,
+        rotscale,
         sync,
         level,
         any_level,
@@ -2090,8 +2672,12 @@ fn run() -> Result<(), String> {
         diagnose,
         p_value,
         downscales,
+        tones,
         fallback: fallback.as_deref(),
         window,
+        drop_smooth,
+        shifts,
+        chip_grid,
     };
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let next = AtomicUsize::new(0);
@@ -2112,7 +2698,7 @@ fn run() -> Result<(), String> {
                             SourceImage { origin: src.origin, sha256: sha256_hex(&encode_png(&image)), image }
                         }
                     })
-                    .and_then(|src| run_image(&key, pattern, &embedding, detector, &src, ids[i], i));
+                    .and_then(|src| run_image(&key, &embed_key, pattern, &embedding, detector, &src, ids[i], i));
                 eprintln!("image {}/{count} done", i + 1);
                 results.lock().unwrap()[i] = Some(r);
             });
@@ -2140,7 +2726,12 @@ fn run() -> Result<(), String> {
             embedding.amplitudes.iter().zip(v).map(|(a, p)| format!("\"{a}\":{}", value(p))).collect::<Vec<_>>().join(",")
         };
         // Written only with --ssim, so that other runs keep their earlier output.
-        let ssim = r.ssim.as_ref().map_or(String::new(), |s| format!(",\"ssim_by_amplitude\":{{{}}}", by_amplitude(s)));
+        let mut ssim = r.ssim.as_ref().map_or(String::new(), |s| format!(",\"ssim_by_amplitude\":{{{}}}", by_amplitude(s)));
+        // Written only with --equal: the gain chosen for each amplitude, in levels.
+        if let Some(g) = &r.gains {
+            let gains: Vec<f64> = g.iter().map(|g| g.unwrap_or(f64::NAN)).collect();
+            let _ = write!(ssim, ",\"gain_by_amplitude\":{{{}}}", by_amplitude(&gains));
+        }
         let _ = writeln!(
             image_lines,
             "{{\"image\":{i},\"origin\":{:?},\"sha256\":\"{}\",\"embedded_id\":{},\"psnr_by_amplitude\":{{{}}}{ssim}}}",
@@ -2152,7 +2743,7 @@ fn run() -> Result<(), String> {
             by_amplitude(&r.psnr)
         );
     }
-    let text = summary(&source, eval_seed, &key, pattern, &embedding, detector, &images, &trials);
+    let text = summary(&source, eval_seed, ids_file.as_deref(), &key, seeds, pattern, &embedding, detector, &images, &trials);
     for (name, body) in [("trials.jsonl", &jsonl), ("images.jsonl", &image_lines), ("summary.md", &text)] {
         let path = out.join(name);
         std::fs::write(&path, body).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -2183,6 +2774,17 @@ mod tests {
         let img = marked(3, 4, 0xC0FFEE);
         let (out, _) = Transform::Jpeg(100, false).apply(&img).unwrap();
         assert_eq!(decide(&out), Decision::Detected(0xC0FFEE));
+    }
+
+    #[test]
+    fn bisect_finds_the_last_gain_that_holds() {
+        for limit in [1u32, 2, 7, 255, 4080] {
+            for last in [0, 1, limit / 2, limit - 1, limit] {
+                let mut calls = 0;
+                assert_eq!(bisect(limit, |g| { calls += 1; g <= last }), last, "limit {limit}");
+                assert!(calls <= 13, "{calls} evaluations");
+            }
+        }
     }
 
     #[test]
@@ -2255,6 +2857,47 @@ mod tests {
         }
     }
 
+    /// The linear distortions of `--rotscale`, against independent expectations: the recorded
+    /// map is the product of the rotation and the scale, stretch and shear; a rotation alone
+    /// gives the image of [`Geo::Rotate`]; a halving gives the mean of each 2 × 2 block; and
+    /// a 45° turn of a square keeps `1 / √2` of its side.
+    #[test]
+    fn linear_distortions_scale_shear_and_turn_as_named() {
+        let near = |m: [f64; 4], w: [f64; 4]| m.iter().zip(&w).all(|(a, b)| (a - b).abs() < 1e-12);
+        let (s, c) = 20f64.to_radians().sin_cos();
+        assert!(near(Geo::similar(20, 70).map_at_centre(512, 384), [0.7 * c, -0.7 * s, 0.7 * s, 0.7 * c]));
+        assert!(near(Geo::Linear { deg: 0, sx: 120, sy: 100, shear: 0 }.map_at_centre(512, 512), [1.2, 0.0, 0.0, 1.0]));
+        // A shear moves x by 5 % of y; with the rotation after it: R · [1, 0.05; 0, 1].
+        let (s, c) = 10f64.to_radians().sin_cos();
+        let m = Geo::Linear { deg: 10, sx: 100, sy: 100, shear: 5 }.map_at_centre(512, 512);
+        assert!(near(m, [c, 0.05 * c - s, s, 0.05 * s + c]), "{m:?}");
+        assert_eq!(Geo::similar(-30, 120).name(), "rotate-30+scale-120");
+        assert_eq!(Geo::Linear { deg: 10, sx: 90, sy: 90, shear: 5 }.name(), "rotate+10+scale-90+shear+5");
+        assert_eq!(Geo::Linear { deg: 15, sx: 110, sy: 100, shear: 0 }.name(), "rotate+15+stretch-110x100");
+
+        let (_, img) = synthetic(DEFAULT_IMAGE_SEED, 3, 64);
+        assert_eq!(Geo::similar(15, 100).apply(&img), Geo::Rotate(15).apply(&img));
+        let half = Geo::similar(0, 50).apply(&img);
+        assert_eq!(half.dimensions(), (32, 32));
+        for (x, y, p) in half.enumerate_pixels() {
+            for ch in 0..3 {
+                let sum: u32 = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|&(i, j)| img.get_pixel(2 * x + i, 2 * y + j).0[ch] as u32).sum();
+                assert_eq!(p.0[ch] as f64, (sum as f64 / 4.0).round(), "({x}, {y}) channel {ch}");
+            }
+        }
+        assert_eq!(Geo::similar(0, 140).apply(&img).dimensions(), (89, 89));
+        assert_eq!(Geo::similar(45, 100).apply(&img).dimensions(), (45, 45));
+        // The conditions: the two controls, then the 23 distortions without and with JPEG 75,
+        // each with its map recorded.
+        let list = rotscale_transforms();
+        assert_eq!(list.len(), 48);
+        assert!(list.iter().all(|t| t.attack_map(512, 512).is_some()));
+        let mut names: Vec<String> = list.iter().map(|t| t.name()).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 48, "the condition names are distinct");
+    }
+
     /// The harness's own rotation (5°, then JPEG 75), read back with the lattice estimate
     /// and not without it. Smooth noise, `c = 4`, luma, `A = 4`, `wiener`.
     #[test]
@@ -2277,6 +2920,60 @@ mod tests {
         }
     }
 
+    /// The blue embedding by `--embed-channel` at level `L`'s pattern is read on the blue
+    /// plane of the marked image, also after a white balance, and the unmarked image is not;
+    /// the conditions of `--colour-shifts` have distinct names and act as stated.
+    #[test]
+    fn channel_embedding_is_read_and_colour_shifts_act_as_stated() {
+        let key = Key::poc();
+        let (_, img) = synthetic(DEFAULT_IMAGE_SEED, 1, 256);
+        let mut marked = img.clone();
+        embed_channels(&key, 0xC0FFEE, Code::Parity, 256, &vec![channel_weights(Channel::Blue); 256 * 256], 1, &mut marked, 256, 256, 3);
+        let dec = Decoder::new(Code::Parity, 0);
+        let read = |i: &RgbImage| detect_coded(&key, &Channel::Blue.plane(i.as_raw(), 3), 256, 256, 1, Prefilter::Wiener, &dec).decide(0.0);
+        assert_eq!(read(&marked), Decision::Detected(0xC0FFEE));
+        assert_eq!(read(&Tone::Balance(108).apply(&marked)), Decision::Detected(0xC0FFEE));
+        assert_eq!(read(&img), Decision::NotDetected);
+        let names: std::collections::BTreeSet<String> = TONE_TRANSFORMS.iter().map(|t| t.name()).collect();
+        assert_eq!(names.len(), TONE_TRANSFORMS.len());
+        let grey = RgbImage::from_pixel(4, 4, image::Rgb([100, 100, 100]));
+        assert_eq!(Tone::Gamma(125).apply(&grey).get_pixel(0, 0).0, [79, 79, 79]);
+        assert_eq!(Tone::Saturation(125).apply(&grey), grey);
+    }
+
+    /// `--shifts` and `--chip-grid`: after removing `ox` columns and `oy` rows of an image
+    /// marked at level `M` (`c = 4`), the passing hypothesis has the sub-chip offset
+    /// `(−ox mod 4, −oy mod 4)`, the column and row edge energies peak there on the plain
+    /// shift, and the shift conditions have distinct names. Smooth noise, 256 × 256.
+    #[test]
+    fn shifts_move_the_chip_grid_and_the_edge_energies_find_it() {
+        let key = Key::poc();
+        let (_, img) = synthetic(DEFAULT_IMAGE_SEED, 1, 256);
+        let mut marked = img.clone();
+        rakkan_embed::embed_level(&key, 0xC0FFEE, Level::M, &mut marked, 256, 256, 3);
+        let det = LevelDetector::new(Level::M);
+        let argmax = |e: &[f64]| (0..e.len()).max_by(|&a, &b| e[a].total_cmp(&e[b]).then(b.cmp(&a))).unwrap();
+        for t in [Transform::Shift(1, 3, false), Transform::Shift(2, 1, false), Transform::Shift(3, 2, true)] {
+            let Transform::Shift(ox, oy, with_jpeg) = t else { unreachable!() };
+            let (out, _) = t.apply(&marked).unwrap();
+            let (w, h) = (out.width() as usize, out.height() as usize);
+            assert_eq!((w, h), (256 - ox as usize, 256 - oy as usize));
+            let d = det.detect(&key, out.as_raw(), w, h, 3).0;
+            assert_eq!(d.decide(0.0), Decision::Detected(0xC0FFEE), "{}", t.name());
+            let want = ((4 - ox as usize) % 4, (4 - oy as usize) % 4);
+            let best = d.best().unwrap();
+            assert_eq!((best.dx % 4, best.dy % 4), want, "{}: {:?}", t.name(), d.passing);
+            let plane = Level::M.pattern().channel.plane(out.as_raw(), 3);
+            let grid = chip_grid(&plane, w, h, 4, Prefilter::Wiener, None, &[]);
+            assert_eq!(grid.len(), 1);
+            if !with_jpeg {
+                assert_eq!((argmax(&grid[0].cols), argmax(&grid[0].rows)), want, "{}", t.name());
+            }
+        }
+        let names: std::collections::BTreeSet<String> = SHIFT_TRANSFORMS.iter().map(|t| t.name()).collect();
+        assert_eq!(names.len(), SHIFT_TRANSFORMS.len());
+    }
+
     /// Every level reads its own embedding, and detection without the level reads it too;
     /// neither detects anything on the unmarked image. Smooth noise, 256 × 256.
     #[test]
@@ -2293,6 +2990,28 @@ mod tests {
             assert_eq!(det.detect(&key, &raw(&img), 256, 256, 3).0.decide(0.0), Decision::NotDetected, "{level:?}");
         }
         assert_eq!(detect_any_level(&key, &raw(&img), 256, 256, 3).0.decide(0.0), Decision::NotDetected);
+    }
+
+    /// Marks of one seed read with the key of another (`docs/contributing/results/2026-12-03-format-seeds.md`).
+    /// A seed whose mask differs from that of `rakkan-poc` by a packet difference plus one
+    /// bit (`0xd5976a94 ⊕ 0x478699d9`) is read by level `M` (radius 1) as the ID shifted by
+    /// `0xb00a755f`, and not by level `L` (radius 0); a candidate seed of a format name
+    /// (coset distance 8) is read by neither. Smooth noise, 256 × 256.
+    #[test]
+    fn marks_of_another_seed_are_read_only_within_the_coset_distance() {
+        let poc = Key::poc();
+        let near = Key::from_seed(NonZeroU32::new(0xd597_6a94 ^ 0x4786_99d9).unwrap());
+        let far = Key::from_seed(NonZeroU32::new(0x6f21_8026).unwrap());
+        let (_, img) = synthetic(DEFAULT_IMAGE_SEED, 1, 256);
+        let read = |key: &Key, level: Level| {
+            let mut marked = img.clone();
+            rakkan_embed::embed_level(key, 0xC0FFEE, level, &mut marked, 256, 256, 3);
+            LevelDetector::new(level).detect(&poc, marked.as_raw(), 256, 256, 3).0.decide(0.0)
+        };
+        assert_eq!(read(&near, Level::M), Decision::Detected(0xC0FFEE ^ 0xb00a_755f));
+        assert_eq!(read(&near, Level::L), Decision::NotDetected);
+        assert_eq!(read(&far, Level::M), Decision::NotDetected);
+        assert_eq!(read(&far, Level::L), Decision::NotDetected);
     }
 
     /// A run without options stands for the default level, `L`, with exactly its flags;
@@ -2375,11 +3094,12 @@ mod tests {
         assert_eq!(
             level_flags(Level::H).join(" "),
             "--amplitudes 4 --chip 4 --channel luma --prefilter wiener --code parity --correct 1 --sync 2 --sync-whiten 6,3,20 \
---sync-min-score 0.015 --sync-windows 3 --sync-scales 0.45,1.25 --sync-dense"
+--sync-min-score 0.015 --sync-windows 3 --sync-scales 0.45,1.25 --sync-dense --sync-harmonic --sync-vote"
         );
         let args = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
         assert!(resolve_level(&mut args("--level H --sync-scales 0.8,1.25")).is_err());
         assert!(resolve_level(&mut args("--level H --sync-dense")).is_err());
+        assert!(resolve_level(&mut args("--level H --sync-vote")).is_err());
         assert_eq!(level_flags(Level::L).join(" "), "--amplitudes 1 --chip 1 --channel blue --prefilter wiener --code parity --correct 0");
     }
 
@@ -2572,5 +3292,32 @@ mod tests {
             }
             assert!(far > 0, "the grain differs between periods");
         }
+    }
+
+    /// Peak voting and the harmonic order of level `H`'s synchronization
+    /// (`docs/contributing/results/2026-12-03-lattice-scoring.md`), on two periodic textures of the images used
+    /// to choose them (image seed 0x7e57, not an evaluation set), with the IDs those runs
+    /// embedded. A woven texture of period 34 hides the tile's basis peaks among its own, so
+    /// a rotation by 3° is read only with the voting; on a weave of period 24 rotated by 5°
+    /// with JPEG 75, the voting adds two lattices of the texture that outscore the tile, and
+    /// only the harmonic order keeps the tile's map among the two places.
+    #[test]
+    fn level_h_votes_for_the_tile_and_orders_maps_by_its_harmonics() {
+        let key = Key::poc();
+        let read = |index: usize, id: u32, geo: Geo, jpeg: bool, harmonic: bool, vote: bool| {
+            let (_, mut img) = periodic(0x7e57, index, 512);
+            rakkan_embed::embed_level(&key, id, Level::H, &mut img, 512, 512, 3);
+            let (out, _) = Transform::Geo(geo, jpeg).apply(&img).expect("the distortion applies");
+            let mut d = LevelDetector::new(Level::H);
+            if !(harmonic && vote) {
+                d.sync = d.sync.map(|s| rakkan_detect::Sync { harmonic, vote, ..s });
+            }
+            let (w, h) = out.dimensions();
+            d.detect(&key, out.as_raw(), w as usize, h as usize, 3).0.decide(0.0) == Decision::Detected(id)
+        };
+        assert!(read(8, 2_928_284_456, Geo::Rotate(3), false, true, true));
+        assert!(!read(8, 2_928_284_456, Geo::Rotate(3), false, true, false), "read without the voting");
+        assert!(read(41, 3_485_183_109, Geo::Rotate(5), true, true, true));
+        assert!(!read(41, 3_485_183_109, Geo::Rotate(5), true, false, true), "read without the harmonic order");
     }
 }

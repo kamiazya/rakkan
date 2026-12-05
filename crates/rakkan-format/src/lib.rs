@@ -494,6 +494,59 @@ mod tests {
         assert!(weight_six);
     }
 
+    /// Formats that differ only in the seed (`docs/contributing/results/2026-12-03-format-seeds.md`). The chips
+    /// are GF(2)-linear in the seed, so the marks of two seeds differ by the mask of the seed
+    /// difference. The syndrome of that mask (head and CRC against the parity packet of its ID
+    /// bits) is a linear map `Q` of the seed difference with rank 31, and its one nonzero
+    /// kernel element `0xcf3f755e` has a packet difference as its mask: every pattern of seed
+    /// `s ⊕ 0xcf3f755e` and ID `id ⊕ 0x2f89e5e9` equals that of seed `s` and `id`.
+    #[test]
+    fn seeds_whose_masks_differ_by_a_packet_difference_give_the_same_patterns() {
+        let mask = |s: u32| NonZeroU32::new(s).map_or(0, |s| (Key::from_seed(s).g0 as u64) << 32 | Key::from_seed(s).g1 as u64);
+        let syndrome = |x: u64| {
+            let d = x ^ packet_coded((x >> 16) as u32, Code::Parity);
+            ((d >> 48) << 16 | (d & 0xFFFF)) as u32
+        };
+        let q = |d: u32| syndrome(mask(d)) ^ syndrome(0);
+        let mut x = 0x2026_1203u32;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x
+        };
+        for _ in 0..1000 {
+            let (a, b) = (next(), next());
+            assert_eq!(mask(a ^ b), mask(a) ^ mask(b), "the chips are linear in the seed");
+            assert_eq!(q(a ^ b), q(a) ^ q(b), "so is the syndrome of their mask");
+        }
+        // Rank of Q by elimination over its 32 columns, keeping each row's combination.
+        let mut rows: Vec<(u32, u32)> = Vec::new();
+        let mut kernel = Vec::new();
+        for j in 0..32 {
+            let (mut v, mut c) = (q(1 << j), 1u32 << j);
+            for &(r, rc) in &rows {
+                if v ^ r < v {
+                    v ^= r;
+                    c ^= rc;
+                }
+            }
+            if v == 0 {
+                kernel.push(c);
+            } else {
+                rows.push((v, c));
+                rows.sort_by(|a, b| b.0.cmp(&a.0));
+            }
+        }
+        assert_eq!((rows.len(), kernel), (31, vec![0xcf3f_755e]));
+        assert_eq!(mask(0xcf3f_755e), packet_coded(0x2f89_e5e9, Code::Parity) ^ packet_coded(0, Code::Parity));
+        for _ in 0..100 {
+            let (s, id) = (next(), next());
+            let (a, b) = (Key::from_seed(NonZeroU32::new(s).unwrap()), Key::from_seed(NonZeroU32::new(s ^ 0xcf3f_755e).unwrap()));
+            assert_eq!(signs_coded(&a, id, Code::Parity), signs_coded(&b, id ^ 0x2f89_e5e9, Code::Parity));
+        }
+    }
+
     /// The default is level `L`, with the settings of section 16;
     /// changing the default must change this test.
     #[test]
