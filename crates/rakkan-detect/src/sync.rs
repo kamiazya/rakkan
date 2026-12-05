@@ -48,6 +48,18 @@ pub struct Sync {
     /// size in range, and its own basis peaks need not be among the [`PEAKS`] highest. Off
     /// (the default) keeps the estimate of section 15.
     pub dense: bool,
+    /// Order the maps that pass the floors of step 7 by their [`harmonic_coverage`] (the
+    /// share of the tile's harmonics, the points of the reciprocal lattice, that carry
+    /// power above the whitening's floor), best first, instead of by their score; the
+    /// floors, the reserved place of the default range and the windows are unchanged. The
+    /// coverage comes from the same power spectrum as the score, so it only reorders what
+    /// the score accepts and is not counted as separate evidence. Off (the default).
+    pub harmonic: bool,
+    /// Also refine the lattices that most of the autocorrelation's peaks vote for (see
+    /// [`vote_bases`]), besides the pairs of the [`PEAKS`] highest peaks; they are scored and
+    /// selected like the others. The homography from windows does not use it. Off (the
+    /// default).
+    pub vote: bool,
 }
 
 impl Default for Sync {
@@ -62,6 +74,8 @@ impl Default for Sync {
             whiten: None,
             windows: 0,
             dense: false,
+            harmonic: false,
+            vote: false,
         }
     }
 }
@@ -254,6 +268,30 @@ pub fn autocorrelation_with(
     max_lag: usize,
     whiten: Option<Whiten>,
 ) -> Option<Autocorrelation> {
+    autocorrelation_spectrum(values, width, height, max_lag, whiten, false).map(|(r, _)| r)
+}
+
+/// The weights of the whitened power spectrum that [`harmonic_coverage`] reads: `nx × ny`
+/// bins, row-major, bin `(kx, ky)` at frequency `(kx / nx, ky / ny)` cycles per pixel
+/// (wrapping around).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spectrum {
+    pub nx: usize,
+    pub ny: usize,
+    pub weights: Vec<f64>,
+}
+
+/// [`autocorrelation_with`], also returning the whitened power spectrum if `keep` is set
+/// (whitened with `whiten`, or with [`WHITEN`] if that is `None`; the autocorrelation itself
+/// is whitened only with `whiten`).
+fn autocorrelation_spectrum(
+    values: &[f64],
+    width: usize,
+    height: usize,
+    max_lag: usize,
+    whiten: Option<Whiten>,
+    keep: bool,
+) -> Option<(Autocorrelation, Option<Spectrum>)> {
     assert_eq!(values.len(), width * height, "buffer size does not match the image");
     assert!(max_lag < width && max_lag < height, "the lag must be smaller than the image");
     let mean = values.iter().sum::<f64>() / values.len() as f64;
@@ -270,8 +308,17 @@ pub fn autocorrelation_with(
         *r = *r * *r + *i * *i;
         *i = 0.0;
     }
+    let mut spectrum = None;
+    if keep && whiten.is_none() {
+        let mut weights = re.clone();
+        whiten_power(&mut weights, nx, ny, WHITEN);
+        spectrum = Some(Spectrum { nx, ny, weights });
+    }
     if let Some(w) = whiten {
         whiten_power(&mut re, nx, ny, w);
+        if keep {
+            spectrum = Some(Spectrum { nx, ny, weights: re.clone() });
+        }
     }
     fft2(&mut re, &mut im, nx, ny, true);
     let l = max_lag as i64;
@@ -289,7 +336,7 @@ pub fn autocorrelation_with(
         return None;
     }
     out.iter_mut().for_each(|v| *v /= zero);
-    Some(Autocorrelation { max_lag, values: out })
+    Some((Autocorrelation { max_lag, values: out }, spectrum))
 }
 
 /// The weights of [`Whiten`] in place of the `nx × ny` power spectrum `power`: each bin's
@@ -469,6 +516,8 @@ pub struct Lattices {
     pub peaks: Vec<(f64, i64, i64)>,
     /// Every refined map in range, best score first.
     pub found: Vec<Estimate>,
+    /// The whitened power spectrum, kept only with [`Sync::harmonic`].
+    pub spectrum: Option<Spectrum>,
 }
 
 impl Lattices {
@@ -499,7 +548,7 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
     let (x0, y0) = ((width - ww) / 2, (height - wh) / 2);
     let window: Vec<u8> = (0..wh).flat_map(|y| plane[(y0 + y) * width + x0..][..ww].iter().copied()).collect();
     let filtered = prefilter(&window, ww, wh, chip, Prefilter::Wiener);
-    let r = autocorrelation_with(&filtered, ww, wh, max_lag, sync.whiten)?;
+    let (r, spectrum) = autocorrelation_spectrum(&filtered, ww, wh, max_lag, sync.whiten, sync.harmonic)?;
 
     let (lo, hi) = (sync.min_scale * period - 1.0, sync.max_scale * period + 1.0);
     let l = max_lag as i64 - 1;
@@ -524,6 +573,7 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
         }
     }
     peaks.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    let vectors: Vec<(f64, i64, i64)> = if sync.vote { peaks.iter().take(VOTE_VECTORS).copied().collect() } else { Vec::new() };
     // Below the range of section 15 the peaks are chosen apart: the PEAKS highest within
     // [CORE_MIN_SCALE, max_scale], exactly those of that range, and the PEAKS highest below
     // it, so that short lags of the content cannot crowd out the tile's own peaks (results
@@ -537,6 +587,7 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
     let radius = max_lag as f64 - 2.0;
     let (s_lo, s_hi) = (sync.min_scale, sync.max_scale);
     let mut found: Vec<Estimate> = Vec::new();
+    let mut coarse_maps: Vec<[f64; 4]> = Vec::new();
     for i in 0..peaks.len() {
         for j in i + 1..peaks.len() {
             let a = (peaks[i].1 as f64, peaks[i].2 as f64);
@@ -546,14 +597,25 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
             }
             let (a, b) = reduce(a, b);
             let coarse = orient(a, b, period);
+            if sync.vote {
+                coarse_maps.push(coarse);
+            }
             let Some(m) = refine(&r, coarse, period, radius) else { continue };
-            let (u, v) = reduce((m[0], m[2]), (m[1], m[3]));
-            let in_range = |len: f64| len >= s_lo && len <= s_hi;
-            let d = det(m);
-            if !(in_range(u.0.hypot(u.1)) && in_range(v.0.hypot(v.1)) && d >= s_lo * s_lo && d <= s_hi * s_hi) {
+            if !in_scale_range(m, s_lo, s_hi) {
                 continue;
             }
             found.push(Estimate { map: m, score: lattice_score(&r, m, period, radius) });
+        }
+    }
+    if sync.vote {
+        // The lattices most of the peaks vote for, among those not already refined above.
+        let points = local_maxima(&r, lo, radius);
+        let voted = vote_bases(&vectors, &points, period, lo, radius);
+        for coarse in voted.into_iter().filter(|c| !coarse_maps.iter().any(|d| near_coarse(*c, *d))).take(VOTED) {
+            let Some(m) = refine(&r, coarse, period, radius) else { continue };
+            if in_scale_range(m, s_lo, s_hi) && !found.iter().any(|e| same_map(e.map, m)) {
+                found.push(Estimate { map: m, score: lattice_score(&r, m, period, radius) });
+            }
         }
     }
     if sync.dense {
@@ -569,11 +631,7 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
                 for (u, v) in [(half(b1), b2), (b1, half(b2)), (mid, b2)] {
                     let (u, v) = reduce((u.0 * period, u.1 * period), (v.0 * period, v.1 * period));
                     let Some(m) = refine(&r, orient(u, v, period), period, radius) else { continue };
-                    let (a, b) = reduce((m[0], m[2]), (m[1], m[3]));
-                    let d = det(m);
-                    let in_range = |len: f64| len >= s_lo && len <= s_hi;
-                    let fits = in_range(a.0.hypot(a.1)) && in_range(b.0.hypot(b.1)) && d >= s_lo * s_lo && d <= s_hi * s_hi;
-                    if fits && !found.iter().any(|e| same_map(e.map, m)) {
+                    if in_scale_range(m, s_lo, s_hi) && !found.iter().any(|e| same_map(e.map, m)) {
                         found.push(Estimate { map: m, score: lattice_score(&r, m, period, radius) });
                         next.push(m);
                     }
@@ -583,7 +641,140 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
         }
     }
     found.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.map.partial_cmp(&b.map).unwrap_or(core::cmp::Ordering::Equal)));
-    Some(Lattices { autocorrelation: r, period, radius, peaks, found })
+    Some(Lattices { autocorrelation: r, period, radius, peaks, found, spectrum })
+}
+
+/// Annulus peaks whose pairs [`vote_bases`] considers (with [`Sync::vote`]).
+pub const VOTE_VECTORS: usize = 32;
+/// Local maxima of the autocorrelation that vote (the highest, with a positive value).
+pub const VOTE_POINTS: usize = 256;
+/// Voted lattices refined besides the pairs of the [`PEAKS`] highest peaks.
+pub const VOTED: usize = 8;
+/// Fewest votes a lattice needs.
+const MIN_VOTES: usize = 3;
+
+/// The local maxima (above all 8 neighbours, with a value above 0) of `r` at lags of
+/// length within `[lo, radius]`, one of each pair `±L`, the [`VOTE_POINTS`] highest, as
+/// `(value, dx, dy)`.
+fn local_maxima(r: &Autocorrelation, lo: f64, radius: f64) -> Vec<(f64, i64, i64)> {
+    let l = r.max_lag as i64 - 1;
+    let mut points = Vec::new();
+    for dy in 0..=l {
+        for dx in -l..=l {
+            if dy == 0 && dx <= 0 {
+                continue;
+            }
+            let dist = ((dx * dx + dy * dy) as f64).sqrt();
+            if dist < lo || dist > radius {
+                continue;
+            }
+            let v = r.at(dx, dy).expect("within the range");
+            let local_max = v > 0.0
+                && (-1..=1)
+                    .flat_map(|j| (-1..=1).map(move |i| (i, j)))
+                    .filter(|&(i, j)| (i, j) != (0, 0))
+                    .all(|(i, j)| r.at(dx + i, dy + j).is_some_and(|n| v > n));
+            if local_max {
+                points.push((v, dx, dy));
+            }
+        }
+    }
+    points.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    points.truncate(VOTE_POINTS);
+    points
+}
+
+/// Peak voting for lattice bases (a Hough accumulator over the bases that pairs of annulus
+/// peaks span). Every pair of `vectors` that is not nearly collinear spans a lattice
+/// (reduced and oriented as in [`lattices`]); each of `points` votes for it if it lies within
+/// `1 + |n|∞ / 4` pixels of a lattice point `n ≠ 0`. A lattice's share of votes is its votes
+/// over its lattice points (one of each pair `±n`) with length in `[lo, radius]`. Returns the
+/// coarse maps of the lattices with at least [`MIN_VOTES`] votes, by share, then votes,
+/// then the order of the pairs, each lattice once. The heights of the peaks are not used:
+/// a lattice of many moderate peaks (the tile's) can outvote one of a few high ones.
+pub fn vote_bases(vectors: &[(f64, i64, i64)], points: &[(f64, i64, i64)], period: f64, lo: f64, radius: f64) -> Vec<[f64; 4]> {
+    let mut ranked: Vec<(f64, usize, usize, [f64; 4])> = Vec::new();
+    for i in 0..vectors.len() {
+        for j in i + 1..vectors.len() {
+            let a = (vectors[i].1 as f64, vectors[i].2 as f64);
+            let b = (vectors[j].1 as f64, vectors[j].2 as f64);
+            if (a.0 * b.1 - a.1 * b.0).abs() < 0.5 * (a.0.hypot(a.1) * b.0.hypot(b.1)) {
+                continue;
+            }
+            let (a, b) = reduce(a, b);
+            let coarse = orient(a, b, period);
+            if ranked.iter().any(|r| near_coarse(r.3, coarse)) {
+                continue;
+            }
+            let basis = [period * coarse[0], period * coarse[1], period * coarse[2], period * coarse[3]];
+            let d = det(basis);
+            let inv = [basis[3] / d, -basis[1] / d, -basis[2] / d, basis[0] / d];
+            let votes = points
+                .iter()
+                .filter(|&&(_, x, y)| {
+                    let (x, y) = (x as f64, y as f64);
+                    let (n1, n2) = ((inv[0] * x + inv[1] * y).round(), (inv[2] * x + inv[3] * y).round());
+                    let (ex, ey) = (x - basis[0] * n1 - basis[1] * n2, y - basis[2] * n1 - basis[3] * n2);
+                    (n1, n2) != (0.0, 0.0) && ex.hypot(ey) <= 1.0 + n1.abs().max(n2.abs()) / 4.0
+                })
+                .count();
+            if votes < MIN_VOTES {
+                continue;
+            }
+            let reach = (radius / d.abs().sqrt() * 2.0).ceil() as i64 + 1;
+            let mut count = 0usize;
+            for n2 in -reach..=reach {
+                for n1 in -reach..=reach {
+                    let (x, y) = (basis[0] * n1 as f64 + basis[1] * n2 as f64, basis[2] * n1 as f64 + basis[3] * n2 as f64);
+                    let len = x.hypot(y);
+                    if (n1, n2) != (0, 0) && len >= lo && len <= radius {
+                        count += 1;
+                    }
+                }
+            }
+            let share = votes as f64 / (count / 2).max(1) as f64;
+            ranked.push((share, votes, ranked.len(), coarse));
+        }
+    }
+    ranked.sort_by(|p, q| q.0.total_cmp(&p.0).then(q.1.cmp(&p.1)).then(p.2.cmp(&q.2)));
+    ranked.into_iter().map(|r| r.3).collect()
+}
+
+/// Two coarse maps (from integer peaks) of the same basis.
+fn near_coarse(p: [f64; 4], q: [f64; 4]) -> bool {
+    p.iter().zip(&q).all(|(x, y)| (x - y).abs() < 0.02)
+}
+
+/// The share of the tile's harmonics that carry power in `spectrum` under the map `m`: the
+/// points `f = M⁻ᵀ n / period` of the reciprocal lattice, for `n ≠ 0` with `|n|∞ <`
+/// [`TILE`] (inside the first zero of the chip, one of each pair `±n`), whose nearest bin
+/// has a positive whitened weight. The tile puts power into all of them; a periodic texture
+/// with a lattice of its own into its few lines, so its lattice covers few of its harmonics.
+pub fn harmonic_coverage(spectrum: &Spectrum, m: [f64; 4], period: f64) -> f64 {
+    let d = det(m);
+    if !(d.abs() > 1e-12) {
+        return 0.0;
+    }
+    let g = [m[3] / d, -m[2] / d, -m[1] / d, m[0] / d];
+    let top = TILE as i64 - 1;
+    let (nx, ny) = (spectrum.nx as i64, spectrum.ny as i64);
+    let (mut hit, mut all) = (0usize, 0usize);
+    for j in 0..=top {
+        for i in -top..=top {
+            if j == 0 && i <= 0 {
+                continue;
+            }
+            let (i, j) = (i as f64, j as f64);
+            let (fx, fy) = ((g[0] * i + g[1] * j) / period, (g[2] * i + g[3] * j) / period);
+            let kx = ((fx * nx as f64).round() as i64).rem_euclid(nx) as usize;
+            let ky = ((fy * ny as f64).round() as i64).rem_euclid(ny) as usize;
+            all += 1;
+            if spectrum.weights[ky * spectrum.nx + kx] > 0.0 {
+                hit += 1;
+            }
+        }
+    }
+    hit as f64 / all as f64
 }
 
 /// Estimates up to `sync.candidates` maps from the tile lattice of `plane` (`width ×
@@ -599,23 +790,76 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
 ///    refined ([`refine`]) and kept if its reduced basis lengths and determinant are within
 ///    the scale range. Its score is the mean autocorrelation at its lattice points.
 /// 4. Maps are sorted by score; those below `min_relative_score` times the best score or
-///    below `min_score`, and those within [`SAME_MAP`] of a better one, are dropped.
+///    below `min_score`, and those within [`SAME_MAP`] of a better one, are dropped; with a
+///    range below [`CORE_MIN_SCALE`], one place is kept for the best map of the range of
+///    section 15 ([`select`]).
 pub fn estimate(plane: &[u8], width: usize, height: usize, chip: usize, sync: &Sync) -> Vec<Estimate> {
     let Some(mut lat) = lattices(plane, width, height, chip, sync) else { return Vec::new() };
     if sync.dense {
         lat.found = drop_sublattices(lat.found, sync.min_relative_score);
     }
-    let floor = lat.found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
+    match (&lat.spectrum, sync.harmonic) {
+        (Some(s), true) => select_by(&lat.found, sync, Some(&|m| harmonic_coverage(s, m, lat.period))),
+        _ => select(&lat.found, sync),
+    }
+}
+
+/// Step 4 of [`estimate`] on `found` (best score first): up to `sync.candidates` maps above
+/// the floors, without the identity and repeats. If the range goes below
+/// [`CORE_MIN_SCALE`] and none of them is in `[CORE_MIN_SCALE, max_scale]`, the first map of
+/// `found` in that range that the same floors, taken over that range alone, would select
+/// takes the last place (or a free one), so that a map the range of section 15 would search
+/// first is still searched.
+fn select(found: &[Estimate], sync: &Sync) -> Vec<Estimate> {
+    select_by(found, sync, None)
+}
+
+/// [`select`], with the maps that pass the floors ordered by `order` (highest first, ties in
+/// the order of `found`) before the places are filled, if it is given ([`Sync::harmonic`]).
+fn select_by(found: &[Estimate], sync: &Sync, order: Option<&dyn Fn([f64; 4]) -> f64>) -> Vec<Estimate> {
+    let floor = found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
+    let mut eligible: Vec<Estimate> = found.iter().take_while(|e| e.score >= floor).copied().collect();
+    if let Some(key) = order {
+        let mut keyed: Vec<(f64, usize, Estimate)> = eligible.iter().enumerate().map(|(i, e)| (key(e.map), i, *e)).collect();
+        keyed.sort_by(|p, q| q.0.total_cmp(&p.0).then(p.1.cmp(&q.1)));
+        eligible = keyed.into_iter().map(|k| k.2).collect();
+    }
     let mut out: Vec<Estimate> = Vec::new();
-    for e in lat.found {
-        if e.score < floor {
-            break;
-        }
+    for e in eligible {
         if !same_map(e.map, IDENTITY) && !out.iter().any(|o| same_map(o.map, e.map)) && out.len() < sync.candidates {
             out.push(e);
         }
     }
+    // With a range below that of section 15, one of the places is kept for the best map of
+    // that range, as its own floors would select it: a periodic texture with a period below
+    // 0.8 times the tile's can outscore the tile and, in two nearby estimates, take every
+    // place (results file 2026-12-02-scale-default-periodic).
+    if sync.min_scale < CORE_MIN_SCALE {
+        let core = |m: [f64; 4]| in_scale_range(m, CORE_MIN_SCALE, sync.max_scale);
+        if !out.iter().any(|o| core(o.map)) {
+            let mut old = found.iter().filter(|e| core(e.map)).peekable();
+            let floor = old.peek().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
+            let reserved = old
+                .take_while(|e| e.score >= floor)
+                .find(|e| !same_map(e.map, IDENTITY) && !out.iter().any(|o| same_map(o.map, e.map)));
+            if let Some(&e) = reserved {
+                if out.len() == sync.candidates {
+                    out.pop();
+                }
+                out.push(e);
+            }
+        }
+    }
     out
+}
+
+/// Both reduced basis lengths of `m` and `√det m` within `[lo, hi]` (the range check of
+/// [`lattices`]).
+fn in_scale_range(m: [f64; 4], lo: f64, hi: f64) -> bool {
+    let (u, v) = reduce((m[0], m[2]), (m[1], m[3]));
+    let in_range = |len: f64| len >= lo && len <= hi;
+    let d = det(m);
+    in_range(u.0.hypot(u.1)) && in_range(v.0.hypot(v.1)) && d >= lo * lo && d <= hi * hi
 }
 
 /// Largest distance of an entry of `B⁻¹ A` from an integer for which [`drop_sublattices`]
@@ -788,6 +1032,12 @@ pub fn estimate_homography(
     chip: usize,
     sync: &Sync,
 ) -> (Vec<((f64, f64), [f64; 4], f64)>, Option<Homography>) {
+    // The windows and their reference are estimated without the peak voting of
+    // [`Sync::vote`]: on a window of a quarter of the area the voted lattices of the content
+    // can replace a window's map and spoil the fit, and the homography then fits as it does without the voting
+    // (a real keystone with JPEG was lost with the voting in the windows, results file
+    // 2026-12-03-lattice-scoring).
+    let sync = &Sync { vote: false, ..*sync };
     let n = sync.windows;
     let mut local = Vec::new();
     if n < 2 {
@@ -1411,7 +1661,11 @@ mod tests {
             let plane = with_checks(&mark, 512, period, turn, contrast);
             let (local, fit) = estimate_homography(&plane, 512, 512, 2, &narrow);
             assert!(fit.is_some(), "{amp} {contrast} {period}: no fit to begin with");
-            assert_eq!(estimate_homography(&plane, 512, 512, 2, &wide), (local, fit), "{amp} {contrast} {period}");
+            assert_eq!(estimate_homography(&plane, 512, 512, 2, &wide), (local.clone(), fit), "{amp} {contrast} {period}");
+            // The peak voting stays out of the windows (a real keystone with JPEG was lost
+            // with it there, results file 2026-12-03-lattice-scoring).
+            let voting = Sync { vote: true, harmonic: true, ..wide };
+            assert_eq!(estimate_homography(&plane, 512, 512, 2, &voting), (local, fit), "{amp} {contrast} {period}: voting");
         }
     }
 
@@ -1438,5 +1692,111 @@ mod tests {
         let nearby = [0.905, 0.005, 0.001, 0.92]; // another estimate of the same basis (a keystone)
         let first = [0.903, -0.016, -0.001, 0.918];
         assert_eq!(kept(vec![e(first, 0.067), e(nearby, 0.065)]), vec![first, nearby], "both estimates are kept");
+    }
+
+    /// The reserved place: a woven texture's lattice at scale 0.76, in two estimates more
+    /// than [`SAME_MAP`] apart, outscores the tile's map at scale 1 and would take both
+    /// places of `K = 2` (the periodic keystone lost in results file 2026-12-02-scale-default);
+    /// the tile's map takes the last place instead. Fails without the rule.
+    #[test]
+    fn a_wider_range_keeps_a_place_for_the_narrow_range() {
+        let e = |map: [f64; 4], score: f64| Estimate { map, score };
+        let scaled = |k: f64, m: [f64; 4]| m.map(|v| k * v);
+        let weave = scaled(0.76, rotation(-31.2));
+        let weave_again = [weave[0] + 0.003, weave[1], weave[2], weave[3] - 0.003];
+        let tile = [1.002, 0.011, -0.004, 0.981];
+        let wide = Sync { whiten: Some(WHITEN), min_score: MIN_SCORE, min_scale: WIDE_MIN_SCALE, dense: true, ..Sync::default() };
+        let maps = |found: &[Estimate], sync: &Sync| select(found, sync).iter().map(|e| e.map).collect::<Vec<_>>();
+        let found = [e(weave, 0.065), e(weave_again, 0.065), e(tile, 0.063)];
+        assert_eq!(maps(&found, &wide), vec![weave, tile]);
+        // Below the full range's floor (0.75 of 0.2) but above `min_score`, as the narrow range
+        // would select it: it takes a free place.
+        assert_eq!(maps(&[e(weave, 0.2), e(tile, 0.03)], &wide), vec![weave, tile]);
+        assert_eq!(maps(&[e(weave, 0.2), e(tile, 0.01)], &wide), vec![weave], "below min_score");
+        // A map of the narrow range already among the places, or a narrow range: no change.
+        assert_eq!(maps(&[e(weave, 0.065), e(tile, 0.064), e(weave_again, 0.063)], &wide), vec![weave, tile]);
+        let narrow = Sync { min_scale: CORE_MIN_SCALE, dense: false, ..wide };
+        assert_eq!(maps(&[e(tile, 0.065), e(IDENTITY, 0.064), e(scaled(1.1, tile), 0.03)], &narrow), vec![tile]);
+        // The identity is skipped as a reserved map too, and the narrow range's own relative
+        // floor applies: 0.75 of the identity's 0.2.
+        assert_eq!(maps(&[e(weave, 0.3), e(weave_again, 0.3), e(IDENTITY, 0.2), e(tile, 0.16)], &wide), vec![weave, tile]);
+        assert_eq!(maps(&[e(weave, 0.3), e(weave_again, 0.3), e(IDENTITY, 0.2), e(tile, 0.14)], &wide), vec![weave, weave_again]);
+    }
+
+    /// [`harmonic_coverage`] on a spectrum built by hand: lines at every harmonic of a tile
+    /// under one map, and at a few harmonics of a texture's lattice under another. The tile
+    /// covers all of its harmonics, the texture few of its own, and a map 4 % off the tile's
+    /// misses most of the tile's lines.
+    #[test]
+    fn harmonic_coverage_counts_the_harmonics_with_power() {
+        let (nx, ny, period) = (512usize, 512usize, 16.0);
+        let tile = rotation(4.0);
+        let texture = rotation(-10.0).map(|v| 1.1 * v);
+        // The frequency f with f · (period · M e_k) = n_k, by Cramer's rule.
+        let line = |w: &mut Vec<f64>, m: [f64; 4], n: (i64, i64)| {
+            let (a, b, c, d) = (period * m[0], period * m[2], period * m[1], period * m[3]);
+            let det = a * d - b * c;
+            let (fx, fy) = ((n.0 as f64 * d - b * n.1 as f64) / det, (a * n.1 as f64 - c * n.0 as f64) / det);
+            for sign in [1.0, -1.0] {
+                let kx = ((sign * fx * nx as f64).round() as i64).rem_euclid(nx as i64) as usize;
+                let ky = ((sign * fy * ny as f64).round() as i64).rem_euclid(ny as i64) as usize;
+                w[ky * nx + kx] = 5.0;
+            }
+        };
+        let mut weights = vec![0.0; nx * ny];
+        for j in -7..=7 {
+            for i in -7..=7 {
+                if (i, j) != (0, 0) {
+                    line(&mut weights, tile, (i, j));
+                }
+            }
+        }
+        let mut texture_only = vec![0.0; nx * ny];
+        for n in [(1, 0), (0, 1), (1, 1), (1, -1), (2, 0), (0, 2)] {
+            line(&mut texture_only, texture, n);
+        }
+        let both = Spectrum { nx, ny, weights: weights.iter().zip(&texture_only).map(|(a, b)| a.max(*b)).collect() };
+        assert_eq!(harmonic_coverage(&both, tile, period), 1.0);
+        let t = harmonic_coverage(&both, texture, period);
+        assert!((6.0 / 112.0..0.15).contains(&t), "{t}");
+        let off = harmonic_coverage(&both, tile.map(|v| 1.04 * v), period);
+        assert!(off < 0.3, "{off}");
+        let empty = Spectrum { nx, ny, weights: vec![0.0; nx * ny] };
+        assert_eq!(harmonic_coverage(&empty, tile, period), 0.0);
+    }
+
+    /// [`vote_bases`]: the peaks of a texture's lattice are the highest, but only a few of its
+    /// points are peaks, while every point of the tile's lattice is; the tile's lattice gets
+    /// the largest share of votes and comes first. Each lattice is listed once.
+    #[test]
+    fn vote_bases_prefers_the_lattice_most_peaks_lie_on() {
+        let period = 32.0;
+        let round = |v: (f64, f64)| (v.0.round() as i64, v.1.round() as i64);
+        let m = rotation(3.0);
+        let (a, b) = (round((period * m[0], period * m[2])), round((period * m[1], period * m[3])));
+        let t = rotation(20.0).map(|v| 0.9 * v);
+        let (ta, tb) = (round((period * t[0], period * t[2])), round((period * t[1], period * t[3])));
+        let half = |p: (i64, i64)| if p.1 > 0 || (p.1 == 0 && p.0 > 0) { p } else { (-p.0, -p.1) };
+        let vectors: Vec<(f64, i64, i64)> = [(0.9, ta), (0.8, tb), (0.05, a), (0.04, b)].iter().map(|&(v, p)| (v, half(p).0, half(p).1)).collect();
+        let mut points: Vec<(f64, i64, i64)> = vec![(0.9, half(ta).0, half(ta).1), (0.8, half(tb).0, half(tb).1)];
+        let (lo, radius) = (0.8 * period - 1.0, 150.0);
+        for j in -6i64..=6 {
+            for i in -6i64..=6 {
+                let p = (i * a.0 + j * b.0, i * a.1 + j * b.1);
+                let len = ((p.0 * p.0 + p.1 * p.1) as f64).sqrt();
+                if (p.1 > 0 || (p.1 == 0 && p.0 > 0)) && len >= lo && len <= radius {
+                    points.push((0.03, p.0, p.1));
+                }
+            }
+        }
+        let voted = vote_bases(&vectors, &points, period, lo, radius);
+        let (ra, rb) = reduce((a.0 as f64, a.1 as f64), (b.0 as f64, b.1 as f64));
+        assert_eq!(voted.first().copied(), Some(orient(ra, rb, period)));
+        assert!(near(voted[0], m, 0.02), "{:?}", voted[0]);
+        for (i, p) in voted.iter().enumerate() {
+            assert!(!voted[..i].iter().any(|q| near_coarse(*p, *q)), "listed twice: {p:?}");
+        }
+        // Too few votes: nothing.
+        assert!(vote_bases(&vectors, &points[..2], period, lo, radius).is_empty());
     }
 }

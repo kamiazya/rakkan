@@ -185,3 +185,97 @@ pub fn embed_masked(
         }
     }
 }
+
+/// The per-pixel amplitudes of [`embed_masked`]: `masked_amplitude(gain, v, masking)` with
+/// `v` the [`local_variance`] of `plane`, row by row.
+pub fn texture_amplitudes(plane: &[u8], width: usize, height: usize, gain: u8, masking: Masking) -> Vec<u8> {
+    (0..width * height)
+        .map(|i| masked_amplitude(gain, local_variance(plane, width, height, i % width, i / width), masking))
+        .collect()
+}
+
+/// [`embed_coded`] with one amplitude per pixel: pixel `(x, y)` gets
+/// `amplitudes[y * width + x] · s_k`, added and clamped as in [`embed_coded`]. With every
+/// amplitude equal to `A` it is [`embed_coded`] at `A`. With [`texture_amplitudes`] and
+/// [`Code::Plain`] it is [`embed_masked`].
+#[allow(clippy::too_many_arguments)]
+pub fn embed_amplitudes(
+    key: &Key,
+    id: u32,
+    code: Code,
+    amplitudes: &[u8],
+    pattern: Pattern,
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) {
+    assert!(channels >= 3, "the image needs a blue channel");
+    assert!(pattern.chip >= 1, "the chip size must be at least 1");
+    assert_eq!(pixels.len(), width * height * channels, "buffer size does not match the image");
+    assert_eq!(amplitudes.len(), width * height, "one amplitude per pixel");
+    let colours = match pattern.channel {
+        Channel::Blue => 2..3,
+        Channel::Luma => 0..3,
+    };
+    let s = signs_coded(key, id, code);
+    for y in 0..height {
+        for x in 0..width {
+            let d = s[position(x, y, pattern.chip)] * amplitudes[y * width + x] as i16;
+            for c in colours.clone() {
+                let i = (y * width + x) * channels + c;
+                pixels[i] = (pixels[i] as i16 + d).clamp(0, 255) as u8;
+            }
+        }
+    }
+}
+
+/// The rounding threshold of pixel `(x, y)` in [`embed_channels`], 16 bits: a fixed hash of
+/// the coordinates that depends on nothing else (not on the key, the ID or the image).
+pub fn dither(x: usize, y: usize) -> u32 {
+    let mut v = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77);
+    v ^= v >> 15;
+    v = v.wrapping_mul(0x2C1B_3C6D);
+    v ^= v >> 12;
+    v = v.wrapping_mul(0x297A_2D39);
+    v ^= v >> 15;
+    v >> 16
+}
+
+/// [`embed_coded`] with a weight per pixel and colour channel (experiment, `--embed-channel`
+/// of the harness; `docs/reference/specification.md`, section 10): channel `c` of pixel `(x, y)` gets
+/// `a_c · s_k` with `a_c = ⌊(gain · W_c + dither(x, y)) / 65536⌋` levels, added and clamped to
+/// `[0, 255]`, where `W = weights[y * width + x]` is in 256ths and `gain` in 256ths of a
+/// level. The three channels share the threshold, so equal weights give equal amplitudes.
+/// With `W = (0, 0, 256)` and `gain = 256 · A` it is the blue embedding at `A`, with
+/// `(256, 256, 256)` the luma one; other gains give fractions of a level.
+#[allow(clippy::too_many_arguments)]
+pub fn embed_channels(
+    key: &Key,
+    id: u32,
+    code: Code,
+    gain: u32,
+    weights: &[[u32; 3]],
+    chip: usize,
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) {
+    assert!(channels >= 3, "the image needs a blue channel");
+    assert!(chip >= 1, "the chip size must be at least 1");
+    assert_eq!(pixels.len(), width * height * channels, "buffer size does not match the image");
+    assert_eq!(weights.len(), width * height, "one weight triple per pixel");
+    let s = signs_coded(key, id, code);
+    for y in 0..height {
+        for x in 0..width {
+            let sk = s[position(x, y, chip)] as i64;
+            let d = dither(x, y) as u64;
+            for (c, &wc) in weights[y * width + x].iter().enumerate() {
+                let a = ((gain as u64 * wc as u64 + d) >> 16).min(255) as i64;
+                let i = (y * width + x) * channels + c;
+                pixels[i] = (pixels[i] as i64 + sk * a).clamp(0, 255) as u8;
+            }
+        }
+    }
+}

@@ -2,8 +2,11 @@
 //! embed and then detect are in `crates/rakkan-eval/tests/roundtrip.rs`.
 
 use core::num::NonZeroU32;
-use rakkan_embed::{embed_masked, embed_with, local_variance, masked_amplitude, Masking};
-use rakkan_format::{Channel, Key, Pattern};
+use rakkan_embed::{
+    dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, embed_with, local_variance, masked_amplitude,
+    texture_amplitudes, Masking,
+};
+use rakkan_format::{Channel, Code, Key, Pattern};
 
 /// SplitMix64, used only to draw test cases (independent of the code under test).
 struct Rng(u64);
@@ -203,5 +206,106 @@ fn masked_embedding_is_stronger_in_texture_with_the_uniform_signs() {
         let n = ((w / 2 - 3) * h) as i64;
         assert_eq!(flat, n, "{}: amplitude 1 in the flat half", channel.name());
         assert!(textured > 2 * n, "{}: texture gets more ({textured} vs {flat})", channel.name());
+    }
+}
+
+/// An RGB image with independent uniform bytes in a random range per 16-pixel column band,
+/// so that flat, textured, dark and bright areas all occur.
+fn banded_image(rng: &mut Rng, width: usize, height: usize) -> Vec<u8> {
+    let bands: Vec<(u64, u64)> = (0..width.div_ceil(16))
+        .map(|_| {
+            let lo = rng.below(256);
+            (lo, 1 + rng.below(256 - lo))
+        })
+        .collect();
+    (0..width * height * 3)
+        .map(|i| {
+            let (lo, span) = bands[(i / 3) % width / 16];
+            (lo + rng.below(span)) as u8
+        })
+        .collect()
+}
+
+#[test]
+fn per_pixel_amplitudes_that_are_constant_give_the_uniform_embedding() {
+    let mut rng = Rng(0x5eed_0163);
+    let (w, h) = (40, 24);
+    for code in [Code::Plain, Code::Parity] {
+        for chip in [1, 3] {
+            for channel in [Channel::Blue, Channel::Luma] {
+                let pattern = Pattern { chip, channel };
+                for a in [0u8, 1, 2, 7] {
+                    let img = banded_image(&mut rng, w, h);
+                    let id = rng.next() as u32;
+                    let mut masked = img.clone();
+                    embed_amplitudes(&Key::poc(), id, code, &vec![a; w * h], pattern, &mut masked, w, h, 3);
+                    let mut uniform = img.clone();
+                    embed_coded(&Key::poc(), id, code, a, pattern, &mut uniform, w, h, 3);
+                    assert_eq!(masked, uniform, "{code:?} chip {chip} {} A {a}", channel.name());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn texture_amplitudes_give_the_masked_embedding() {
+    let mut rng = Rng(0x5eed_0164);
+    let (w, h) = (48, 40);
+    let m = Masking { knee: 29, max: 8 };
+    for channel in [Channel::Blue, Channel::Luma] {
+        for gain in [8u8, 16, 40, 255] {
+            let pattern = Pattern { chip: 2, channel };
+            let img = banded_image(&mut rng, w, h);
+            let mut a = img.clone();
+            embed_masked(&Key::poc(), 9, gain, m, pattern, &mut a, w, h, 3);
+            let mut b = img.clone();
+            let amplitudes = texture_amplitudes(&channel.plane(&img, 3), w, h, gain, m);
+            embed_amplitudes(&Key::poc(), 9, Code::Plain, &amplitudes, pattern, &mut b, w, h, 3);
+            assert_eq!(a, b, "{} G {gain}", channel.name());
+        }
+    }
+}
+
+// The rounding threshold spreads evenly: at half a level with weight 256, about half of the
+// pixels get one level, overall and at each of the 64 tile positions (1,024 pixels each; a
+// fair coin stays within 0.08 of one half with probability above 1 − 10⁻⁶).
+#[test]
+fn the_rounding_threshold_is_even_over_the_tile_positions() {
+    let (w, h) = (256, 256);
+    assert!((0..h).all(|y| (0..w).all(|x| dither(x, y) < 65_536)));
+    let a: Vec<u8> = (0..w * h).map(|i| ((128 * 256 + dither(i % w, i / w)) >> 16) as u8).collect();
+    let mut count = [0u32; 64];
+    for (i, &x) in a.iter().enumerate() {
+        assert!(x <= 1);
+        count[(i % w) % 8 + 8 * ((i / w) % 8)] += x as u32;
+    }
+    let total: u32 = count.iter().sum();
+    assert!((total as f64 / (w * h) as f64 - 0.5).abs() < 0.01, "share {total}");
+    for (k, &c) in count.iter().enumerate() {
+        assert!((c as f64 / 1024.0 - 0.5).abs() < 0.08, "position {k}: {c} of 1024");
+    }
+}
+
+/// Channel weights `(0, 0, 256)` and `(256, 256, 256)` at whole levels give the blue and the
+/// luma embedding.
+#[test]
+fn channel_weights_give_blue_and_luma_embeddings() {
+    let mut rng = Rng(0x5eed_c010);
+    let (w, h) = (40, 24);
+    for code in [Code::Plain, Code::Parity] {
+        for chip in [1, 4] {
+            for a in [0u8, 1, 2, 4] {
+                let img = banded_image(&mut rng, w, h);
+                let id = rng.next() as u32;
+                for (weights, channel) in [([0, 0, 256], Channel::Blue), ([256, 256, 256], Channel::Luma)] {
+                    let mut got = img.clone();
+                    embed_channels(&Key::poc(), id, code, 256 * a as u32, &vec![weights; w * h], chip, &mut got, w, h, 3);
+                    let mut want = img.clone();
+                    embed_coded(&Key::poc(), id, code, a, Pattern { chip, channel }, &mut want, w, h, 3);
+                    assert_eq!(got, want, "{code:?} chip {chip} {} A {a}", channel.name());
+                }
+            }
+        }
     }
 }
