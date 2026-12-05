@@ -3,6 +3,7 @@ name = "rakkan-eval"
 version = "0.0.0-preview"
 description = "Evaluation harness for the rakkan watermark PoC"
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]
