@@ -154,7 +154,7 @@ pub fn packet_coded(id: u32, code: Code) -> u64 {
 /// The colour channel that carries the pattern.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
-    /// Blue only (the original design).
+    /// Blue only (as in the design of the specification, section 5).
     Blue,
     /// The same signed amplitude added to R, G and B, which moves BT.601 luma by the
     /// amplitude and leaves Cb and Cr unchanged (up to clamping and rounding).

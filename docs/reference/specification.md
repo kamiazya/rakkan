@@ -2,10 +2,10 @@
 
 This document specifies the first proof of concept (PoC) of rakkan's active watermark. The PoC answers two questions: can an embedded 32-bit ID still be read after resizing, cropping and JPEG compression, and how often is a watermark falsely detected in images that have none?
 
-The algorithm follows the author's original design for a WESL watermark library: spread spectrum in the blue channel, a 64-bit packet made of a 16-bit fixed value, a 32-bit ID and a 16-bit CRC, an 8×8 tile with a phase search for crops, and a seed derived from a namespace with SHA-256. The original design does not fix every detail. Each rule below is marked:
+The algorithm starts from a design for a WESL watermark library, summarised here where it applies: spread spectrum in the blue channel, a 64-bit packet made of a 16-bit fixed value, a 32-bit ID and a 16-bit CRC, an 8×8 tile with a phase search for crops, and a seed derived from a namespace with SHA-256. That design does not fix every detail, so each rule below is marked:
 
-- **Original**: stated in the original design.
-- **PoC choice**: chosen for this PoC, because the original is silent or because it is changed on purpose. Every PoC choice may be revised after measurement.
+- **Design**: as stated in that design.
+- **PoC choice**: chosen for this PoC, because the design is silent or because it is changed on purpose. Every PoC choice may be revised after measurement.
 
 Everything here is for a CPU reference implementation. GPU execution, purchase keys, provenance records, passive identification, synchronization beyond the phase search, error-correcting codes and multi-layer embedding are out of scope of this first PoC; later sections add some of them as experiments (section 14 adds an error-correcting code, section 15 a synchronization against linear distortions by the tile lattice, and section 16 gathers the settings into named robustness levels with their guarantees).
 
@@ -18,28 +18,28 @@ Everything here is for a CPU reference implementation. GPU execution, purchase k
 | Name | Value | Source |
 |---|---|---|
 | Namespace | `rakkan-poc` (ASCII, used as given) | PoC choice |
-| Seed | first 4 bytes of SHA-256(namespace), big-endian `u32` | PoC choice (the original takes 64 bits) |
-| PRNG | xorshift32 with shifts (13, 17, 5) | PoC choice (the original uses a PCG hash) |
-| Magic | `0x524B` | PoC choice (the original fixes 16 bits, not the value) |
-| CRC | CRC-16/CCITT-FALSE | PoC choice (the original says only "CRC-16") |
-| Channel | blue, in 8-bit sRGB values | Original |
-| Amplitude `A` | 1, 2 and 4 levels (of 255); `A = 1` is the original's 0.005 after 8-bit rounding | PoC choice (the original gives strength ≈ 0.005) |
-| Tile | 8 × 8 pixels, one chip per payload bit per tile | Tile size and phase count: original. One chip per bit: PoC reading of the original |
-| Phase search | all 64 offsets `(dx, dy)` in `[0, 8)²` | Original |
-| Residual filter | subtract the tile mean | PoC choice (the original uses a 4-neighbour high-pass filter) |
+| Seed | first 4 bytes of SHA-256(namespace), big-endian `u32` | PoC choice (the design takes 64 bits) |
+| PRNG | xorshift32 with shifts (13, 17, 5) | PoC choice (the design uses a PCG hash) |
+| Magic | `0x524B` | PoC choice (the design fixes 16 bits, not the value) |
+| CRC | CRC-16/CCITT-FALSE | PoC choice (the design says only "CRC-16") |
+| Channel | blue, in 8-bit sRGB values | Design |
+| Amplitude `A` | 1, 2 and 4 levels (of 255); `A = 1` is the design's 0.005 after 8-bit rounding | PoC choice (the design gives strength ≈ 0.005) |
+| Tile | 8 × 8 pixels, one chip per payload bit per tile | Tile size and phase count: design. One chip per bit: PoC reading of the design |
+| Phase search | all 64 offsets `(dx, dy)` in `[0, 8)²` | Design |
+| Residual filter | subtract the tile mean | PoC choice (the design uses a 4-neighbour high-pass filter) |
 | Threshold `τ` | measured; first run uses `τ = 0` | PoC choice |
 
 ## 2. Seed
 
-**Original.** The namespace string is normalized and hashed with SHA-256; the first 64 bits are the seed.
+**Design.** The namespace string is normalized and hashed with SHA-256; the first 64 bits are the seed.
 
-**PoC choice.** The namespace is used as given (no normalization), encoded as UTF-8. The seed is the first 4 bytes of SHA-256 of that encoding, read as a big-endian `u32`. xorshift32 needs a nonzero state, so a namespace whose seed is 0 is rejected (an error, not a fallback). Only 32 of the original 64 bits are used, because the PRNG state is 32 bits.
+**PoC choice.** The namespace is used as given (no normalization), encoded as UTF-8. The seed is the first 4 bytes of SHA-256 of that encoding, read as a big-endian `u32`. xorshift32 needs a nonzero state, so a namespace whose seed is 0 is rejected (an error, not a fallback). Only 32 of the design's 64 bits are used, because the PRNG state is 32 bits.
 
 For `rakkan-poc`, the seed is `0xd5976a94`.
 
 ## 3. Payload
 
-**Original.** 64 bits: a 16-bit fixed value (magic), a 32-bit customer or licence ID, and a 16-bit CRC. Magic and CRC together give 32 check bits.
+**Design.** 64 bits: a 16-bit fixed value (magic), a 32-bit customer or licence ID, and a 16-bit CRC. Magic and CRC together give 32 check bits.
 
 **PoC choice.**
 
@@ -65,7 +65,7 @@ Test vectors (magic `0x524B`), computed with an independent reference script whe
 
 ## 4. Chip pattern
 
-**Original.** A deterministic ±1 pattern generated from the secret seed (by a PCG hash) is spread thinly over the whole image. The image is divided into tiles, and the decoder searches the 8 × 8 = 64 phase offsets inside a tile to handle crops.
+**Design.** A deterministic ±1 pattern generated from the secret seed (by a PCG hash) is spread thinly over the whole image. The image is divided into tiles, and the decoder searches the 8 × 8 = 64 phase offsets inside a tile to handle crops.
 
 **PoC choice.** The tile is 8 × 8 pixels and carries each of the 64 payload bits once. The pattern repeats in every tile, so a crop only shifts the phase, and the 64-offset search recovers it.
 
@@ -76,11 +76,11 @@ Test vectors (magic `0x524B`), computed with an independent reference script whe
 
 For `rakkan-poc`: `G0 = 0x5b8ee2c9`, `G1 = 0x41648457`, `x₃₂ = 0xb66351fb`.
 
-Using xorshift32 instead of the original PCG hash is a deliberate change: xorshift32 needs only shifts and XOR, which Evident generates for Rust and WGSL with proofs (section 7), while the PCG hash needs multiplication and addition. With one chip per bit per tile, the PRNG acts as a 64-bit key that scrambles the payload; detection gains its strength from the number of tiles, not from a long chip sequence.
+Using xorshift32 instead of the PCG hash of the design is a deliberate change: xorshift32 needs only shifts and XOR, which Evident generates for Rust and WGSL with proofs (section 7), while the PCG hash needs multiplication and addition. With one chip per bit per tile, the PRNG acts as a 64-bit key that scrambles the payload; detection gains its strength from the number of tiles, not from a long chip sequence.
 
 ## 5. Embedding
 
-**Original.** The signal is added to the blue channel with strength ≈ 0.005, after tone mapping and sRGB conversion, as a stateless pure function.
+**Design.** The signal is added to the blue channel with strength ≈ 0.005, after tone mapping and sRGB conversion, as a stateless pure function.
 
 **PoC choice.** The input is an 8-bit sRGB image (PNG; alpha is kept unchanged). For every pixel:
 
@@ -89,13 +89,13 @@ k  = (x mod 8) + 8 · (y mod 8)
 B' = clamp(B + A · s_k, 0, 255)
 ```
 
-R, G and alpha are unchanged. `A` is an integer number of levels. In the original's floating-point form, `round(B + 255 · 0.005 · s)` on an integer `B` equals `B + s` (since 1.275 rounds to 1), so `A = 1` is the original strength as it reaches an 8-bit file. The PoC also measures `A = 2` and `A = 4` to see the trade-off between detection and image quality. Clamping at 0 and 255 loses the signal in saturated blue pixels; this is not compensated.
+R, G and alpha are unchanged. `A` is an integer number of levels. In the design's floating-point form, `round(B + 255 · 0.005 · s)` on an integer `B` equals `B + s` (since 1.275 rounds to 1), so `A = 1` is the strength of the design as it reaches an 8-bit file. The PoC also measures `A = 2` and `A = 4` to see the trade-off between detection and image quality. Clamping at 0 and 255 loses the signal in saturated blue pixels; this is not compensated.
 
 The result is written as PNG.
 
 ## 6. Detection
 
-**Original.** A 4-neighbour high-pass filter removes the background, 64 correlation scores are accumulated, and the 64 tile phases are searched in parallel. Magic and CRC give 32 check bits against false positives.
+**Design.** A 4-neighbour high-pass filter removes the background, 64 correlation scores are accumulated, and the 64 tile phases are searched in parallel. Magic and CRC give 32 check bits against false positives.
 
 **PoC choice: residual filter.** The PoC subtracts the tile mean instead of using the 4-neighbour high-pass filter. Applied to a pattern with period 8, the 4-neighbour filter gives `4 s_k − (sum of the four neighbours' signs)` at position `k`; when the four neighbours carry the same sign as `s_k`, the signal at `k` is exactly 0. Subtracting the tile mean shifts all 64 positions by the same constant `A · mean(s)`, and because `|mean(s)| < 1` unless all 64 signs are equal, every sign is preserved.
 
@@ -206,11 +206,11 @@ Rates are reported at `τ = 0` and at the chosen `τ`.
 - Environment: OS, CPU, `rustc` version and the lock file of dependencies.
 - Failed and aborted runs, with their cause.
 
-## 9. Deviations from the original, in one place
+## 9. Deviations from the design, in one place
 
 - xorshift32 instead of the PCG hash, and a 32-bit seed instead of 64 bits.
 - Subtracting the tile mean instead of the 4-neighbour high-pass filter.
-- Integer amplitude in 8-bit levels, with two stronger settings besides the original strength.
+- Integer amplitude in 8-bit levels, with two stronger settings besides the strength of the design.
 - No normalization of the namespace string.
 
 Expected weaknesses, kept as they are so that the PoC measures them: the signal sits in the blue channel, which JPEG mostly carries in subsampled chroma, and its period of 8 coincides with the JPEG block grid. A resize without restoration breaks the period-8 alignment, which the phase search does not recover.
@@ -411,7 +411,7 @@ A QR code offers four error-correction levels, L, M, Q and H, each with a fracti
 | `M` | 2 | 4, luma | parity | 1 | none | `wiener` | 1,024 | 65 | 1.5 · 10⁻⁵ |
 | `H` | 4 | 4, luma | parity | 1 | `K = 2`, whitened, score ≥ 0.015, homography from 3 × 3 windows, scales 0.45–1.25 with the densest lattice and one place for 0.8–1.25, peak voting and the harmonic order (section 15) | `wiener` | 4,096 | 65 | 6.2 · 10⁻⁵ |
 
-- **Why these.** `L` is the original strength (`A = 1`, `c = 1`, blue, PSNR about 53 dB): it is meant to be invisible and survives lossless storage and crops. `M` and `H` use the configuration that read best in the prefilter report (`c = 4`, luma). `M` takes `A = 2` (about 42 dB), which reads JPEG down to quality 50 on most real images; `H` takes `A = 4` (about 36 dB) and adds the synchronization of section 15, which recovers rotations, aspect changes, keystones (perspective, through the homography from windows) and downscales to about 0.45 without the original size, at a cost of at most 4 times the hypotheses. Every level uses the parity code: without correction it has the same 32 check bits as the plain packet and read within about 1 % of it, and its packets are 8 bits apart instead of 4, which is what keeps a misread from producing another ID (`docs/contributing/results/2026-12-01-sync.md` found one wrong ID with the plain packet under synchronization, none with the parity code). `t = 1` is the radius that read at least as much as no correction in every configuration with no wrong ID and no false positive (section 14); no level uses `t = 2` or more (below).
+- **Why these.** `L` is the strength of the design (`A = 1`, `c = 1`, blue, PSNR about 53 dB): it is meant to be invisible and survives lossless storage and crops. `M` and `H` use the configuration that read best in the prefilter report (`c = 4`, luma). `M` takes `A = 2` (about 42 dB), which reads JPEG down to quality 50 on most real images; `H` takes `A = 4` (about 36 dB) and adds the synchronization of section 15, which recovers rotations, aspect changes, keystones (perspective, through the homography from windows) and downscales to about 0.45 without the original size, at a cost of at most 4 times the hypotheses. Every level uses the parity code: without correction it has the same 32 check bits as the plain packet and read within about 1 % of it, and its packets are 8 bits apart instead of 4, which is what keeps a misread from producing another ID (`docs/contributing/results/2026-12-01-sync.md` found one wrong ID with the plain packet under synchronization, none with the parity code). `t = 1` is the radius that read at least as much as no correction in every configuration with no wrong ID and no false positive (section 14); no level uses `t = 2` or more (below).
 - **Prefilter.** `wiener` is a detector option only; it does not change the hypotheses or the fair-coin bound, and it read more than no prefilter in every configuration of the prefilter report.
 - **Scale search: an option, not part of any level** (`docs/contributing/results/2026-12-01-scale-levels.md`). No level searches the scale. `LevelDetector::with_scales` runs the level's whole search at every factor of section 11 and multiplies its hypotheses and fair-coin bound by the number of factors: with step 0.36 (3 factors) `H` read 99 and 100 of 100 synthetic and 39 and 39 of 40 real images after downscales to 75 % and 50 %, at 1.9 · 10⁻⁴ per image; with step 0.01 (70 factors) `M` read 100, 99, 36 and 33, at 1.1 · 10⁻³. It is not made the default of `M` or `H` because it would raise their bound for every image (3 and 70 times), multiply the detection time by about 7 and 80 (to half a minute per phone-sized image), `M`'s fixed grid does not read a 75 % downscale at 1080 × 2400, and the levels' other condition sets were not rerun with it; `L`'s chips do not survive resampling, so it gains nothing. Because it is a detector policy, images embedded today can be read with it later. **Level `H` reads these downscales without it**, through the wider scale range of its synchronization (section 15), at the same 4,096 hypotheses and 6.2 · 10⁻⁵ per image: 921 of 1,000 synthetic and 360 of 400 real trials of 75 % and 50 % downscales by two filters, with and without JPEG 75 after them, and 186 of 200 and 384 of 400 at 1080 × 2400, and loses one trial that the range `[0.8, 1.25]` reads (a periodic texture under a keystone with JPEG) in every condition set it was measured on (`docs/contributing/results/2026-12-02-scale-default.md`). A two-stage reader (the level, then the scale search only if nothing passed; section 11) was measured and not adopted: it raises the bound of every image it does not read in the first stage, unmarked ones included, 3 times for `H` and 70 times for `M`, and multiplies their time by 10 to 25. `M` keeps no scale reading by default.
 

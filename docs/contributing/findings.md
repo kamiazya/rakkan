@@ -45,7 +45,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 | 6 | F-142 Chip grid estimated from the image | measured: at `M` the estimate loses up to 34 % of reads (the JPEG block grid pulls it); at `H` two offsets per axis lose 0–0.43 % (2.3 % on periodic textures); a statistic without the JPEG block edges removes the pull but loses up to 31.6 % of periodic reads (F-156) | an estimate that resists the JPEG grid: `M` at `t = 1` would drop to 9.7 · 10⁻⁷ per image |
 | 7 | F-079 Scale search at `M` (70 factors) | bound 70 times, time about 80 times, fails at phone sizes | images of about 512 pixels, `ε ≥ 1.1 · 10⁻³`, and time to spare |
 | 8 | F-128 Masks read with `highpass` | the levels read with `wiener`, which cancels the gain | content is mostly periodic textures at `M` (+12 of 1,500 trials), or a detector without inverse-variance weighting |
-| 9 | F-064, F-067 The third shape 2 × 32 (768 formats) | reads less on photographs at `M`, loses `H`'s distortions through the stretched estimate | `H` gets a native rectangular lattice estimate (with the true map 2 × 32 reads like 8 × 8), or 2 × 32 is used at `L` only |
+| 9 | F-064, F-067 The third shape 2 × 32 (768 formats) | decided on 2026-12-05 not to add it as a format: with the direct estimate (F-154) it reads `H`'s distortions on generated images, but still reads 18–36 points less than 8 × 8 on photographs | 2 × 32 is used at `L` only, or the read on photographs improves |
 | 10 | F-138 1 × 64 (1,024 formats) | reads 20 of 40 at `M`, loses crops, not synchronized at `H` on 512-pixel images | images are much larger than 512 pixels (more tile rows; not measured) |
 | 11 | F-026 A 7 × 9 tile | changes the tile, the lattice and the library | a tile other than 8 × 8 is in scope: distance ≥ 9 and almost every key passes the shifts |
 | 12 | F-119 A third estimated map (`K = 3`) | not built; at most 13 trials to gain | a use accepts 7.7 · 10⁻⁵ per image at `H` |
@@ -598,11 +598,11 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-064 How many formats: `F = |S| · n_seed`
 - **Statement.** With a safe shape set (one of each transposed pair) and a family of `n_seed`, `F = |S| · n_seed` formats are kept apart as well as one shape's family; `F` is the number that can be assigned, not a promise of no false detection, and the shapes need not read equally well.
-- **Status** proved (from F-028, F-049) and counted (F-062) · **Adoption** pending (open: 768 or 512; 1 × 64 confirmed for separation but rejected for use at `M`, `H` on 512-pixel images) · **Lean** —
+- **Status** proved (from F-028, F-049) and counted (F-062) · **Adoption** pending (open: 512; 768 out since 2 × 32 is not added as a format, decided 2026-12-05; 1 × 64 confirmed for separation but rejected for use at `M`, `H` on 512-pixel images) · **Lean** —
 - **Example.** {8 × 8, 4 × 16, 2 × 32} × 256 = 768; with 1 × 64, 1,024.
 - **Evidence.** `docs/contributing/results/2026-12-05-format-count.md`; `docs/contributing/results/2026-12-04-tile-shapes.md` B, E; `docs/reference/formats.md`.
 - **Preconditions.** a safe shape set; images of 512 pixels for the 1 × 64 verdict. **Revisit if:** `H` gets a native rectangular lattice estimate, 2 × 32 is limited to `L`, or images are larger (for 1 × 64, F-138).
-- **Adoption reason.** pending: 768 is supported for separation, not for robustness (2 × 32 reads less on photographs at `M` and loses `H`'s distortions); 512 is the largest set with both supported.
+- **Adoption reason.** pending: 768 is supported for separation, not for robustness (2 × 32 reads less on photographs at `M` and loses `H`'s distortions); 512 is the largest set with both supported. On 2026-12-05 it was decided not to add 2 × 32 as a format (F-067), so 768 is out; 512 is still open.
 
 ### F-065 Statistical cross-format misreads stay at the fair-coin rate
 - **Statement.** Readers of other formats and shapes passed on unmarked images and other formats' marks at or below the fair-coin expectation; no format's own reader read a wrong ID.
@@ -622,11 +622,11 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-067 2 × 32 against 8 × 8
 - **Statement.** On generated images 2 × 32 reads like 8 × 8 at `M`; on photographs it reads less, and at `H` its losses are losses of the lattice estimate in the stretched plane, not of the read.
-- **Status** measured (200 new images, 400 paired trials per cell; 22 real photographs, 44 trials, descriptive) · **Adoption** pending · **Lean** —
+- **Status** measured (200 new images, 400 paired trials per cell; 22 real photographs, 44 trials, descriptive) · **Adoption** not adopted as a format (decided 2026-12-05) · **Lean** —
 - **Example.** `M`, generated: within ±5 points in the deciding conditions; photographs: 11–39 points lower. `H`: lower by > 5 points in 7 of 10 conditions; with the true map 338–375 of 400.
 - **Evidence.** `docs/contributing/results/2026-12-05-format-count.md` §4.
-- **Preconditions.** 200 new generated images (400 trials per cell) and 22 real photographs (44 trials, descriptive); `H` through the stretch. **Revisit if:** a native rectangular estimate at `H`, or 2 × 32 used only at `L`, where it read like 8 × 8 except horizontal strips.
-- **Adoption reason.** pending: losses at `H` are losses of the estimate (with the true map 338–375 of 400).
+- **Preconditions.** 200 new generated images (400 trials per cell) and 22 real photographs (44 trials, descriptive); `H` through the stretch. **Revisit if:** 2 × 32 used only at `L`, where it read like 8 × 8 except horizontal strips (a native rectangular estimate at `H` was measured afterwards: F-154).
+- **Adoption reason.** not adopted (decided 2026-12-05): with the direct estimate (F-154) the losses at `H` on generated images are gone, but on 22 photographs 2 × 32 still reads 18–36 points less than 8 × 8, because of the read, not the estimate.
 
 ### F-068 The 2 × 32 false detections were not a property of the shape
 - **Statement.** Averaged over keys no reader shape can exceed the fair-coin value (F-031); on all 256 members, 2 × 32 had fewer events than expected on every set, and the excess found was for 8 × 8 through recurring (key, ID) pairs.
@@ -1254,6 +1254,7 @@ Studies of tile shapes, the number of formats, and second passes on marked image
 | F-138 | 1 × 64 separates but reads too little | counted, measured | rejected for `M`, `H` on 512-pixel images | larger images |
 | F-139 | Second passes at `M` at the fair-coin rate | measured | n/a | n/a |
 | F-140 | No excess at `H`, at phone size, on real images | measured | n/a | larger runs |
+| F-154 | A direct estimate of a rectangular tile lattice at `H` | proved (change of basis); measured | decided 2026-12-05 (not yet built) | a format with a non-square tile |
 
 ### F-137 Whole-tile prefilter window for long tiles
 - **Statement.** For a rectangular tile, a prefilter window holding whole tiles (`max(w, 8) c × max(h, 8) c`) reads less at `M` the longer the tile than the square `8c × 8c` window.
@@ -1286,6 +1287,14 @@ Studies of tile shapes, the number of formats, and second passes on marked image
 - **Evidence.** `docs/contributing/results/2026-12-04-risky-ids.md` §3.
 - **Preconditions.** Expected counts under one event per run. **Revisit if:** larger runs at `H` or on real images are made.
 - **Adoption reason.** n/a.
+
+### F-154 A direct estimate of a rectangular tile lattice at `H`
+- **Statement.** Estimating the lattice of a `w × h` tile on the plane as it is, instead of on a plane stretched to make the tile square and taking the map back, removes the stretch's error growth by `ρ = max(w, h) / min(w, h)` (the change of basis multiplies an off-diagonal error by up to `ρ`) and its narrower window, at the same hypothesis budget (at most 4,096 per read at `c = 4`). The code's stretch was checked to be exactly the change of basis; the stretch's losses at `H` were losses of the estimate.
+- **Status** proved (the change of basis and the error growth, derived; not machine-checked); measured (200 new generated images, 400 paired trials per cell, 16 conditions; 22 photographs, 44 trials, descriptive): 2 × 32 under six rotations from ±5° to ±20° read 2,136 of 2,400 directly against 12 through the stretch (2,125 gained, 1 lost, +88.5 points), 17 of 1,993 stretch reads lost over all conditions (0.85 %); 4 × 16 +4.2 points under the rotations (102 gained, 0 lost); no unmarked detection or `unknown` in 13,320 reads, no wrong ID · **Adoption** decided on 2026-12-05 to become part of the library for non-square tiles (not yet built; research tool `rakkan-tiles rect` only)
+- **Example.** 2 × 32 with the direct estimate is within −6.0 to +7.5 points of 8 × 8 in every condition on the generated images; the median map error is of 8 × 8's size (at most 0.0022) against up to 0.21 through the stretch.
+- **Evidence.** `docs/contributing/results/2026-12-05-rect-lattice.md` §1–4, "Note added on 2026-12-05", "Decisions (2026-12-05)".
+- **Preconditions.** Level `H`, `c = 4`, 512 × 512 images, rotations up to ±20°; the homography from windows is still the stretched plane's. Under the planned margin of +5 points the 4 × 16 gain was not established; under the significance criterion of 2026-12-05 it was (image-level sign test, 31 better and 0 worse, `p = 9.3 · 10⁻¹⁰`). **Revisit if:** a format with a non-square tile is adopted, or the estimate's cost in time matters (section 4 of the source).
+- **Adoption reason.** decided 2026-12-05: the stretch loses most rotations of 2 × 32 and the direct estimate reads them at 8 × 8's rate at the same hypothesis count.
 
 ## 13. Design notes not yet measured
 
@@ -1386,6 +1395,7 @@ Decisions of the list of 2026-12-05 (`docs/contributing/results/2026-12-05-error
 | F-151 | `ε` per use set by the project; reference conditions per use | decided | adopted (policy) | n/a |
 | F-152 | A patent re-check before a method change | decided | adopted (policy) | n/a |
 | F-153 | A first stage before the ID: decisions of 2026-12-05 | decided; experiments measured | decided (not yet built) | attacks on a public component |
+| F-155 | Acceptance by statistical significance | decided | adopted (policy) | n/a |
 
 ### F-149 "No read lost" binds the levels, not opt-in options
 - **Statement.** A change enters a level only if it loses no previously-read trial; an opt-in option chosen by a preference may lose reads if the net gain and the losses are reported.
@@ -1426,3 +1436,11 @@ Decisions of the list of 2026-12-05 (`docs/contributing/results/2026-12-05-error
 - **Evidence.** `docs/contributing/results/2026-12-05-prestage-detection.md` §2–6 (the design); the decisions are recorded in its section "Decisions (2026-12-05)".
 - **Preconditions.** The selection lemma's premises (key-independent selection, no fallback). A public component can be found by an attacker and removed or forged more easily; this weighs against (1) with a public pattern and for a second key. **Revisit if:** an attack on a public component proves cheap; the "no header" evaluation of (6) concludes.
 - **Adoption reason.** decided: under a strict `ε` the proven term leaves no room for wider searches (F-136), and only a key-free first stage lowers it; excluding certain collisions keeps the stage's errors from becoming wrong IDs (F-107).
+
+### F-155 Acceptance by statistical significance
+- **Statement.** A change is accepted on a statistically significant difference instead of a fixed margin in points, for every comparison. A report whose plan fixed a margin before this decision keeps its plan and states the verdict under both criteria.
+- **Status** decided (2026-12-05) · **Adoption** adopted (policy)
+- **Example.** 4 × 16 with the direct estimate (F-154): +4.2 points under rotations, below the planned +5, but significant in an image-level sign test (31 images better, 0 worse, `p = 9.3 · 10⁻¹⁰`).
+- **Evidence.** `docs/contributing/results/2026-12-05-rect-lattice.md`, "Note added on 2026-12-05".
+- **Preconditions.** Applies to comparisons after 2026-12-05; a criterion that bounds a loss (for example "at most 1 % of reads lost") becomes a non-inferiority test whose margin is set separately. **Revisit if:** n/a.
+- **Adoption reason.** adopted: decided on 2026-12-05.
