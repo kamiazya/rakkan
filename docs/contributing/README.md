@@ -43,4 +43,4 @@ The crate also has research binaries that read no image or that study variants o
 
 ## Results
 
-Each measurement is a report in [results](results/README.md), with the commands, versions and digests that reproduce it, and the way to add one.
+Each measurement is a report in [results](results/README.md), with the commands, versions and digests that reproduce it, and the way to add one. The conclusions of the reports are catalogued in [findings](findings.md), with their status and whether they are adopted.

@@ -26,5 +26,6 @@ The documents are arranged by what you need from them, following [Diátaxis](htt
 
 - [Working on rakkan](contributing/README.md): the tests, the GPU comparison, the evaluation harness and the measurements.
 - [Results](contributing/results/README.md): every measurement, with the commands and digests that reproduce it.
+- [Findings](contributing/findings.md): a catalogue of the conclusions of the results and the specification, with their status (proved, counted, measured, conjectured), whether they are adopted, and when to revisit them.
 
 CI runs every complete Rust example in the tutorial and the how-to guides as a doctest of `rakkan-embed`.
