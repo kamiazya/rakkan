@@ -6,7 +6,7 @@ use rakkan_embed::{
     dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, embed_with, local_variance, masked_amplitude,
     texture_amplitudes, Masking,
 };
-use rakkan_format::{Channel, Code, Key, Pattern};
+use rakkan_format::{position, signs_coded, Channel, Code, Key, Pattern};
 
 /// SplitMix64, used only to draw test cases (independent of the code under test).
 struct Rng(u64);
@@ -65,6 +65,92 @@ fn embedding_is_deterministic() {
         assert_eq!(a, b);
         assert_ne!(a, img);
     }
+}
+
+/// The per-pixel embedding of `embed_coded` before it called the generated word function,
+/// kept as an independent reference: signs from `signs_coded`, positions from `position`,
+/// add and clamp in `i16`, pixel by pixel and channel by channel.
+#[allow(clippy::too_many_arguments)]
+fn embed_coded_reference(
+    key: &Key,
+    id: u32,
+    code: Code,
+    amplitude: u8,
+    pattern: Pattern,
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) {
+    let colours = match pattern.channel {
+        Channel::Blue => 2..3,
+        Channel::Luma => 0..3,
+    };
+    let s = signs_coded(key, id, code);
+    for y in 0..height {
+        for x in 0..width {
+            let d = s[position(x, y, pattern.chip)] * amplitude as i16;
+            for c in colours.clone() {
+                let i = (y * width + x) * channels + c;
+                pixels[i] = (pixels[i] as i16 + d).clamp(0, 255) as u8;
+            }
+        }
+    }
+}
+
+/// `embed_coded`, which runs the generated `tile_pattern_masked_word` on each word, equals
+/// the per-pixel reference byte for byte: random keys, IDs, both codes and channels, 3 to 6
+/// bytes per pixel (so the last word is partial for most sizes), chip sizes from 1 to 9 and
+/// one far larger than the image, amplitudes 0 to 255 with the extremes forced, sizes from
+/// 0 to 70 pixels a side, and content that is random or within 4 levels of 0 and 255.
+#[test]
+fn word_embedding_equals_the_per_pixel_reference() {
+    let mut rng = Rng(0x5eed_00e9);
+    let (mut cases, mut changed) = (0usize, 0usize);
+    for i in 0..3000 {
+        let key = Key::from_seed(NonZeroU32::new(rng.next() as u32 | 1).unwrap());
+        let id = rng.next() as u32;
+        let code = if rng.below(2) == 0 { Code::Plain } else { Code::Parity };
+        let channel = if rng.below(2) == 0 { Channel::Blue } else { Channel::Luma };
+        let channels = 3 + rng.below(4) as usize;
+        let chip = match rng.below(11) {
+            10 => usize::MAX,
+            c => 1 + c.min(8) as usize,
+        };
+        let amplitude = match i % 8 {
+            0 => 0,
+            1 => 255,
+            2 => 1,
+            _ => rng.below(256) as u8,
+        };
+        let (width, height) = (rng.below(71) as usize, rng.below(71) as usize);
+        let edges = rng.below(2) == 0;
+        let img: Vec<u8> = (0..width * height * channels)
+            .map(|_| {
+                let v = rng.next() as u8;
+                if !edges {
+                    v
+                } else if v & 0x80 == 0 {
+                    v & 3
+                } else {
+                    252 | (v & 3)
+                }
+            })
+            .collect();
+        let pattern = Pattern { chip, channel };
+        let mut expected = img.clone();
+        embed_coded_reference(&key, id, code, amplitude, pattern, &mut expected, width, height, channels);
+        let mut got = img.clone();
+        embed_coded(&key, id, code, amplitude, pattern, &mut got, width, height, channels);
+        assert_eq!(
+            got, expected,
+            "case {i}: {width}x{height}x{channels} chip {chip} {channel:?} {code:?} A {amplitude} id {id:#x}"
+        );
+        cases += 1;
+        changed += (got != img) as usize;
+    }
+    // The comparison must not be vacuous: most cases move some byte.
+    assert!(changed > cases / 2, "{changed} of {cases} cases changed the image");
 }
 
 const CHIPS: [usize; 4] = [1, 2, 4, 8];

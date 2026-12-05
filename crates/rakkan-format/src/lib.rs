@@ -324,6 +324,18 @@ pub fn signs_coded(key: &Key, id: u32, code: Code) -> [i16; 64] {
     s
 }
 
+/// The 64-bit pattern of [`signs_coded`] as two words, in the packing of the chips
+/// ([`Key::g0`], [`Key::g1`]): bit `31 − k` of the first word for `k < 32` and bit `63 − k`
+/// of the second otherwise is set exactly where `s_k = +1`, that is where `b_k ⊕ g_k = 0`.
+/// With `p = `[`packet_coded`]`(id, code)` it is `(¬(G0 ⊕ ⌊p / 2³²⌋), ¬(G1 ⊕ (p mod 2³²)))`.
+/// The embedding passes it to the generated `tile_pattern_masked_word`.
+///
+/// Hand-written (see PROVENANCE.md).
+pub fn pattern_words(key: &Key, id: u32, code: Code) -> (u32, u32) {
+    let p = packet_coded(id, code);
+    (!(key.g0 ^ (p >> 32) as u32), !(key.g1 ^ p as u32))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,6 +390,44 @@ mod tests {
         assert_eq!(key.g0, 0x5b8ee2c9);
         assert_eq!(key.g1, 0x41648457);
         assert_eq!(key.x32, 0xb66351fb);
+    }
+
+    /// Bit k of [`pattern_words`] (packed as the chips are) is set exactly where
+    /// [`signs_coded`] is +1, for every tile position, on 2,000 random keys and IDs and on
+    /// the PoC key, under both codes.
+    #[test]
+    fn pattern_words_are_the_positive_signs() {
+        // SplitMix64, only to draw inputs.
+        let mut state = 0x5eed_0070u64;
+        let mut next = || {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        };
+        let mut keys = vec![(Key::poc(), 0x1234_5678)];
+        for _ in 0..2000 {
+            let r = next();
+            keys.push((Key::from_seed(NonZeroU32::new(r as u32 | 1).unwrap()), (r >> 32) as u32));
+        }
+        let (mut plus, mut minus) = (0usize, 0usize);
+        for (key, id) in keys {
+            for code in [Code::Plain, Code::Parity] {
+                let (g0, g1) = pattern_words(&key, id, code);
+                let s = signs_coded(&key, id, code);
+                for (k, &sk) in s.iter().enumerate() {
+                    let bit = if k < 32 { (g0 >> (31 - k)) & 1 } else { (g1 >> (63 - k)) & 1 };
+                    assert_eq!(bit == 1, sk == 1, "key {:#x} id {id:#x} {code:?} k {k}", key.seed);
+                    if sk == 1 {
+                        plus += 1
+                    } else {
+                        minus += 1
+                    }
+                }
+            }
+        }
+        assert!(plus > 0 && minus > 0);
     }
 
     #[test]
