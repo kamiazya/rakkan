@@ -298,6 +298,9 @@ At `M` the resampled plane (683 × 512) has 79 % of the pixels of a 768 × 576 i
 
 - **`fixed`**: no detection and no `unknown` in the 15,202 unmarked trials of its 20 runs. The fair-coin expectation, from the bounds of today's levels (`1.55 · 10⁻⁵` per image at `M`, at most `6.2 · 10⁻⁵` at `H`), is at most 0.26.
 - **`native`**: 3 detections in the 20,308 unmarked trials of its 26 runs (at most 0.34 expected), all on one image, as in the first version of this record: synthetic image 15 of image seed `0x5eed92` at 768 × 576, read as the ID `0xECC63E9B` at the phase `(13, 6)`, under the bilinear 50 % downscale (one trial, which the standard run and the `--downscales` run both contain) and the Lanczos 50 % downscale. So it is 2 distinct trials on one image, both under conditions in which `native` reads no marked image. It was not investigated further. `--fixed-px` reads that image's downscales on another plane, and did not pass on it.
+
+  **Note added on 2026-12-05.** A later look at the same trials in `2026-12-05-level-m-image-15.md` found that the 2 distinct trials read one content word: the Lanczos 50 % downscale differs from the bilinear one in a single position, which the `t = 1` decoder corrects. The passing packet has smoothness 100, the smooth-packet mechanism of `2026-12-04-risky-ids.md`. The counts above are unchanged.
+
 - Two unmarked trials of M1 were `unknown` because no hypothesis was decodable, as in `2026-12-05-prestage-experiments.md`.
 
 ## 4. Against the decision guide

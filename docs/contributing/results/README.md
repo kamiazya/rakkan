@@ -50,6 +50,7 @@ Raw output is not committed; the commands in each report regenerate it. Commit h
 | [Key-free first stages measured](2026-12-05-prestage-experiments.md) | How many reads a decisive lattice stage at `H` and a chip grid estimated from the image would lose. |
 | [A rectangular lattice estimate for level `H`](2026-12-05-rect-lattice.md) | The lattice of 4 × 16 and 2 × 32 tiles estimated on the image as it is against the stretched plane, with rotations up to ±20°, at the same hypothesis budget. |
 | [Fixing the pixel count of one side](2026-12-05-fixed-pixels.md) | Embedding on a canvas whose shorter side is fixed and reading after a resize to it, at levels `M` and `H`; JPEG block edges left out of the chip-grid statistic. |
+| [The unmarked pass on synthetic image 15](2026-12-05-level-m-image-15.md) | Why level `M` read an ID on one unmarked image under 50 % downscales (one smooth content word, the smooth-packet mechanism), and the unmarked rate on 16,900 more images under the same conditions. |
 
 ## Reproducing a report with the current harness
 
