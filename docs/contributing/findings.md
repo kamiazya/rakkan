@@ -42,7 +42,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 | 3 | F-087 Log-polar candidates | +9 net of 7,140 reads for +4–7 % time, one read lost | opt-in options for the accuracy end come back (F-150, F-149): it adds no hypothesis, so it fits any `ε` |
 | 4 | F-118 Peak voting inside the windows | 4 previously-read trials lost | opt-in options may lose reads if reported (F-149): 13 more net reads than the adopted combination, +4 % time |
 | 5 | F-121 Two-stage scale reader at `H` | 1.9 · 10⁻⁴ per unread image, 18 times the time on unread images | a use accepts `ε ≥ 1.9 · 10⁻⁴` (the evidence example at 10⁻³ takes it); +11 of 400 real downscales |
-| 6 | F-142 Chip grid estimated from the image | measured: at `M` the estimate loses up to 34 % of reads (the JPEG block grid pulls it); at `H` two offsets per axis lose 0–0.43 % (2.3 % on periodic textures) | an estimate that resists the JPEG grid: `M` at `t = 1` would drop to 9.7 · 10⁻⁷ per image |
+| 6 | F-142 Chip grid estimated from the image | measured: at `M` the estimate loses up to 34 % of reads (the JPEG block grid pulls it); at `H` two offsets per axis lose 0–0.43 % (2.3 % on periodic textures); a statistic without the JPEG block edges removes the pull but loses up to 31.6 % of periodic reads (F-156) | an estimate that resists the JPEG grid: `M` at `t = 1` would drop to 9.7 · 10⁻⁷ per image |
 | 7 | F-079 Scale search at `M` (70 factors) | bound 70 times, time about 80 times, fails at phone sizes | images of about 512 pixels, `ε ≥ 1.1 · 10⁻³`, and time to spare |
 | 8 | F-128 Masks read with `highpass` | the levels read with `wiener`, which cancels the gain | content is mostly periodic textures at `M` (+12 of 1,500 trials), or a detector without inverse-variance weighting |
 | 9 | F-064, F-067 The third shape 2 × 32 (768 formats) | decided on 2026-12-05 not to add it as a format: with the direct estimate (F-154) it reads `H`'s distortions on generated images, but still reads 18–36 points less than 8 × 8 on photographs | 2 × 32 is used at `L` only, or the read on photographs improves |
@@ -1310,6 +1310,7 @@ Proposals derived from the records without reading an image. Their bounds are de
 | F-146 | The crop offset from the tile phase | derived | not measured | a short experiment |
 | F-147 | An aspect or size field in the packet | derived | pending | crop detection becomes a goal |
 | F-148 | Rectangular symbols in 2-D barcode standards | recorded, conjectured | n/a | n/a |
+| F-156 | A fixed pixel count for the shorter side | derived; measured (generated images and photographs, `M`; photographs, `H`) | not adopted (harness option); pending: margin not yet set | the margin |
 
 ### F-141 `H`'s lattice stage made decisive
 - **Statement.** Searching only the top-ranked map (or the identity and the top map) instead of the identity, two maps and the homography divides `H`'s hypotheses by 2 to 4 and changes nothing at `L` and `M`; its misses cost reads only (the stage is key-free).
@@ -1374,6 +1375,14 @@ Proposals derived from the records without reading an image. Their bounds are de
 - **Evidence.** `docs/contributing/results/2026-12-05-rect-symbols.md`.
 - **Preconditions.** Secondary sources only. **Revisit if:** the standards' texts are read.
 - **Adoption reason.** n/a (comparison).
+
+### F-156 A fixed pixel count for the shorter side
+- **Statement.** Embedding on a canvas whose shorter side is `P` pixels (the change resized to the image) and reading after resizing the image to that side gives the reader the scale of every uniform resize and the phase of every uncropped image (one hypothesis), and loses every cut of the fixed side larger than about `c / 2` canvas pixels, centred crops included; a crop of the longer side alone (a centred square from a landscape image) keeps the scale. Leaving the JPEG block edges out of the chip-grid statistic (`j`) removes the JPEG grid's pull on the offset estimate, but not the loss of reads on periodic textures.
+- **Status** proved (the canvas coordinates and the hypothesis classes, derived); measured at `M` on 100 synthetic and 100 periodic images and 22 photographs at 768 × 576 and 512 × 512, and at `H` on the photographs at 768 × 576: resizes read as is 0 → 146–200 of 200 (34–35 of 44 photographs), downscales 0 → 543–641 of 800 (117–120 of 176), centred crops 132–200 → 0 of 200 (28–32 → 0 of 44), all significant by image; at 768 × 576 the photographs lose 26 of 198 untouched and 28 of 166 shifted trials (six images); one hypothesis per image loses at most 0.68 % of the uncropped reads on synthetic images and photographs and 0.64–6.71 % on periodic ones; at `H` one phase per map (`C ≤ 4`) loses no uncropped read of the photographs; `j` loses up to 31.6 % (one offset per axis) and 8.8 % (two) of some set's reads; no unmarked pass with `--fixed-px` in 15,202 trials · **Adoption** not adopted (harness option `--fixed-px`, off by default); the plan's 1 % criterion is not met, and under the significance criterion of 2026-12-05 the non-inferiority verdicts are pending: margin not yet set
+- **Example.** `M`, `P = 512`: `C` from 1,024 to 1 for uniform resizes without a crop (`1.5 · 10⁻⁸` per image at `t = 1`), at the price of the centred crops.
+- **Evidence.** `docs/contributing/results/2026-12-05-fixed-pixels.md` §2–4.
+- **Preconditions.** Levels `M` and `H`, `c = 4`, `P = 512`, the shorter side fixed (decided on 2026-12-05), landscape images of 768 × 576 and squares of 512 × 512; `H` on 22 photographs only. **Revisit if:** the non-inferiority margin is set, the losses on six photographs at 768 × 576 are explained, or uniform downscales matter more than centred crops for a use.
+- **Adoption reason.** not adopted: periodic textures lose up to 6.71 % with one hypothesis, above the planned 1 %, and centred crops are lost at every level; the margin is an open decision.
 
 ## 14. Error budget and policy decisions
 

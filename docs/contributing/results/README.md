@@ -49,6 +49,7 @@ Raw output is not committed; the commands in each report regenerate it. Commit h
 | [Reviewing "no header"](2026-12-05-header-review.md) | A design note: what a header would gain and cost under the bound of a key-free first stage. |
 | [Key-free first stages measured](2026-12-05-prestage-experiments.md) | How many reads a decisive lattice stage at `H` and a chip grid estimated from the image would lose. |
 | [A rectangular lattice estimate for level `H`](2026-12-05-rect-lattice.md) | The lattice of 4 × 16 and 2 × 32 tiles estimated on the image as it is against the stretched plane, with rotations up to ±20°, at the same hypothesis budget. |
+| [Fixing the pixel count of one side](2026-12-05-fixed-pixels.md) | Embedding on a canvas whose shorter side is fixed and reading after a resize to it, at levels `M` and `H`; JPEG block edges left out of the chip-grid statistic. |
 
 ## Reproducing a report with the current harness
 

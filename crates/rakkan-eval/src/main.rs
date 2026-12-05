@@ -62,7 +62,7 @@ usage: rakkan-eval (--synthetic COUNT [--size PX] [--image-seed HEX] | --periodi
                    [--scale-window PX] [--sync-scales MIN,MAX] [--sync-dense]
                    [--sync-harmonic] [--sync-vote] [--embed-seed HEX] [--detect-seed HEX]
                    [--rotscale] [--embed-channel blue|luma] [--colour-shifts] [--write-sources]
-                   [--shifts] [--chip-grid]
+                   [--shifts] [--chip-grid] [--fixed-px P]
 
 Without options, the embedding and the detection are those of level L (the default): a run with none of the flags --level stands for is the same as --level L, and
 each of those flags that is not given takes the value of level L. --legacy selects the
@@ -197,9 +197,17 @@ plain packet of spec sections 3 to 6 instead.
   --chip-grid        an experiment, in no level (docs/contributing/results/2026-12-05-prestage-experiments.md):
                      record per trial, for every map the search undid (the identity, each
                      estimated map, the homography), the mean squared difference of the
-                     prefiltered plane between neighbouring columns (rows) per x mod c (y mod c);
-                     computed without the key; not with --scale-search, --scale-fallback or
-                     --any-level";
+                     prefiltered plane between neighbouring columns (rows) per x mod c (y mod c),
+                     and per x mod lcm(c, 8) (y mod lcm(c, 8)); computed without the key; also
+                     writes the detection time (detect_ms); not with --scale-search,
+                     --scale-fallback or --any-level
+  --fixed-px P       an experiment, in no level (docs/contributing/results/2026-12-05-fixed-pixels.md): embed on a
+                     grey canvas whose shorter side is P pixels and add the change, resized to the
+                     image (Triangle), so that the tile is a fixed share of the shorter side; detect
+                     after resizing the image so that its shorter side is P (one scale factor of
+                     the scale search); with --chip-grid, the statistic is taken on that plane;
+                     not with --scale-search, --scale-fallback, --any-level, --masking,
+                     --embed-channel or --flips";
 
 // ---------------------------------------------------------------------------------------
 // Image sources
@@ -1123,6 +1131,39 @@ fn fit(img: &RgbImage, w: u32, h: u32) -> RgbImage {
     imageops::crop_imm(&scaled, (sw - w) / 2, (sh - h) / 2, w, h).to_image()
 }
 
+/// `--fixed-px P`: the size with the shorter side `p` and the other side scaled with it and
+/// rounded (at least 1), and the factor `s` that maps it to `w × h` (`s = min(w, h) / p`).
+fn fixed_dims(w: usize, h: usize, p: usize) -> (f64, usize, usize) {
+    let s = w.min(h) as f64 / p as f64;
+    (s, ((w as f64 / s).round() as usize).max(1), ((h as f64 / s).round() as usize).max(1))
+}
+
+/// `--fixed-px P` (`docs/contributing/results/2026-12-05-fixed-pixels.md`): [`embed_coded`] on a grey canvas
+/// of [`fixed_dims`], whose change (exactly `±a` per channel, since 128 ± `a` never clamps)
+/// is resized to the image with [`RESIZE_FILTER`] in `f32`, added and rounded. Without a
+/// change of size this is `embed_coded` on the image itself.
+fn embed_fixed(key: &Key, id: u32, code: Code, a: u8, pattern: Pattern, img: &RgbImage, p: usize) -> RgbImage {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let (_, cw, ch) = fixed_dims(w, h, p);
+    let mut out = img.clone();
+    if (cw, ch) == (w, h) {
+        embed_coded(key, id, code, a, pattern, &mut out, w, h, 3);
+        return out;
+    }
+    let mut canvas = RgbImage::from_pixel(cw as u32, ch as u32, image::Rgb([128; 3]));
+    embed_coded(key, id, code, a, pattern, &mut canvas, cw, ch, 3);
+    // Values in [0, 1], as the resize of an `f32` image clamps there; the filter's weights
+    // are not negative, so nothing is clamped.
+    let unit = image::Rgb32FImage::from_fn(cw as u32, ch as u32, |x, y| image::Rgb(canvas.get_pixel(x, y).0.map(|v| v as f32 / 255.0)));
+    let change = imageops::resize(&unit, w as u32, h as u32, RESIZE_FILTER);
+    for (px, d) in out.pixels_mut().zip(change.pixels()) {
+        for k in 0..3 {
+            px.0[k] = (px.0[k] as f32 + d.0[k] * 255.0 - 128.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
 /// Parses `WxH` (or `W×H`) with both sides from 8 to 65,535 (the JPEG limit).
 fn parse_dims(s: &str) -> Result<(u32, u32), String> {
     let (a, b) = s.split_once(['x', '×']).ok_or(format!("--fit {s}: expected WxH"))?;
@@ -1154,8 +1195,8 @@ struct Trial {
     attack_map: Option<[f64; 4]>,
     /// With `--sync`: the estimated maps, best first; written then.
     estimates: Option<Vec<Estimate>>,
-    /// Detection time in milliseconds; written with `--geometric` or `--sync` (and, as
-    /// `detect_ms`, with a scale search).
+    /// Detection time in milliseconds; written with `--geometric`, `--sync` or `--chip-grid`
+    /// (and, as `detect_ms`, with a scale search). With `--fixed-px` it includes the resize.
     elapsed_ms: f64,
     /// With `--sync-diagnose`: the JSON object of [`diagnosis_json`].
     diagnosis: Option<String>,
@@ -1234,6 +1275,8 @@ struct Embedding {
     decoder: Option<Decoder>,
     /// `--fit`: the size every source image is brought to by [`fit`] before embedding.
     fit: Option<(u32, u32)>,
+    /// `--fixed-px`: embed by [`embed_fixed`] and detect after resizing to [`fixed_dims`].
+    fixed_px: Option<usize>,
 }
 
 /// What the harness runs besides the embedding: the conditions and the detector options
@@ -1330,6 +1373,11 @@ fn run_image(
     // The search of the options on one image, without the second stage of `--scale-fallback`.
     let primary = |out: &RgbImage, plane: &[u8]| -> (Detection, Option<Vec<Estimate>>) {
         let (wu, hu) = (out.width() as usize, out.height() as usize);
+        if let Some(p) = embedding.fixed_px {
+            let (s, _, _) = fixed_dims(wu, hu, p);
+            let (d, e) = scaled_search(key, plane, wu, hu, pattern.chip, &[s], filter, embedding.decoder.as_ref(), sync.as_ref(), None);
+            return (d, sync.is_some().then_some(e));
+        }
         match (scales, &embedding.decoder, &sync) {
             _ if any_level => {
                 let (d, e) = detect_any_level(key, out.as_raw(), wu, hu, 3);
@@ -1350,6 +1398,9 @@ fn run_image(
     let (w, h) = (src.image.width() as usize, src.image.height() as usize);
     let code = embedding.decoder.as_ref().map_or(Code::Plain, Decoder::code);
     let uniform = |a: u8| {
+        if let Some(p) = embedding.fixed_px {
+            return embed_fixed(embed_key, id, code, a, pattern, &src.image, p);
+        }
         let mut marked = src.image.clone();
         embed_coded(embed_key, id, code, a, pattern, &mut marked, w, h, 3);
         marked
@@ -1457,7 +1508,15 @@ fn run_image(
                 (true, Some(sync)) => Some(diagnosis_json(&plane, wu, hu, pattern.chip, sync, attack_map.unwrap_or(rakkan_detect::IDENTITY))),
                 _ => None,
             };
-            let chip_grid = grid.then(|| chip_grid(&plane, wu, hu, pattern.chip, filter, sync.as_ref(), estimates.as_deref().unwrap_or(&[])));
+            let chip_grid = grid.then(|| {
+                let est = estimates.as_deref().unwrap_or(&[]);
+                match embedding.fixed_px.map(|p| fixed_dims(wu, hu, p)) {
+                    Some((_, nw, nh)) if (nw, nh) != (wu, hu) => {
+                        chip_grid(&rakkan_detect::resample(&plane, wu, hu, nw, nh), nw, nh, pattern.chip, filter, sync.as_ref(), est)
+                    }
+                    _ => chip_grid(&plane, wu, hu, pattern.chip, filter, sync.as_ref(), est),
+                }
+            });
             let smooth = drop_smooth.map(|_| {
                 let of = |p: &Passing| smoothness(packet_coded(p.id, code) ^ ((key.g0 as u64) << 32 | key.g1 as u64));
                 (detection.passing.iter().map(of).collect(), dropped.iter().map(|p| (*p, of(p))).collect())
@@ -1577,6 +1636,11 @@ struct ChipGrid {
     cols: Vec<f64>,
     /// The same between neighbouring rows, per `y mod c`.
     rows: Vec<f64>,
+    /// `cols` and `rows` per `x mod m` and `y mod m` with `m = lcm(c, 8)`, so that the
+    /// differences across the JPEG block edges (`x ≡ 0 mod 8`) can be told apart
+    /// (`docs/contributing/results/2026-12-05-fixed-pixels.md`).
+    cols8: Vec<f64>,
+    rows8: Vec<f64>,
 }
 
 /// `--chip-grid` (`docs/contributing/results/2026-12-05-prestage-experiments.md`): [`ChipGrid`] of every plane
@@ -1586,22 +1650,27 @@ struct ChipGrid {
 fn chip_grid(plane: &[u8], w: usize, h: usize, chip: usize, filter: Prefilter, sync: Option<&Sync>, estimates: &[Estimate]) -> Vec<ChipGrid> {
     let energies = |p: &[u8], w: usize, h: usize, map: [f64; 4]| {
         let q = rakkan_detect::prefilter(p, w, h, chip, filter);
+        let m = (1..=8).map(|k| chip * k).find(|v| v % 8 == 0).unwrap_or(8 * chip);
         let (mut cols, mut rows) = (vec![(0.0, 0usize); chip], vec![(0.0, 0usize); chip]);
+        let (mut cols8, mut rows8) = (vec![(0.0, 0usize); m], vec![(0.0, 0usize); m]);
+        let add = |e: &mut (f64, usize), d: f64| *e = (e.0 + d, e.1 + 1);
         for y in 0..h {
             for x in 0..w {
                 let v = q[y * w + x];
                 if x >= 1 {
-                    let e = &mut cols[x % chip];
-                    *e = (e.0 + (v - q[y * w + x - 1]).powi(2), e.1 + 1);
+                    let d = (v - q[y * w + x - 1]).powi(2);
+                    add(&mut cols[x % chip], d);
+                    add(&mut cols8[x % m], d);
                 }
                 if y >= 1 {
-                    let e = &mut rows[y % chip];
-                    *e = (e.0 + (v - q[(y - 1) * w + x]).powi(2), e.1 + 1);
+                    let d = (v - q[(y - 1) * w + x]).powi(2);
+                    add(&mut rows[y % chip], d);
+                    add(&mut rows8[y % m], d);
                 }
             }
         }
         let mean = |v: Vec<(f64, usize)>| v.into_iter().map(|(s, n)| s / n.max(1) as f64).collect();
-        ChipGrid { map, cols: mean(cols), rows: mean(rows) }
+        ChipGrid { map, cols: mean(cols), rows: mean(rows), cols8: mean(cols8), rows8: mean(rows8) }
     };
     let mut out = vec![energies(plane, w, h, rakkan_detect::IDENTITY)];
     let Some(sync) = sync else { return out };
@@ -1663,7 +1732,7 @@ fn trial_json(t: &Trial, images: &[ImageRecord]) -> String {
     if let Some(m) = t.attack_map {
         let _ = write!(extra, ",\"attack_map\":{}", map_json(m));
     }
-    if t.detect_ms.is_none() && (t.attack_map.is_some() || t.estimates.is_some()) {
+    if t.detect_ms.is_none() && (t.attack_map.is_some() || t.estimates.is_some() || t.chip_grid.is_some()) {
         let _ = write!(extra, ",\"detect_ms\":{:.1}", t.elapsed_ms);
     }
     if let Some(diag) = &t.diagnosis {
@@ -1681,7 +1750,14 @@ fn trial_json(t: &Trial, images: &[ImageRecord]) -> String {
             .iter()
             .map(|g| {
                 let join = |e: &[f64]| e.iter().map(f64::to_string).collect::<Vec<_>>().join(",");
-                format!("{{\"map\":{},\"cols\":[{}],\"rows\":[{}]}}", map_json(g.map), join(&g.cols), join(&g.rows))
+                format!(
+                    "{{\"map\":{},\"cols\":[{}],\"rows\":[{}],\"cols8\":[{}],\"rows8\":[{}]}}",
+                    map_json(g.map),
+                    join(&g.cols),
+                    join(&g.rows),
+                    join(&g.cols8),
+                    join(&g.rows8)
+                )
             })
             .collect();
         let _ = write!(extra, ",\"chip_grid\":[{}]", list.join(","));
@@ -2068,8 +2144,16 @@ also followed by JPEG 75 with 4:2:0"
         let _ = writeln!(
             out,
             "- Chip-grid statistic (experiment, `--chip-grid`): per trial and searched map, the mean squared difference of the \
-prefiltered plane between neighbouring columns (rows) per x mod c (y mod c), in `chip_grid` of trials.jsonl; computed without \
-the key"
+prefiltered plane between neighbouring columns (rows) per x mod c (y mod c), and per x mod lcm(c, 8) (y mod lcm(c, 8)), in \
+`chip_grid` of trials.jsonl; computed without the key"
+        );
+    }
+    if let Some(p) = embedding.fixed_px {
+        let _ = writeln!(
+            out,
+            "- Fixed pixels (experiment, `--fixed-px {p}`): embedded on a grey canvas whose shorter side is {p} pixels, the change \
+resized to the image (Triangle) and added; detected after resizing the image so that its shorter side is {p} (one factor of \
+the scale search)"
         );
     }
     if let Some(equal) = embedding.equal {
@@ -2604,8 +2688,28 @@ fn run() -> Result<(), String> {
     // Without --code and --correct, `--legacy` and masking keep the check of section 6.
     let coded = args.iter().any(|a| a == "--code") || correct.is_some() || base_code.is_some();
     let decoder = coded.then(|| Decoder::new(code, correct.unwrap_or(base_code.map_or(0, Level::max_errors))));
-    let embedding =
-        Embedding { amplitudes, masking, equal, channel: embed_channel, ssim: args.iter().any(|a| a == "--ssim"), decoder, fit: fit_dims };
+    let fixed_px = match get("--fixed-px") {
+        None => None,
+        Some(s) => match s.parse::<usize>() {
+            Ok(p) if p >= 64 => Some(p),
+            _ => return Err(format!("--fixed-px {s}: expected at least 64 pixels")),
+        },
+    };
+    if fixed_px.is_some()
+        && (scales.is_some() || fallback.is_some() || masking.is_some() || embed_channel.is_some() || flips || args.iter().any(|a| a == "--any-level"))
+    {
+        return Err("--fixed-px is not implemented with --scale-search, --scale-fallback, --any-level, --masking, --embed-channel or --flips".into());
+    }
+    let embedding = Embedding {
+        amplitudes,
+        masking,
+        equal,
+        channel: embed_channel,
+        ssim: args.iter().any(|a| a == "--ssim"),
+        decoder,
+        fit: fit_dims,
+        fixed_px,
+    };
 
     // `--embed-seed` and `--detect-seed`: keys from raw seeds, for marks of one seed read with
     // another (`docs/contributing/results/2026-12-03-format-seeds.md`); either defaults to `rakkan-poc`.
@@ -2972,6 +3076,45 @@ mod tests {
         }
         let names: std::collections::BTreeSet<String> = SHIFT_TRANSFORMS.iter().map(|t| t.name()).collect();
         assert_eq!(names.len(), SHIFT_TRANSFORMS.len());
+    }
+
+    /// `--fixed-px`: a mark embedded on a canvas whose shorter side is 192 pixels, in a
+    /// 384 × 288 image, is read after the image is resized so that its shorter side is 192
+    /// again, with a passing hypothesis at the phase (0, 0), also after a 75 % downscale; the
+    /// unmarked image is not detected. `--chip-grid` also gives the energies per `x mod 8`,
+    /// whose sums per `x mod 4` are those per `x mod c`.
+    #[test]
+    fn fixed_pixels_read_at_the_canvas_phase_after_a_downscale() {
+        let key = Key::poc();
+        let (_, img) = synthetic(DEFAULT_IMAGE_SEED, 1, 384);
+        let img = imageops::crop_imm(&img, 0, 0, 384, 288).to_image();
+        assert_eq!(fixed_dims(384, 288, 192), (1.5, 256, 192));
+        assert_eq!(fixed_dims(288, 384, 192), (1.5, 192, 256));
+        assert_eq!(fixed_dims(384, 288, 288), (1.0, 384, 288));
+        let pattern = Level::M.pattern();
+        let marked = embed_fixed(&key, 0xC0FFEE, Code::Parity, 2, pattern, &img, 192);
+        let dec = Decoder::new(Code::Parity, 1);
+        let read = |i: &RgbImage| {
+            let (w, h) = (i.width() as usize, i.height() as usize);
+            let (s, _, _) = fixed_dims(w, h, 192);
+            detect_scaled_with(&key, &pattern.channel.plane(i.as_raw(), 3), w, h, 4, &[s], Prefilter::Wiener, Some(&dec), None).0
+        };
+        for t in [Transform::None, Transform::Resize(75, false)] {
+            let (out, _) = t.apply(&marked).unwrap();
+            let d = read(&out);
+            assert_eq!(d.decide(0.0), Decision::Detected(0xC0FFEE), "{}", t.name());
+            assert!(d.passing.iter().any(|p| (p.dx, p.dy) == (0, 0)), "{}: {:?}", t.name(), d.passing);
+        }
+        assert!(!matches!(read(&img).decide(0.0), Decision::Detected(_)));
+        let plane = pattern.channel.plane(marked.as_raw(), 3);
+        let g = &chip_grid(&plane, 384, 288, 4, Prefilter::Wiener, None, &[])[0];
+        assert_eq!((g.cols8.len(), g.rows8.len()), (8, 8));
+        for r in 0..4 {
+            let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(1.0);
+            // Columns 1..384: residues 1..7 have 48 differences each, residue 0 has 47.
+            let pooled = (g.cols8[r] * if r == 0 { 47.0 } else { 48.0 } + g.cols8[r + 4] * 48.0) / if r == 0 { 95.0 } else { 96.0 };
+            assert!(near(pooled, g.cols[r]), "{r}: {pooled} {}", g.cols[r]);
+        }
     }
 
     /// Every level reads its own embedding, and detection without the level reads it too;
