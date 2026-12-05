@@ -23,6 +23,16 @@
 //!       rotations, stretches, a keystone, downscales and JPEG. MAPS `stretch` (default)
 //!       uses the estimated maps as they are, `frame` puts each in the tile's own frame
 //!       ([`tile_frame`]). Unmarked images and marks of other shapes are read as well.
+//!   rakkan-tiles rect DIR OUT [IDS] [THREADS] [SHAPES]
+//!       `docs/contributing/results/2026-12-05-rect-lattice.md`: level `H` with the global
+//!       maps estimated on the stretched plane (`frame`) and directly on the plane as it is
+//!       ([`rect_estimate`]), for
+//!       each rectangle of SHAPES (default `8x8,4x16,2x32`; a square is read with the
+//!       library's estimate), under [`RECT_CONDS`]; marks of member 1 read by member 1,
+//!       unmarked images by members 0 and 1. Writes OUT/reads.jsonl and the paired
+//!       comparison, the errors of the estimate, false detections and times to OUT/summary.md.
+//!   rakkan-tiles rect-summary OUT [SHAPES]
+//!       Writes OUT/summary.md of `rect` again from OUT/reads.jsonl.
 //!   rakkan-tiles fp DIR OUT LEVEL [THREADS] [SHAPES]
 //!       False detections by reader shape: every PNG of DIR, unmarked, under none and JPEG 75
 //!       (at `H`: none and +3° with JPEG 75), read by all 256 family members with every shape
@@ -92,8 +102,8 @@ use image::imageops::{self, FilterType};
 use image::{ImageFormat, RgbImage};
 use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
 use rakkan_detect::{
-    estimate, estimate_homography, prefilter, resample, syndrome, warp, warp_homography, Decision, Decoder, Detection, Homography, LevelDetector, Passing, Prefilter, Sync as SyncParams,
-    IDENTITY,
+    drop_sublattices, estimate, estimate_homography, lattices, prefilter, resample, same_map, syndrome, vote_bases, warp, warp_homography, Autocorrelation, Decision, Decoder, Detection,
+    Estimate, Homography, LevelDetector, Passing, Prefilter, Spectrum, Sync as SyncParams, CORE_MIN_SCALE, IDENTITY,
 };
 use rakkan_format::{packet_coded, signs_coded, Channel, Code, Key, Level};
 use std::collections::BTreeMap;
@@ -872,6 +882,14 @@ fn stretch(s: Shape) -> (f64, f64) {
 /// library's. With `frame`, each map is then put in the tile's own frame ([`tile_frame`]).
 /// The key and the ID are not looked at.
 fn sync_maps(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, sync: &SyncParams, frame: bool) -> (Vec<[f64; 4]>, Option<Homography>) {
+    sync_maps_with(plane, width, height, chip, shape, sync, frame, false)
+}
+
+/// [`sync_maps`]; with `direct`, the maps are those of [`rect_estimate`] on the plane as it
+/// is (in the tile's frame by construction) and only the homography comes from the stretched
+/// plane (put in the tile's frame if `frame`).
+#[allow(clippy::too_many_arguments)]
+fn sync_maps_with(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, sync: &SyncParams, frame: bool, direct: bool) -> (Vec<[f64; 4]>, Option<Homography>) {
     let (nx, ny) = stretch(shape);
     let (sw, sh_) = (((width as f64 * nx).round() as usize).max(1), ((height as f64 * ny).round() as usize).max(1));
     let owned;
@@ -882,10 +900,10 @@ fn sync_maps(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shap
         &owned[..]
     };
     let (ex, ey) = (sw as f64 / width as f64, sh_ as f64 / height as f64);
-    let back = |m: [f64; 4]| [m[0] * nx / ex, m[1] * ny / ex, m[2] * nx / ey, m[3] * ny / ey];
+    let back = |m: [f64; 4]| from_stretched(m, (nx, ny), (ex, ey));
     let b0 = ((shape.w * chip) as f64, (shape.h * chip) as f64);
     let fix = |m: [f64; 4]| if frame { tile_frame(m, b0) } else { m };
-    let maps = estimate(p, sw, sh_, chip, sync).iter().map(|e| fix(back(e.map))).collect();
+    let maps = if direct { rect_estimate(plane, width, height, chip, shape, sync) } else { estimate(p, sw, sh_, chip, sync).iter().map(|e| fix(back(e.map))).collect() };
     let hom = estimate_homography(p, sw, sh_, chip, sync).1.map(|h| {
         let a = back(h.a);
         let g = [h.g[0] * nx, h.g[1] * ny];
@@ -900,6 +918,15 @@ fn sync_maps(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shap
         Homography { a: f, g: [v[0] * g[0] + v[2] * g[1], v[1] * g[0] + v[3] * g[1]] }
     });
     (maps, hom)
+}
+
+/// A map `M'` estimated on the plane stretched by `S = diag(ex, ey)` (the stretch applied),
+/// for the tile normalized by `S₀ = diag(nx, ny)` ([`stretch`]), taken back to the plane as it
+/// is: `M = S⁻¹ M' S₀`, entry by entry `[a' nx / ex, b' ny / ex, c' nx / ey, d' ny / ey]`.
+/// With `S = S₀ = 8 D⁻¹`, `D = diag(w, h)`, this is `M = D M' D⁻¹`: `b'` is multiplied by
+/// `w / h` and `c'` by `h / w` (`docs/contributing/results/2026-12-05-rect-lattice.md`, section 1).
+fn from_stretched(m: [f64; 4], (nx, ny): (f64, f64), (ex, ey): (f64, f64)) -> [f64; 4] {
+    [m[0] * nx / ex, m[1] * ny / ex, m[2] * nx / ey, m[3] * ny / ey]
 }
 
 /// The map `M` with its lattice `M · B₀ · Z²` (`B₀ = diag(b₀)`, the tile's sides in pixels)
@@ -958,7 +985,12 @@ fn tile_frame(m: [f64; 4], b0: (f64, f64)) -> [f64; 4] {
 /// readers of the shape) with its map.
 #[allow(clippy::too_many_arguments)]
 fn sync_sums(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, window: Window, sync: &SyncParams, frame: bool) -> Vec<([f64; 4], Vec<PhaseSums>)> {
-    let (maps, hom) = sync_maps(plane, width, height, chip, shape, sync, frame);
+    sums_under(plane, width, height, chip, shape, window, sync_maps(plane, width, height, chip, shape, sync, frame))
+}
+
+/// The phase sums of [`sync_sums`] under the given maps and homography.
+#[allow(clippy::too_many_arguments)]
+fn sums_under(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, window: Window, (maps, hom): (Vec<[f64; 4]>, Option<Homography>)) -> Vec<([f64; 4], Vec<PhaseSums>)> {
     let sums = |p: &[u8], w: usize, h: usize| phase_sums(&wiener(p, w, h, chip, shape, window), w, h, chip, shape);
     let mut out = vec![(IDENTITY, sums(plane, width, height))];
     for m in maps {
@@ -983,6 +1015,366 @@ fn sync_read(sums: &[([f64; 4], Vec<PhaseSums>)], key: &Key, shape: Shape, decod
         d.absorb(one, |p| Passing { map: *map, ..p });
     }
     d
+}
+
+// ---------------------------------------------------------------------------------------
+// Level `H`: the lattice of a rectangular tile estimated on the plane as it is
+
+/// Peaks taken from each part of an annulus, as the library's `PEAKS`.
+const RECT_PEAKS: usize = 8;
+/// Peaks of each annulus that span the bases of the vote, half the library's `VOTE_VECTORS`.
+const RECT_VOTE_VECTORS: usize = 16;
+/// As the library's `VOTE_POINTS` and `VOTED`.
+const RECT_VOTE_POINTS: usize = 256;
+const RECT_VOTED: usize = 8;
+
+/// The lattice basis `L = M B₀` in pixels of a map `M` (`B₀ = diag(b0)`), in the layout
+/// `[a, b, c, d]` of the maps: columns `(a, c)` and `(b, d)`.
+fn to_basis(m: [f64; 4], b0: (f64, f64)) -> [f64; 4] {
+    [m[0] * b0.0, m[1] * b0.1, m[2] * b0.0, m[3] * b0.1]
+}
+
+/// The map `M = L B₀⁻¹` of a basis `L` ([`to_basis`]).
+fn to_map(l: [f64; 4], b0: (f64, f64)) -> [f64; 4] {
+    [l[0] / b0.0, l[1] / b0.1, l[2] / b0.0, l[3] / b0.1]
+}
+
+fn det2(m: [f64; 4]) -> f64 {
+    m[0] * m[3] - m[1] * m[2]
+}
+
+/// The lattice points `n ≠ 0` of the basis `L` (one of each pair `±n`) with `|L n| ≤
+/// radius`. As the library's `lattice_points`, but each index is bounded by `radius` times
+/// the length of its row of `L⁻¹` (`|n_k| = |row_k(L⁻¹) · L n|`), which holds for a lattice of
+/// any shape; the library's bound assumes a near-square one.
+fn rect_points(l: [f64; 4], radius: f64) -> Vec<(f64, f64)> {
+    let d = det2(l);
+    if !(d.abs() > 1e-9) {
+        return Vec::new();
+    }
+    let (ri, rj) = ((radius * l[3].hypot(l[1]) / d.abs()) as i64, (radius * l[2].hypot(l[0]) / d.abs()) as i64);
+    let mut out = Vec::new();
+    for j in 0..=rj {
+        for i in -ri..=ri {
+            if j == 0 && i <= 0 {
+                continue;
+            }
+            let (x, y) = (l[0] * i as f64 + l[1] * j as f64, l[2] * i as f64 + l[3] * j as f64);
+            if x * x + y * y <= radius * radius {
+                out.push((i as f64, j as f64));
+            }
+        }
+    }
+    out
+}
+
+/// Bilinear interpolation of `r` between integer lags (the library's, which is private).
+fn interpolate(r: &Autocorrelation, x: f64, y: f64) -> Option<f64> {
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let (x0, y0) = (x0 as i64, y0 as i64);
+    let v = |dx, dy| r.at(x0 + dx, y0 + dy);
+    let top = v(0, 0)? * (1.0 - fx) + v(1, 0)? * fx;
+    let bottom = v(0, 1)? * (1.0 - fx) + v(1, 1)? * fx;
+    Some(top * (1.0 - fy) + bottom * fy)
+}
+
+/// The library's score for the basis `L`: the mean of `r` at the lattice points within
+/// `radius` ([`rect_points`]).
+fn rect_score(r: &Autocorrelation, l: [f64; 4], radius: f64) -> f64 {
+    let v: Vec<f64> = rect_points(l, radius).iter().filter_map(|&(i, j)| interpolate(r, l[0] * i + l[1] * j, l[2] * i + l[3] * j)).collect();
+    if v.is_empty() {
+        f64::NEG_INFINITY
+    } else {
+        v.iter().sum::<f64>() / v.len() as f64
+    }
+}
+
+/// The library's refinement (weighted least squares on the sub-pixel peaks near the lattice
+/// points, `L = (Σ w p nᵀ)(Σ w n nᵀ)⁻¹`, two passes per radius, the radius growing so that
+/// each step predicts the next peaks within the 3 × 3 of `peak_near`) for a basis whose
+/// vectors differ in length: first the shorter vector alone from its multiples (radius from
+/// 1.5 times its length up to `radius` in steps of its length), then both from every
+/// lattice point (radius from 1.5 times the longer vector's length in the same steps). Only
+/// the multiples of the shorter vector would lie within the library's starting radius, and
+/// the longer one's error times the number of short steps would leave the 3 × 3.
+fn rect_refine(r: &Autocorrelation, mut l: [f64; 4], radius: f64) -> Option<[f64; 4]> {
+    let col = |l: [f64; 4], k: usize| if k == 0 { (l[0], l[2]) } else { (l[1], l[3]) };
+    let len = |v: (f64, f64)| v.0.hypot(v.1);
+    let s = usize::from(len(col(l, 1)) < len(col(l, 0)));
+    let mut a = col(l, s);
+    let step = len(a);
+    if !(step > 0.5) {
+        return None;
+    }
+    let mut rad = (1.5 * step).min(radius);
+    loop {
+        for _ in 0..2 {
+            let (mut sw, mut sx, mut sy) = (0f64, 0f64, 0f64);
+            for k in 1..=(rad / len(a)) as i64 {
+                let k = k as f64;
+                let Some(((px, py), v)) = r.peak_near((k * a.0, k * a.1)) else { continue };
+                let w = v.max(0.0);
+                sw += w * k * k;
+                sx += w * k * px;
+                sy += w * k * py;
+            }
+            if !(sw > 0.0) {
+                return None;
+            }
+            a = (sx / sw, sy / sw);
+            if len(a) < 0.5 * step {
+                return None;
+            }
+        }
+        if rad >= radius {
+            break;
+        }
+        rad = (rad + step).min(radius);
+    }
+    if s == 0 {
+        (l[0], l[2]) = a;
+    } else {
+        (l[1], l[3]) = a;
+    }
+    if det2(l).abs() < 0.5 * len(col(l, 0)) * len(col(l, 1)) {
+        return None;
+    }
+    let mut rad = (1.5 * len(col(l, 1 - s))).min(radius);
+    loop {
+        for _ in 0..2 {
+            let (mut snn, mut spn) = ([0f64; 4], [0f64; 4]);
+            for (i, j) in rect_points(l, rad) {
+                let Some(((px, py), v)) = r.peak_near((l[0] * i + l[1] * j, l[2] * i + l[3] * j)) else { continue };
+                let w = v.max(0.0);
+                snn = [snn[0] + w * i * i, snn[1] + w * i * j, snn[2] + w * j * i, snn[3] + w * j * j];
+                spn = [spn[0] + w * px * i, spn[1] + w * px * j, spn[2] + w * py * i, spn[3] + w * py * j];
+            }
+            let d = det2(snn);
+            if !(d > 1e-12 * (snn[0] + snn[3]).powi(2)) {
+                return None;
+            }
+            let inv = [snn[3] / d, -snn[1] / d, -snn[2] / d, snn[0] / d];
+            l = [spn[0] * inv[0] + spn[1] * inv[2], spn[0] * inv[1] + spn[1] * inv[3], spn[2] * inv[0] + spn[3] * inv[2], spn[2] * inv[1] + spn[3] * inv[3]];
+            // A basis that the fit made nearly collinear (the pairs' rule of step 3) or shorter
+            // than a pixel spans no tile lattice.
+            let (u, v) = (col(l, 0), col(l, 1));
+            if det2(l).abs() < 0.5 * len(u) * len(v) || len(u).min(len(v)) < 1.0 {
+                return None;
+            }
+        }
+        if rad >= radius {
+            return Some(l);
+        }
+        rad = (rad + step).min(radius);
+    }
+}
+
+/// The library's range check in the tile's units: both columns of `M = L B₀⁻¹` of length in
+/// `[lo, hi]` and `det M` in `[lo², hi²]`.
+fn rect_in_range(l: [f64; 4], b0: (f64, f64), lo: f64, hi: f64) -> bool {
+    let m = to_map(l, b0);
+    let ok = |x: f64| x >= lo && x <= hi;
+    let d = det2(m);
+    ok(m[0].hypot(m[2])) && ok(m[1].hypot(m[3])) && d >= lo * lo && d <= hi * hi
+}
+
+/// The library's harmonic coverage for the tile of `s` with basis `L`: the share of the
+/// points `f = L⁻ᵀ n` of the reciprocal lattice with `|n₁| < w`, `|n₂| < h` (inside the first
+/// zero of the chip along each side; one of each pair `±n`) whose nearest bin of `spectrum`
+/// has a positive weight. For `w = h = 8` this is `rakkan_detect::harmonic_coverage`.
+fn rect_coverage(spectrum: &Spectrum, l: [f64; 4], s: Shape) -> f64 {
+    let d = det2(l);
+    if !(d.abs() > 1e-12) {
+        return 0.0;
+    }
+    let g = [l[3] / d, -l[2] / d, -l[1] / d, l[0] / d];
+    let (nx, ny) = (spectrum.nx as i64, spectrum.ny as i64);
+    let (mut hit, mut all) = (0usize, 0usize);
+    for j in 0..s.h as i64 {
+        for i in -(s.w as i64 - 1)..s.w as i64 {
+            if j == 0 && i <= 0 {
+                continue;
+            }
+            let (i, j) = (i as f64, j as f64);
+            let (fx, fy) = (g[0] * i + g[1] * j, g[2] * i + g[3] * j);
+            let kx = ((fx * nx as f64).round() as i64).rem_euclid(nx) as usize;
+            let ky = ((fy * ny as f64).round() as i64).rem_euclid(ny) as usize;
+            all += 1;
+            if spectrum.weights[ky * spectrum.nx + kx] > 0.0 {
+                hit += 1;
+            }
+        }
+    }
+    hit as f64 / all as f64
+}
+
+/// Level `H`'s global maps for a tile of `shape` from its lattice `M B₀ Z²` (`B₀ = diag(wc,
+/// hc)`) estimated on the plane as it is, in the tile's frame: the steps of
+/// `rakkan_detect::estimate` with the square `8c · Z²` replaced by `B₀ Z²`. For a square tile
+/// it is the library's estimate itself.
+///
+/// 1. The library's window, prefilter, whitened autocorrelation and spectrum
+///    (`rakkan_detect::lattices` called with an empty annulus, so that it only computes
+///    them), with lags up to `max(⌊min side / 3⌋, ⌈1.5 · max_scale · max(w, h) c⌉ + 2)`: the
+///    library's rule with the longer side in place of `8c`.
+/// 2. The local maxima of the autocorrelation; the [`RECT_PEAKS`] highest in the annulus of
+///    the shorter side `[min_scale, max_scale] · min(w, h) c ± 1` at or above
+///    `CORE_MIN_SCALE` of it and as many below, and the same for the longer side.
+/// 3. Every pair of a short and a long peak that is not nearly collinear spans a basis; it
+///    is reduced and oriented in the tile's frame ([`tile_frame`]), refined
+///    ([`rect_refine`]), kept if in range ([`rect_in_range`]) and scored ([`rect_score`]).
+///    With `sync.vote`, the lattices that `rakkan_detect::vote_bases` ranks highest (the
+///    [`RECT_VOTE_VECTORS`] highest peaks of each annulus span its bases, the
+///    [`RECT_VOTE_POINTS`] highest positive maxima vote), up to [`RECT_VOTED`] not refined
+///    above; with `sync.dense`, the index-2 superlattices twice and the library's
+///    `drop_sublattices`.
+/// 4. The library's selection: floors, the harmonic order ([`rect_coverage`]) with
+///    `sync.harmonic`, no map near the identity or a better one, and the place kept for the
+///    best map of the range of section 15.
+///
+/// The key and the ID are not looked at.
+fn rect_estimate(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, sync: &SyncParams) -> Vec<[f64; 4]> {
+    if shape.w == shape.h {
+        return estimate(plane, width, height, chip, sync).iter().map(|e| e.map).collect();
+    }
+    let b0 = ((shape.w * chip) as f64, (shape.h * chip) as f64);
+    let (short, long) = (b0.0.min(b0.1), b0.0.max(b0.1));
+    let (ww, wh) = (width.min(sync.window), height.min(sync.window));
+    let want = ((1.5 * sync.max_scale * long).ceil() as usize + 2).max(ww.min(wh) / 3);
+    let period = (8 * chip) as f64;
+    let probe = SyncParams { candidates: 1, min_scale: f64::INFINITY, max_scale: (want as f64 - 2.5) / (1.5 * period), vote: false, dense: false, harmonic: true, windows: 0, ..*sync };
+    let Some(lat) = lattices(plane, width, height, chip, &probe) else { return Vec::new() };
+    let r = &lat.autocorrelation;
+    let radius = r.max_lag as f64 - 2.0;
+    let (s_lo, s_hi) = (sync.min_scale, sync.max_scale);
+    let lo_all = s_lo * short - 1.0;
+    let l = r.max_lag as i64 - 1;
+    let mut maxima: Vec<(f64, i64, i64)> = Vec::new();
+    for dy in 0..=l {
+        for dx in -l..=l {
+            if dy == 0 && dx <= 0 {
+                continue;
+            }
+            let dist = ((dx * dx + dy * dy) as f64).sqrt();
+            if dist < lo_all || dist > radius {
+                continue;
+            }
+            let v = r.at(dx, dy).expect("within the range");
+            if (-1..=1).flat_map(|j| (-1..=1).map(move |i| (i, j))).filter(|&p| p != (0, 0)).all(|(i, j)| r.at(dx + i, dy + j).is_some_and(|n| v > n)) {
+                maxima.push((v, dx, dy));
+            }
+        }
+    }
+    maxima.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    let dist = |p: &(f64, i64, i64)| ((p.1 * p.1 + p.2 * p.2) as f64).sqrt();
+    let annulus = |side: f64, take_all: Option<usize>| -> Vec<(f64, i64, i64)> {
+        let (lo, hi, core_lo) = (s_lo * side - 1.0, s_hi * side + 1.0, CORE_MIN_SCALE.max(s_lo) * side - 1.0);
+        let inside = maxima.iter().filter(|p| dist(p) >= lo && dist(p) <= hi);
+        if let Some(n) = take_all {
+            return inside.take(n).copied().collect();
+        }
+        let (core, below): (Vec<_>, Vec<_>) = inside.partition(|p| dist(p) >= core_lo);
+        core.into_iter().take(RECT_PEAKS).chain(below.into_iter().take(RECT_PEAKS)).copied().collect()
+    };
+    let (sp, lp) = (annulus(short, None), annulus(long, None));
+    let same = |p: [f64; 4], q: [f64; 4]| same_map(to_map(p, b0), to_map(q, b0));
+    // The coarse basis comes from integer peaks, whose direction is too rough to reduce the
+    // longer vector against the shorter one; the refined basis is put in the tile's frame again.
+    // A coarse basis whose vectors lie outside the annuli (`[min_scale, max_scale]` times the
+    // tile's side ± 1 pixel; the index-2 superlattices of `dense` can) is not refined: the fit
+    // moves them by less than a pixel, and a short one makes the fit slow.
+    let coarse_in = |m: [f64; 4]| {
+        let l = to_basis(m, b0);
+        let ok = |x: f64, side: f64| x >= s_lo * side - 1.0 && x <= s_hi * side + 1.0;
+        ok(l[0].hypot(l[2]), b0.0) && ok(l[1].hypot(l[3]), b0.1)
+    };
+    let refine_in = |coarse: [f64; 4]| {
+        Some(coarse).filter(|&m| coarse_in(m))?;
+        rect_refine(r, to_basis(coarse, b0), radius)
+            .map(|l| to_basis(tile_frame(to_map(l, b0), b0), b0))
+            .filter(|&l| rect_in_range(l, b0, s_lo, s_hi))
+            .map(|l| Estimate { map: l, score: rect_score(r, l, radius) })
+    };
+    let mut found: Vec<Estimate> = Vec::new();
+    let mut coarse_maps: Vec<[f64; 4]> = Vec::new();
+    for &(_, ax, ay) in &sp {
+        for &(_, bx, by) in &lp {
+            let (a, b) = ((ax as f64, ay as f64), (bx as f64, by as f64));
+            if (a.0 * b.1 - a.1 * b.0).abs() < 0.5 * (a.0.hypot(a.1) * b.0.hypot(b.1)) {
+                continue;
+            }
+            let coarse = tile_frame(to_map([a.0, b.0, a.1, b.1], b0), b0);
+            coarse_maps.push(coarse);
+            found.extend(refine_in(coarse));
+        }
+    }
+    if sync.vote {
+        let vectors: Vec<_> = annulus(short, Some(RECT_VOTE_VECTORS)).into_iter().chain(annulus(long, Some(RECT_VOTE_VECTORS))).collect();
+        let points: Vec<_> = maxima.iter().filter(|p| p.0 > 0.0).take(RECT_VOTE_POINTS).copied().collect();
+        let voted = vote_bases(&vectors, &points, 1.0, lo_all, radius);
+        let near = |p: [f64; 4], q: [f64; 4]| p.iter().zip(&q).all(|(x, y)| (x - y).abs() < 0.02);
+        for coarse in voted.into_iter().map(|c| tile_frame(to_map(c, b0), b0)).filter(|c| !coarse_maps.iter().any(|d| near(*c, *d))).take(RECT_VOTED) {
+            if let Some(e) = refine_in(coarse) {
+                if !found.iter().any(|f| same(f.map, e.map)) {
+                    found.push(e);
+                }
+            }
+        }
+    }
+    if sync.dense {
+        let mut queue: Vec<[f64; 4]> = found.iter().map(|e| e.map).collect();
+        for _ in 0..2 {
+            let mut next = Vec::new();
+            for l in queue {
+                let (b1, b2) = ((l[0], l[2]), (l[1], l[3]));
+                let half = |v: (f64, f64)| (v.0 / 2.0, v.1 / 2.0);
+                let mid = half((b1.0 + b2.0, b1.1 + b2.1));
+                for (u, v) in [(half(b1), b2), (b1, half(b2)), (mid, b2)] {
+                    let Some(e) = refine_in(tile_frame(to_map([u.0, v.0, u.1, v.1], b0), b0)) else { continue };
+                    if !found.iter().any(|f| same(f.map, e.map)) {
+                        next.push(e.map);
+                        found.push(e);
+                    }
+                }
+            }
+            queue = next;
+        }
+    }
+    found.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.map.partial_cmp(&b.map).unwrap_or(core::cmp::Ordering::Equal)));
+    if sync.dense {
+        found = drop_sublattices(found, sync.min_relative_score);
+    }
+    // Step 4, as the library's `select_by`.
+    let floor = found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
+    let mut eligible: Vec<Estimate> = found.iter().take_while(|e| e.score >= floor).copied().collect();
+    if let (true, Some(spec)) = (sync.harmonic, &lat.spectrum) {
+        let mut keyed: Vec<(f64, usize, Estimate)> = eligible.iter().enumerate().map(|(i, e)| (rect_coverage(spec, e.map, shape), i, *e)).collect();
+        keyed.sort_by(|p, q| q.0.total_cmp(&p.0).then(p.1.cmp(&q.1)));
+        eligible = keyed.into_iter().map(|k| k.2).collect();
+    }
+    let mut out: Vec<[f64; 4]> = Vec::new();
+    for e in eligible {
+        let m = to_map(e.map, b0);
+        if !same_map(m, IDENTITY) && !out.iter().any(|o| same_map(*o, m)) && out.len() < sync.candidates {
+            out.push(m);
+        }
+    }
+    if s_lo < CORE_MIN_SCALE {
+        let core = |l: [f64; 4]| rect_in_range(l, b0, CORE_MIN_SCALE, s_hi);
+        if !out.iter().any(|&m| core(to_basis(m, b0))) {
+            let mut old = found.iter().filter(|e| core(e.map)).peekable();
+            let floor = old.peek().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
+            let reserved = old.take_while(|e| e.score >= floor).map(|e| to_map(e.map, b0)).find(|&m| !same_map(m, IDENTITY) && !out.iter().any(|o| same_map(*o, m)));
+            if let Some(m) = reserved {
+                if out.len() == sync.candidates {
+                    out.pop();
+                }
+                out.push(m);
+            }
+        }
+    }
+    out
 }
 
 /// A condition of the `sync` runs. Rotations and the keystone are applied to each colour
@@ -1298,6 +1690,381 @@ fn sync_focus_summary(reads: &[SyncRead], n_images: usize, ids: usize, frame: bo
                 (d(), d(), d(), d(), d(), d(), d())
             };
             let _ = writeln!(o, "| {} | {} | {} | {right} | {planes:.2} | {err} | {entries} | {small} | {orc} | {lost_o} | {lost_n} | {only} |", cond.name(), s.name(), rs.len());
+        }
+    }
+    o
+}
+
+// ---------------------------------------------------------------------------------------
+// `rect`: the direct estimate against the stretch at level `H`
+
+/// The conditions of `rect`: those of `sync` and six more rotations.
+const RECT_CONDS: [SyncCond; 16] = [
+    SyncCond::None,
+    SyncCond::Jpeg(75),
+    SyncCond::Rotate(3, false),
+    SyncCond::Rotate(-10, false),
+    SyncCond::Rotate(3, true),
+    SyncCond::Stretch(110, 100),
+    SyncCond::Stretch(100, 110),
+    SyncCond::Keystone(4),
+    SyncCond::Down(75),
+    SyncCond::Down(50),
+    SyncCond::Rotate(5, false),
+    SyncCond::Rotate(-5, false),
+    SyncCond::Rotate(15, false),
+    SyncCond::Rotate(-15, false),
+    SyncCond::Rotate(20, false),
+    SyncCond::Rotate(-20, false),
+];
+/// The conditions of the decision rule on rotations (indices into [`RECT_CONDS`]).
+const RECT_ROTATIONS: [usize; 6] = [10, 11, 12, 13, 14, 15];
+
+/// Whether `rect` reads the unmarked images under condition `c`.
+fn rect_unmarked(c: SyncCond) -> bool {
+    matches!(c, SyncCond::None | SyncCond::Jpeg(_) | SyncCond::Rotate(5, false) | SyncCond::Rotate(-15, false) | SyncCond::Rotate(20, false) | SyncCond::Down(50))
+}
+
+/// How the global maps of level `H` are estimated in `rect`: the library's estimate (the
+/// square tile), the estimate on the stretched plane taken back and put in the tile's frame
+/// ([`sync_maps`] with `frame`), or [`rect_estimate`]. The homography is the stretched
+/// plane's in both rectangular variants.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Variant {
+    Library,
+    Stretch,
+    Direct,
+}
+
+impl Variant {
+    fn name(self) -> &'static str {
+        match self {
+            Variant::Library => "library",
+            Variant::Stretch => "stretch",
+            Variant::Direct => "direct",
+        }
+    }
+    fn of(s: Shape) -> &'static [Variant] {
+        if s.w == s.h {
+            &[Variant::Library]
+        } else {
+            &[Variant::Stretch, Variant::Direct]
+        }
+    }
+}
+
+/// One read of `rect`.
+struct RectRead {
+    image: usize,
+    id: Option<u32>,
+    shape: Shape,
+    variant: Variant,
+    cond: usize,
+    seed: usize,
+    decision: Decision,
+    fair_coin: f64,
+    planes: usize,
+    /// The largest entry difference between the condition's map and the nearest searched
+    /// map (the identity included), if the condition is linear.
+    err: Option<f64>,
+    /// Seconds (one thread): the estimate (maps and homography), and the whole read.
+    t_est: f64,
+    t_all: f64,
+}
+
+/// `rakkan-tiles rect`: see the usage at the top of the file.
+fn rect(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, shapes: &[Shape]) {
+    let files = png_list(dir);
+    std::fs::create_dir_all(out).unwrap();
+    let mut x = ID_SEED;
+    let jobs: Vec<(usize, PathBuf, Vec<u32>)> = files.iter().enumerate().map(|(i, f)| (i, f.clone(), (0..ids_per_image).map(|_| xorshift(&mut x)).collect())).collect();
+    let started = Instant::now();
+    let level = Level::H;
+    let chip = level.pattern().chip;
+    let sync = LevelDetector::new(level).sync.expect("level H synchronizes");
+    let decoder = Decoder::new(level.code(), level.max_errors());
+    let mark_key = key(family(1));
+    let work = |chunk: &[(usize, PathBuf, Vec<u32>)]| -> Vec<Vec<RectRead>> {
+        chunk
+            .iter()
+            .map(|(i, f, ids)| {
+                let img = image::open(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())).to_rgb8();
+                let (w, h) = (img.width() as usize, img.height() as usize);
+                let mut reads = Vec::new();
+                let mut one = |src: &RgbImage, id: Option<u32>, shape: Shape| {
+                    for (c, cond) in RECT_CONDS.iter().enumerate() {
+                        if id.is_none() && !rect_unmarked(*cond) {
+                            continue;
+                        }
+                        let t = cond.apply(src);
+                        let (tw, th) = (t.width() as usize, t.height() as usize);
+                        let plane = level.pattern().channel.plane(t.as_raw(), 3);
+                        for &v in Variant::of(shape) {
+                            let t0 = Instant::now();
+                            let est = sync_maps_with(&plane, tw, th, chip, shape, &sync, true, v == Variant::Direct);
+                            let t_est = t0.elapsed().as_secs_f64();
+                            let sums = sums_under(&plane, tw, th, chip, shape, Window::Square, est);
+                            let largest = |d: [f64; 4]| d.iter().fold(0.0, |a: f64, x| a.max(x.abs()));
+                            let err = cond.true_map().map(|m| sums.iter().map(|(e, _)| largest(core::array::from_fn(|j| e[j] - m[j]))).fold(f64::INFINITY, f64::min));
+                            for seed in if id.is_some() { &[1usize][..] } else { &[0, 1][..] } {
+                                let d = sync_read(&sums, &key(family(*seed)), shape, &decoder);
+                                reads.push(RectRead {
+                                    image: *i,
+                                    id,
+                                    shape,
+                                    variant: v,
+                                    cond: c,
+                                    seed: *seed,
+                                    decision: d.decide(0.0),
+                                    fair_coin: d.fair_coin_passes,
+                                    planes: sums.len(),
+                                    err,
+                                    t_est,
+                                    t_all: t0.elapsed().as_secs_f64(),
+                                });
+                            }
+                        }
+                    }
+                };
+                for &s in shapes {
+                    one(&img, None, s);
+                }
+                for &id in ids {
+                    for &s in shapes {
+                        let mut marked = img.clone();
+                        embed(&mark_key, id, s, level, &mut marked, w, h);
+                        one(&marked, Some(id), s);
+                    }
+                }
+                eprintln!("image {i} done at {:.0} s", started.elapsed().as_secs_f64());
+                reads
+            })
+            .collect()
+    };
+    let reads: Vec<RectRead> = par_chunks(&jobs, threads, work).into_iter().flatten().collect();
+    let mut lines = String::new();
+    for r in &reads {
+        let _ = writeln!(
+            lines,
+            "{{\"image\":{},\"file\":\"{}\",\"id\":{},\"shape\":\"{}\",\"variant\":\"{}\",\"cond\":\"{}\",\"seed\":{},\"result\":{},\"fair_coin\":{:e},\"planes\":{},\"err\":{},\"t_est\":{:.5},\"t_all\":{:.5}}}",
+            r.image,
+            files[r.image].file_name().unwrap().to_string_lossy(),
+            r.id.map_or("null".into(), |x| x.to_string()),
+            r.shape.name(),
+            r.variant.name(),
+            RECT_CONDS[r.cond].name(),
+            r.seed,
+            decision_json(r.decision),
+            r.fair_coin,
+            r.planes,
+            r.err.map_or("null".into(), |e| format!("{e:.5}")),
+            r.t_est,
+            r.t_all
+        );
+    }
+    std::fs::write(out.join("reads.jsonl"), lines).unwrap();
+    let o = rect_summary(&reads, files.len(), ids_per_image, shapes);
+    std::fs::write(out.join("summary.md"), &o).unwrap();
+    print!("{o}");
+    eprintln!("total {:.0} s", started.elapsed().as_secs_f64());
+}
+
+/// Exact two-sided McNemar test: `P` of a split at least as uneven as `b : c` of the `b + c`
+/// discordant trials under a fair coin, summed in logarithms over the tail (so that it
+/// neither underflows nor cancels for thousands of trials).
+fn mcnemar(b: usize, c: usize) -> f64 {
+    let (n, k) = (b + c, b.max(c));
+    if n == 0 {
+        return 1.0;
+    }
+    // ln C(n, i) − n ln 2 for i = k, …, n.
+    let mut ln_c: f64 = (0..k).map(|i| ((n - i) as f64 / (i + 1) as f64).ln()).sum();
+    let mut tail = 0.0;
+    for i in k..=n {
+        tail += (ln_c - n as f64 * std::f64::consts::LN_2).exp();
+        ln_c += ((n - i) as f64 / (i + 1) as f64).ln();
+    }
+    (2.0 * tail).min(1.0)
+}
+
+/// The reads of `rect` from OUT/reads.jsonl (for [`rect_summary`] without a new run).
+fn rect_load(out: &Path) -> Vec<RectRead> {
+    let text = std::fs::read_to_string(out.join("reads.jsonl")).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+    // A string field may contain commas (the condition names); a number may not.
+    let string = |line: &str, key: &str| -> String {
+        let pat = format!("\"{key}\":\"");
+        let at = line.find(&pat).unwrap_or_else(|| panic!("no {key} in {line}")) + pat.len();
+        line[at..][..line[at..].find('"').unwrap()].to_string()
+    };
+    text.lines()
+        .map(|line| {
+            let num = |key: &str| json_field(line, key);
+            let id = num("id").parse::<u32>().ok();
+            let decision = match string(line, "result").as_str() {
+                "detected" => Decision::Detected(num("read_id").parse().unwrap()),
+                "unknown" => Decision::Unknown,
+                _ => Decision::NotDetected,
+            };
+            let shape = string(line, "shape");
+            let variant = string(line, "variant");
+            let cond = string(line, "cond");
+            RectRead {
+                image: num("image").parse().unwrap(),
+                id,
+                shape: *SHAPES.iter().find(|s| s.name() == shape).unwrap(),
+                variant: *[Variant::Library, Variant::Stretch, Variant::Direct].iter().find(|v| v.name() == variant).unwrap(),
+                cond: RECT_CONDS.iter().position(|c| c.name() == cond).unwrap(),
+                seed: num("seed").parse().unwrap(),
+                decision,
+                fair_coin: num("fair_coin").parse().unwrap(),
+                planes: num("planes").parse().unwrap(),
+                err: num("err").parse().ok(),
+                t_est: num("t_est").parse().unwrap(),
+                t_all: num("t_all").parse().unwrap(),
+            }
+        })
+        .collect()
+}
+
+/// The tables of `rect` (the decision rules of `docs/contributing/results/2026-12-05-rect-lattice.md`).
+fn rect_summary(reads: &[RectRead], n_images: usize, ids: usize, shapes: &[Shape]) -> String {
+    let mut o = format!("# Level H: the direct rectangular estimate against the stretch\n\n{n_images} images, {ids} IDs each, mark and reader: family member 1. Threshold τ = 0.\n\n");
+    let marked = |s: Shape, v: Variant, c: usize| -> BTreeMap<(usize, u32), &RectRead> { reads.iter().filter(|r| r.id.is_some() && r.shape == s && r.variant == v && r.cond == c).map(|r| ((r.image, r.id.unwrap()), r)).collect() };
+    let right = |r: &RectRead| r.decision == Decision::Detected(r.id.unwrap());
+    // (n, a only, b only) of two sets of trials.
+    let pair = |a: &BTreeMap<(usize, u32), &RectRead>, b: &BTreeMap<(usize, u32), &RectRead>| {
+        assert_eq!(a.len(), b.len(), "the same trials");
+        let only_a = a.iter().filter(|(k, r)| right(r) && !right(b[*k])).count();
+        let only_b = a.iter().filter(|(k, r)| !right(r) && right(b[*k])).count();
+        (a.len(), only_a, only_b)
+    };
+    let interval = |n: usize, gain: usize, loss: usize| {
+        let n = n as f64;
+        let d = (gain as f64 - loss as f64) / n;
+        let se = (((gain + loss) as f64 / n - d * d) / n).max(0.0).sqrt();
+        (100.0 * d, 100.0 * (d - 1.96 * se), 100.0 * (d + 1.96 * se))
+    };
+    let verdict = |lo: f64, hi: f64| {
+        if lo >= -5.0 && hi <= 5.0 {
+            "within ±5"
+        } else if hi < -5.0 {
+            "lower by more than 5"
+        } else if lo > 5.0 {
+            "higher by more than 5"
+        } else {
+            "inconclusive"
+        }
+    };
+    let square = shapes.iter().copied().find(|s| s.w == s.h);
+    for &s in shapes.iter().filter(|s| s.w != s.h) {
+        let _ = writeln!(o, "## {}: direct against stretch, trial by trial\n\n| Condition | n | 8×8 | Stretch | Direct | Direct only | Stretch only | Difference, points | 95 % interval | McNemar p | Verdict | Stretch − 8×8 | Direct − 8×8 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|", s.name());
+        let (mut all_loss, mut all_stretch_right, mut rot_gain, mut rot_loss, mut rot_n) = (0, 0, 0, 0, 0);
+        let (mut worse_rot, mut lower) = (Vec::new(), Vec::new());
+        for (c, cond) in RECT_CONDS.iter().enumerate() {
+            let (st, di) = (marked(s, Variant::Stretch, c), marked(s, Variant::Direct, c));
+            if st.is_empty() {
+                continue;
+            }
+            let (n, gain, loss) = pair(&di, &st);
+            let (d, lo, hi) = interval(n, gain, loss);
+            let p = mcnemar(gain, loss);
+            let sr = st.values().filter(|r| right(r)).count();
+            all_loss += loss;
+            all_stretch_right += sr;
+            if RECT_ROTATIONS.contains(&c) {
+                rot_gain += gain;
+                rot_loss += loss;
+                rot_n += n;
+                if loss > gain && p < 0.05 / 6.0 {
+                    worse_rot.push(cond.name());
+                }
+            }
+            if hi < -5.0 {
+                lower.push(cond.name());
+            }
+            let vs_square = |v: Variant| {
+                square.map_or("—".to_string(), |q| {
+                    let sq = marked(q, Variant::Library, c);
+                    let x: BTreeMap<(usize, u32), &RectRead> = marked(s, v, c);
+                    let (n, g, l) = pair(&x, &sq);
+                    let (d, lo, hi) = interval(n, g, l);
+                    format!("{d:+.1} ({})", verdict(lo, hi))
+                })
+            };
+            let sq_right = square.map_or("—".to_string(), |q| marked(q, Variant::Library, c).values().filter(|r| right(r)).count().to_string());
+            let _ = writeln!(
+                o,
+                "| {} | {n} | {sq_right} | {sr} | {} | {gain} | {loss} | {d:+.1} | [{lo:+.1}, {hi:+.1}] | {p:.2e} | {} | {} | {} |",
+                cond.name(),
+                di.values().filter(|r| right(r)).count(),
+                verdict(lo, hi),
+                vs_square(Variant::Stretch),
+                vs_square(Variant::Direct)
+            );
+        }
+        let p = mcnemar(rot_gain, rot_loss);
+        let d = if rot_n > 0 { 100.0 * (rot_gain as f64 - rot_loss as f64) / rot_n as f64 } else { 0.0 };
+        let a = rot_n > 0 && p < 0.01 && rot_gain > rot_loss && d >= 5.0;
+        let b = worse_rot.is_empty();
+        let cc = (all_loss as f64) <= 0.01 * all_stretch_right as f64;
+        let dd = lower.is_empty();
+        let _ = writeln!(
+            o,
+            "\nDecision rules for {}: (a) the six new rotations pooled: {rot_gain} gained, {rot_loss} lost of {rot_n}, difference {d:+.1} points, McNemar p = {p:.2e}: {a}; (b) rotations with significantly more losses: {}: {b}; (c) losses over all conditions {all_loss} of {all_stretch_right} read by the stretch (limit 1 %): {cc}; (d) conditions lower by more than 5: {}: {dd}. Direct better than stretch: {}.\n",
+            s.name(),
+            if worse_rot.is_empty() { "none".to_string() } else { worse_rot.join(", ") },
+            if lower.is_empty() { "none".to_string() } else { lower.join(", ") },
+            a && b && cc && dd
+        );
+    }
+    let _ = writeln!(o, "## Wrong IDs and `unknown` of the marks' own reader\n\n| Shape | Variant | Trials | Right | Wrong ID | Unknown |\n|---|---|---|---|---|---|");
+    for &s in shapes {
+        for &v in Variant::of(s) {
+            let rs: Vec<&RectRead> = reads.iter().filter(|r| r.id.is_some() && r.shape == s && r.variant == v).collect();
+            let wrong = rs.iter().filter(|r| matches!(r.decision, Decision::Detected(x) if Some(x) != r.id)).count();
+            let unk = rs.iter().filter(|r| r.decision == Decision::Unknown).count();
+            let _ = writeln!(o, "| {} | {} | {} | {} | {wrong} | {unk} |", s.name(), v.name(), rs.len(), rs.iter().filter(|r| right(r)).count());
+        }
+    }
+    let _ = writeln!(o, "\n## Error of the estimate and planes searched\n\nThe largest entry difference between the condition's map and the nearest searched map (the identity included): median, and the trials below 0.01. Planes: 1 + estimated maps + the homography if fitted.\n\n| Condition | {} |\n|---|{}", shapes.iter().flat_map(|&s| Variant::of(s).iter().map(move |v| format!("{} {}: median, < 0.01, planes", s.name(), v.name()))).collect::<Vec<_>>().join(" | "), "---|".repeat(shapes.iter().map(|&s| Variant::of(s).len()).sum()));
+    for (c, cond) in RECT_CONDS.iter().enumerate() {
+        let cells: Vec<String> = shapes
+            .iter()
+            .flat_map(|&s| Variant::of(s).iter().map(move |&v| (s, v)))
+            .map(|(s, v)| {
+                let rs: Vec<&RectRead> = reads.iter().filter(|r| r.id.is_some() && r.shape == s && r.variant == v && r.cond == c).collect();
+                let planes = rs.iter().map(|r| r.planes as f64).sum::<f64>() / rs.len().max(1) as f64;
+                let mut e: Vec<f64> = rs.iter().filter_map(|r| r.err).collect();
+                if e.is_empty() {
+                    return format!("—, —, {planes:.2}");
+                }
+                e.sort_by(f64::total_cmp);
+                format!("{:.4}, {}, {planes:.2}", e[e.len() / 2], e.iter().filter(|&&x| x < 0.01).count())
+            })
+            .collect();
+        let _ = writeln!(o, "| {} | {} |", cond.name(), cells.join(" | "));
+    }
+    let _ = writeln!(o, "\n## Unmarked images (members 0 and 1)\n\nConditions: {}. Event: a read with a passing hypothesis (detected or `unknown`); expectation: the sum of the reads' fair-coin passes.\n\n| Shape | Variant | Reads | Detected | Unknown | Expectation | P(X ≥ events) |\n|---|---|---|---|---|---|---|", RECT_CONDS.iter().filter(|c| rect_unmarked(**c)).map(|c| c.name()).collect::<Vec<_>>().join(", "));
+    for &s in shapes {
+        for &v in Variant::of(s) {
+            let rs: Vec<&RectRead> = reads.iter().filter(|r| r.id.is_none() && r.shape == s && r.variant == v).collect();
+            let det = rs.iter().filter(|r| matches!(r.decision, Decision::Detected(_))).count();
+            let unk = rs.iter().filter(|r| r.decision == Decision::Unknown).count();
+            let lambda: f64 = rs.iter().map(|r| r.fair_coin).sum();
+            let _ = writeln!(o, "| {} | {} | {} | {det} | {unk} | {lambda:.2e} | {:.3} |", s.name(), v.name(), rs.len(), poisson_at_least(det + unk, lambda));
+        }
+    }
+    let _ = writeln!(o, "\n## Time per read of one image (one thread, marked trials)\n\n| Shape | Variant | Estimate, ms mean | Estimate, ms median | Whole read, ms mean |\n|---|---|---|---|---|");
+    for &s in shapes {
+        for &v in Variant::of(s) {
+            let mut t: Vec<f64> = reads.iter().filter(|r| r.id.is_some() && r.shape == s && r.variant == v).map(|r| r.t_est).collect();
+            let all: Vec<f64> = reads.iter().filter(|r| r.id.is_some() && r.shape == s && r.variant == v).map(|r| r.t_all).collect();
+            if t.is_empty() {
+                continue;
+            }
+            let mean = t.iter().sum::<f64>() / t.len() as f64;
+            t.sort_by(f64::total_cmp);
+            let _ = writeln!(o, "| {} | {} | {:.0} | {:.0} | {:.0} |", s.name(), v.name(), 1e3 * mean, 1e3 * t[t.len() / 2], 1e3 * all.iter().sum::<f64>() / all.len() as f64);
         }
     }
     o
@@ -3367,6 +4134,22 @@ fn main() {
             let focus: Option<Vec<Shape>> = args.get(6).map(|s| s.split(',').map(parse_shape).collect());
             sync_images(Path::new(&args[1]), Path::new(&args[2]), ids, threads, frame, focus.as_deref());
         }
+        Some("rect") if args.len() >= 3 => {
+            let ids = args.get(3).map_or(2, |s| s.parse().expect("IDS: a count"));
+            let threads = args.get(4).map_or(cores, |s| s.parse().expect("THREADS: a count"));
+            let shapes: Vec<Shape> = args.get(5).map_or(vec![sh(8, 8), sh(4, 16), sh(2, 32)], |s| s.split(',').map(parse_shape).collect());
+            rect(Path::new(&args[1]), Path::new(&args[2]), ids, threads, &shapes);
+        }
+        Some("rect-summary") if args.len() >= 2 => {
+            let shapes: Vec<Shape> = args.get(2).map_or(vec![sh(8, 8), sh(4, 16), sh(2, 32)], |s| s.split(',').map(parse_shape).collect());
+            let out = Path::new(&args[1]);
+            let reads = rect_load(out);
+            let images = reads.iter().map(|r| r.image).max().map_or(0, |m| m + 1);
+            let ids = reads.iter().filter(|r| r.image == 0 && r.id.is_some()).map(|r| r.id).collect::<std::collections::BTreeSet<_>>().len();
+            let o = rect_summary(&reads, images, ids, &shapes);
+            std::fs::write(out.join("summary.md"), &o).unwrap();
+            print!("{o}");
+        }
         Some("fp") if args.len() >= 4 => {
             let threads = args.get(4).map_or(cores, |s| s.parse().expect("THREADS: a count"));
             let shapes: Vec<Shape> = args.get(5).map_or(IMAGE_SHAPES.to_vec(), |s| s.split(',').map(parse_shape).collect());
@@ -3387,7 +4170,7 @@ fn main() {
         Some("cross") if args.len() >= 3 => cross(Path::new(&args[1]), Path::new(&args[2]), args.get(3).map_or(cores, |s| s.parse().expect("THREADS: a count"))),
         Some("turned") if args.len() >= 7 => turned_reads(Path::new(&args[1]), Path::new(&args[2]), &args[3], &args[4], args[5].parse().expect("PER: a count"), args[6].parse().expect("THREADS: a count")),
         _ => {
-            eprintln!("usage: rakkan-tiles algebra [SAMPLE] [THREADS] | rakkan-tiles images DIR OUT [IDS] [THREADS] [tiles|square] [SHAPES] | rakkan-tiles sync DIR OUT [IDS] [THREADS] [stretch|frame] [SHAPES] | rakkan-tiles fp DIR OUT LEVEL [THREADS] [SHAPES] | rakkan-tiles explain FILE LEVEL MARK ID COND READER SEED [frame] | rakkan-tiles words OUT THREADS DIR... | rakkan-tiles keys OUT HALF_WORDS ALL_WORDS TUNE_FP EVAL_FP [THREADS] | rakkan-tiles marked DIR OUT EXCLUDED MEMBERS THREADS | rakkan-tiles formats OUT [THREADS] | rakkan-tiles cross DIR OUT [THREADS] | rakkan-tiles turned DIR OUT EXAMPLES PAIRS PER THREADS");
+            eprintln!("usage: rakkan-tiles algebra [SAMPLE] [THREADS] | rakkan-tiles images DIR OUT [IDS] [THREADS] [tiles|square] [SHAPES] | rakkan-tiles sync DIR OUT [IDS] [THREADS] [stretch|frame] [SHAPES] | rakkan-tiles rect DIR OUT [IDS] [THREADS] [SHAPES] | rakkan-tiles rect-summary OUT [SHAPES] | rakkan-tiles fp DIR OUT LEVEL [THREADS] [SHAPES] | rakkan-tiles explain FILE LEVEL MARK ID COND READER SEED [frame] | rakkan-tiles words OUT THREADS DIR... | rakkan-tiles keys OUT HALF_WORDS ALL_WORDS TUNE_FP EVAL_FP [THREADS] | rakkan-tiles marked DIR OUT EXCLUDED MEMBERS THREADS | rakkan-tiles formats OUT [THREADS] | rakkan-tiles cross DIR OUT [THREADS] | rakkan-tiles turned DIR OUT EXAMPLES PAIRS PER THREADS");
             std::process::exit(2);
         }
     }
@@ -3702,6 +4485,83 @@ mod tests {
                 assert!(got.iter().zip(m).all(|(x, y)| (x - y).abs() < 1e-9), "{s:?} {k} {first}: {got:?}");
             }
         }
+    }
+
+    /// The stretch is a change of basis: a lattice `A B₀ Z²` (`B₀ = c · diag(w, h)`) seen on
+    /// the plane stretched by the applied `S` (rounded sizes) is `8c · M' Z²` with
+    /// `M' = S A S₀⁻¹`, built here from the stretched basis vectors themselves, and
+    /// [`from_stretched`] returns `A`. With `S = S₀` an error `ε` in entry `c'` of `M'` comes
+    /// back as `(h / w) ε` in entry `c`, and one in `b'` as `(w / h) ε` in `b`.
+    #[test]
+    fn stretched_maps_come_back_by_the_change_of_basis() {
+        let chip = 4.0;
+        for s in [sh(4, 16), sh(2, 32), sh(16, 4), sh(1, 64), SQUARE] {
+            let (nx, ny) = stretch(s);
+            let b0 = (s.w as f64 * chip, s.h as f64 * chip);
+            for (width, height) in [(512usize, 512usize), (509, 381), (256, 255)] {
+                let (sw, sh_) = (((width as f64 * nx).round() as usize).max(1), ((height as f64 * ny).round() as usize).max(1));
+                let (ex, ey) = (sw as f64 / width as f64, sh_ as f64 / height as f64);
+                for deg in [0.0f64, 3.0, -10.0, 20.0] {
+                    let (sn, cs) = deg.to_radians().sin_cos();
+                    // A rotation, a stretch in x and a shear.
+                    let a = [1.1 * cs - 0.02 * sn, -sn, 1.1 * sn + 0.02 * cs, cs];
+                    // The stretched images of the tile's basis vectors A B₀ e₁ and A B₀ e₂.
+                    let (u, v) = ((ex * a[0] * b0.0, ey * a[2] * b0.0), (ex * a[1] * b0.1, ey * a[3] * b0.1));
+                    let period = 8.0 * chip;
+                    let m = [u.0 / period, v.0 / period, u.1 / period, v.1 / period];
+                    let got = from_stretched(m, (nx, ny), (ex, ey));
+                    assert!(got.iter().zip(a).all(|(x, y)| (x - y).abs() < 1e-12), "{s:?} {width}×{height} {deg}: {got:?}");
+                }
+            }
+            let (eps, ratio) = (1e-3, s.h as f64 / s.w as f64);
+            let base = from_stretched(IDENTITY, (nx, ny), (nx, ny));
+            let dc = from_stretched([1.0, 0.0, eps, 1.0], (nx, ny), (nx, ny));
+            let db = from_stretched([1.0, eps, 0.0, 1.0], (nx, ny), (nx, ny));
+            assert!((dc[2] - base[2] - ratio * eps).abs() < 1e-15, "{s:?}");
+            assert!((db[1] - base[1] - eps / ratio).abs() < 1e-15, "{s:?}");
+        }
+    }
+
+    /// The direct estimate of a rectangular lattice finds the map of a rotated and of a
+    /// stretched 2 × 32 and 4 × 16 mark on a noisy image to within 0.003 in every entry, where
+    /// the stretched-plane estimate's error is multiplied by `h / w`; and it is the library's
+    /// estimate for the square tile.
+    #[test]
+    fn the_direct_estimate_finds_a_rectangular_lattice() {
+        let mut state = 7u64;
+        let (w, h) = (320, 320);
+        let sync = LevelDetector::new(Level::H).sync.unwrap();
+        let k = key(family(1));
+        for s in [sh(2, 32), sh(4, 16), SQUARE] {
+            let mut px = noisy(&mut state, w, h, 9);
+            embed(&k, 0x0BAD_CAFE, s, Level::H, &mut px, w, h);
+            let img = RgbImage::from_raw(w as u32, h as u32, px).unwrap();
+            for cond in [SyncCond::Rotate(5, false), SyncCond::Rotate(-15, false), SyncCond::Stretch(110, 100)] {
+                let t = cond.apply(&img);
+                let (tw, th) = (t.width() as usize, t.height() as usize);
+                let plane = Level::H.pattern().channel.plane(t.as_raw(), 3);
+                let maps = rect_estimate(&plane, tw, th, 4, s, &sync);
+                if s == SQUARE {
+                    assert_eq!(maps, estimate(&plane, tw, th, 4, &sync).iter().map(|e| e.map).collect::<Vec<_>>());
+                }
+                let truth = cond.true_map().unwrap();
+                let err = maps.iter().map(|m| m.iter().zip(truth).fold(0.0f64, |a, (x, y)| a.max((x - y).abs()))).fold(f64::INFINITY, f64::min);
+                assert!(err < 0.003, "{s:?} {cond:?}: {maps:?}");
+            }
+        }
+    }
+
+    /// The McNemar test in logarithms is twice the binomial tail where that one is exact
+    /// (small counts), and stays positive and below 1 for thousands of discordant trials.
+    #[test]
+    fn mcnemar_is_the_binomial_tail() {
+        for (b, c) in [(0, 0), (1, 0), (5, 1), (3, 3), (12, 30), (40, 41)] {
+            let want = (2.0 * binomial_at_least(b.max(c), b + c, 0.5)).min(1.0);
+            assert!((mcnemar(b, c) - want).abs() < 1e-12, "{b} {c}");
+        }
+        let p = mcnemar(102, 0);
+        assert!((p - 2.0 * 0.5f64.powi(102)).abs() < 1e-40 && p > 0.0);
+        assert!(mcnemar(1100, 1000) > 0.0 && mcnemar(1100, 1000) < 0.05);
     }
 
     /// End to end: a 4 × 16 mark is read by its reader as embedded, and after a mirror, a
