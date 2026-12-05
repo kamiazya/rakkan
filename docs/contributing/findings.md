@@ -431,9 +431,9 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 ### F-045 Unmarked passes concentrate on smooth packets
 - **Statement.** Smooth content gives a smooth sign word at every phase, so a pass happens where a packet's pattern `b ⊕ g` is smooth; which ID is reported is decided by the key and the code. The rate averaged over images can still look like the fair-coin value.
 - **Status** proved (mechanism, qualitative); measured (concentration) · **Adoption** n/a (rule: F-097) · **Lean** —
-- **Example.** 21 of 24 `t = 2` proxy passes among the smoothest 4.9 · 10⁻⁴ of IDs (0.01 expected); at `M` (750,000 unmarked trials) 9 of 10 passing trials had smoothness ≥ 88 against 4.8 · 10⁻⁴ expected (P = 3.5 · 10⁻³⁹).
-- **Evidence.** `docs/contributing/results/2026-12-04-risky-ids.md` §2; `docs/contributing/results/2026-12-04-smooth-packets.md` §5.
-- **Preconditions.** smooth content; the `t = 2` proxy and level `M` at 270 × 600. **Revisit if:** n/a.
+- **Example.** 21 of 24 `t = 2` proxy passes among the smoothest 4.9 · 10⁻⁴ of IDs (0.01 expected); at `M` (750,000 unmarked trials) 9 of 10 passing trials had smoothness ≥ 88 against 4.8 · 10⁻⁴ expected (P = 3.5 · 10⁻³⁹); at `M` at 768 × 576 under downscales, the two unmarked passing images (the record's image 15 and one in 169,000 new trials) had smoothness 100 and 92.
+- **Evidence.** `docs/contributing/results/2026-12-04-risky-ids.md` §2; `docs/contributing/results/2026-12-04-smooth-packets.md` §5; `docs/contributing/results/2026-12-05-level-m-image-15.md` §2, §4–5.
+- **Preconditions.** smooth content; the `t = 2` proxy and level `M` at 270 × 600, and level `M` at 768 × 576 with the conditions of `--downscales`. **Revisit if:** n/a.
 - **Adoption reason.** n/a (the rule it motivates is F-097).
 
 ### F-107 · A key-independent first stage bounds the false positives by its candidate count

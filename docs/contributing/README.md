@@ -39,7 +39,7 @@ To see what a change does to the evaluation, `crates/rakkan-eval/eval-diff.sh` b
 bash crates/rakkan-eval/eval-diff.sh HEAD~1 -- --synthetic 100 --level M
 ```
 
-The crate also has research binaries that read no image or that study variants outside the levels: `rakkan-seeds` and `rakkan-separation` (format seeds and their family), `rakkan-phases` (second passes and risky IDs at phases off the embedding) and `rakkan-tiles` (tiles of other shapes). Each one's usage is at the top of its source in `crates/rakkan-eval/src/bin/`, and the report it was written for names the commands.
+The crate also has research binaries that read no image or that study variants outside the levels: `rakkan-seeds` and `rakkan-separation` (format seeds and their family), `rakkan-phases` (second passes and risky IDs at phases off the embedding), `rakkan-tiles` (tiles of other shapes) and `rakkan-words` (the words level `M` reads at each phase of an unmarked image). Each one's usage is at the top of its source in `crates/rakkan-eval/src/bin/`, and the report it was written for names the commands.
 
 ## Results
 
