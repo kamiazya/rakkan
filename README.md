@@ -2,7 +2,7 @@
 
 An invisible watermark that carries a 32-bit ID in an image, with a detector that reads it back after crops, JPEG compression and, at the stronger levels, rotation and perspective, and that rarely finds a mark where there is none.
 
-**Status: research preview.** The format, the API and the defaults may change in any release, and marks made by one preview are not promised to be readable by the next (see [docs/reference/formats.md](docs/reference/formats.md)). rakkan is a working name.
+**Status: research preview.** The format, the API and the defaults may change in any release, and marks made by one preview are not promised to be readable by the next (see [docs/reference/formats.md](docs/reference/formats.md)). How often the detector returns `unknown` or a false detection is still being investigated. Using rakkan is not recommended until a release that is not marked as a preview. rakkan is a working name.
 
 A detected mark shows that the image carries the pattern of a key and an ID, with an estimated chance of a false detection. It does not show ownership, that the image is unmodified, or that it was never marked; read [what a mark can and cannot show](docs/explanation/what-a-mark-shows.md) before you rely on one.
 
