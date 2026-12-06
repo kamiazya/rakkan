@@ -41,7 +41,7 @@ A scratch program (not committed) timed `embed_coded` against a copy of its form
 | 3 channels, luma | 12.1–12.4 ms | 11.6–11.9 ms |
 | 4 channels, luma | 13.8–14.4 ms | 14.8–15.3 ms |
 
-The generated function takes about 1.6 to 1.7 times as long with the blue channel and about the same time with luma. It computes all four lanes of a pixel and selects by the mask, where the former body touched only the selected bytes. A first version of the host loop, which copied a variable number of lanes per pixel, took 25 to 57 ms, and the loop was changed to fixed-size copies. The time measured here is the embedding alone, which is small next to detection.
+The generated function takes about 1.6 to 1.7 times as long with the blue channel. With luma it takes about the same time with 3 channels and about 7 % longer with 4. It computes all four lanes of a pixel and selects by the mask, where the former body touched only the selected bytes. A first version of the host loop, which copied a variable number of lanes per pixel, took 25 to 57 ms, and the loop was changed to fixed-size copies. The time measured here is the embedding alone, which is small next to detection.
 
 ## Claims
 
