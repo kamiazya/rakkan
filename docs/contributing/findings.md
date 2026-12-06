@@ -1195,7 +1195,7 @@ Studies of what is embedded (chip size, channel, amplitude, masks) and of how a 
 - **Statement.** The embedding shaders give the same bytes as the CPU embedding on the tested driver, and the comparison detects deliberately broken shaders.
 - **Status** measured (2,460 cases, 107,648,240 bytes, 0 mismatched; masked shader 2,424 cases, 85,030,176 bytes) · **Adoption** n/a
 - **Example.** One FNV-1a 64 hash for all GPU and all CPU outputs; two broken copies fail on 1,667 and 1,076 cases.
-- **Evidence.** `docs/contributing/results/2026-11-30-gpu-embedding-lavapipe.md`; `docs/contributing/results/2026-11-30-texture-masking.md`.
+- **Evidence.** `docs/contributing/results/2026-11-30-gpu-embedding-lavapipe.md`; `docs/contributing/results/2026-11-30-texture-masking.md`; `docs/contributing/results/2026-12-06-generated-embedding-lavapipe.md` (the uniform embedding through generated functions: four sets, 0 mismatched).
 - **Preconditions.** lavapipe (a software Vulkan driver), the fixed case set; the detector is not ported. **Revisit if:** another driver or hardware is used.
 - **Adoption reason.** n/a (a check, not an option).
 

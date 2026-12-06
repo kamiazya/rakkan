@@ -6,7 +6,8 @@ use rakkan_embed::{
     dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, embed_with, local_variance, masked_amplitude,
     texture_amplitudes, Masking,
 };
-use rakkan_format::{Channel, Code, Key, Pattern};
+use evident_kernels::image::tile_pattern::tile_pattern_masked_word;
+use rakkan_format::{pattern_words, position, signs_coded, Channel, Code, Key, Pattern};
 
 /// SplitMix64, used only to draw test cases (independent of the code under test).
 struct Rng(u64);
@@ -65,6 +66,134 @@ fn embedding_is_deterministic() {
         assert_eq!(a, b);
         assert_ne!(a, img);
     }
+}
+
+/// The body of `embed_coded` before it called the generated pixel function, kept unchanged
+/// as an independent reference: signs from `signs_coded`, positions from `position`, add and
+/// clamp in `i16`, pixel by pixel and channel by channel.
+#[allow(clippy::too_many_arguments)]
+fn embed_coded_reference(
+    key: &Key,
+    id: u32,
+    code: Code,
+    amplitude: u8,
+    pattern: Pattern,
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) {
+    assert!(channels >= 3, "the image needs a blue channel");
+    assert!(pattern.chip >= 1, "the chip size must be at least 1");
+    assert_eq!(pixels.len(), width * height * channels, "buffer size does not match the image");
+    let colours = match pattern.channel {
+        Channel::Blue => 2..3,
+        Channel::Luma => 0..3,
+    };
+    let s = signs_coded(key, id, code);
+    let mut delta = [0i16; 64];
+    for (d, sk) in delta.iter_mut().zip(s) {
+        *d = sk * amplitude as i16;
+    }
+    for y in 0..height {
+        for x in 0..width {
+            let d = delta[position(x, y, pattern.chip)];
+            for c in colours.clone() {
+                let i = (y * width + x) * channels + c;
+                pixels[i] = (pixels[i] as i16 + d).clamp(0, 255) as u8;
+            }
+        }
+    }
+}
+
+/// The image of the generated word function (the function of `shaders/embed.wesl`) on every
+/// little-endian word of `pixels`, the last padded with zero bytes that are dropped again:
+/// the GPU program's packing, on the CPU.
+#[allow(clippy::too_many_arguments)]
+fn embed_by_words(key: &Key, id: u32, code: Code, amplitude: u8, pattern: Pattern, pixels: &mut [u8], width: usize, channels: usize) {
+    let (g0, g1) = pattern_words(key, id, code);
+    let mask = match pattern.channel {
+        Channel::Blue => 0b100,
+        Channel::Luma => 0b111,
+    };
+    let chip = u32::try_from(pattern.chip).unwrap_or(u32::MAX);
+    for (w, chunk) in pixels.chunks_mut(4).enumerate() {
+        let mut bytes = [0u8; 4];
+        bytes[..chunk.len()].copy_from_slice(chunk);
+        let word = u32::from_le_bytes(bytes);
+        let out =
+            tile_pattern_masked_word(g0, g1, w as u32, channels as u32, mask, width as u32, chip, amplitude as u32, word);
+        chunk.copy_from_slice(&out.to_le_bytes()[..chunk.len()]);
+    }
+}
+
+/// `embed_coded`, which runs the generated `tile_pattern_masked_pixel` on each pixel, equals
+/// the per-pixel reference byte for byte, and so does the generated word function of the
+/// shader with the GPU program's packing. 4,000 random cases: random keys and IDs; both codes
+/// and both channels; 3, 4 or 5 bytes per pixel (with 5, the last channel never moves and
+/// most rows end inside a word); chip sizes 1 to 9 and one far larger than the image;
+/// amplitudes 0 to 255 with 0, 1 and 255 forced on every eighth case; widths and heights from
+/// 0 to 70, odd ones included; content that is random, or within 4 levels of 0 and 255 where
+/// the clamp acts.
+#[test]
+fn generated_embedding_equals_the_per_pixel_reference() {
+    let mut rng = Rng(0x5eed_00e9);
+    let (mut cases, mut changed, mut clamped) = (0usize, 0usize, 0usize);
+    let mut seen = [[false; 3]; 2];
+    for i in 0..4000 {
+        let key = Key::from_seed(NonZeroU32::new(rng.next() as u32 | 1).unwrap());
+        let id = rng.next() as u32;
+        let code = if rng.below(2) == 0 { Code::Plain } else { Code::Parity };
+        let channel = if rng.below(2) == 0 { Channel::Blue } else { Channel::Luma };
+        let channels = 3 + rng.below(3) as usize;
+        let chip = match rng.below(10) {
+            9 => usize::MAX,
+            c => 1 + c as usize,
+        };
+        let amplitude = match i % 8 {
+            0 => 0,
+            1 => 255,
+            2 => 1,
+            _ => rng.below(256) as u8,
+        };
+        let (width, height) = (rng.below(71) as usize, rng.below(71) as usize);
+        let edges = rng.below(2) == 0;
+        let img: Vec<u8> = (0..width * height * channels)
+            .map(|_| {
+                let v = rng.next() as u8;
+                if !edges {
+                    v
+                } else if v & 0x80 == 0 {
+                    v & 3
+                } else {
+                    252 | (v & 3)
+                }
+            })
+            .collect();
+        let pattern = Pattern { chip, channel };
+        let mut expected = img.clone();
+        embed_coded_reference(&key, id, code, amplitude, pattern, &mut expected, width, height, channels);
+        let mut got = img.clone();
+        embed_coded(&key, id, code, amplitude, pattern, &mut got, width, height, channels);
+        let what = format!("case {i}: {width}x{height}x{channels} chip {chip} {channel:?} {code:?} A {amplitude} id {id:#x}");
+        assert_eq!(got, expected, "{what}");
+        let mut by_words = img.clone();
+        embed_by_words(&key, id, code, amplitude, pattern, &mut by_words, width, channels);
+        assert_eq!(by_words, expected, "word function, {what}");
+        cases += 1;
+        changed += (got != img) as usize;
+        // A selected byte that moved by less than A and ended at 0 or 255: the clamp acted.
+        let selected = |j: usize| j % channels == 2 || (channel == Channel::Luma && j % channels < 2);
+        clamped += (0..img.len())
+            .any(|j| selected(j) && (got[j] as i16 - img[j] as i16).abs() < amplitude as i16 && (got[j] == 0 || got[j] == 255))
+            as usize;
+        seen[(code == Code::Parity) as usize][channels - 3] = true;
+    }
+    // The comparison must not be vacuous: most cases move some byte, the clamp acts in some,
+    // and every code meets every pixel size.
+    assert!(changed > cases / 2, "{changed} of {cases} cases changed the image");
+    assert!(clamped > cases / 10, "{clamped} of {cases} cases clamped a byte");
+    assert!(seen.iter().flatten().all(|&s| s));
 }
 
 const CHIPS: [usize; 4] = [1, 2, 4, 8];
