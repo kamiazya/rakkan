@@ -3,19 +3,19 @@
 //!
 //! usage: rakkan-idmap [REPEATS]
 //!
-//! A physical ID is a 32-bit word that is embedded. The issuable IDs are a set `S` of them: the
-//! IDs that a profile's criteria do not exclude (for example the 102 IDs of level `L` that read
-//! as another ID), in the terms of `docs/reference/valid-id-space.md` an evidence-supported set
-//! `E(Π, ℓ)` or a subset of it. This program compares three ways to number `S` with logical IDs
-//! `0, 1, …, |S| − 1`:
+//! A physical ID is a 32-bit word that is embedded. The issuable IDs are those that a
+//! profile's per-ID criteria do not exclude (for example the 102 IDs of level `L` that read as
+//! another ID): in the terms of `docs/reference/valid-id-space.md`, the evidence-supported set
+//! `E(Π, ℓ)`. This program compares three ways to number `E` with logical IDs
+//! `0, 1, …, |E| − 1`:
 //!
-//! 1. **stream**: the harness's way today: the `i`-th issuable ID of a seeded xorshift32
-//!    stream (rejection sampling). The inverse replays the stream.
-//! 2. **rank**: the `ℓ`-th issuable ID in increasing order, from the sorted table of excluded
+//! 1. **stream**: the way the research tool `rakkan-tiles marked` issues: the `n`-th issuable
+//!    ID of a seeded xorshift32 stream (rejection sampling). The inverse replays the stream.
+//! 2. **rank**: the `n`-th issuable ID in increasing order, from the sorted table of excluded
 //!    IDs (enumerative rank/unrank). Both directions are a binary search in the table.
 //! 3. **rank + walk**: rank, then a keyed permutation of the 32-bit words restricted to the
-//!    issuable IDs by cycle walking, so that consecutive logical IDs do not give neighbouring
-//!    physical IDs.
+//!    issuable IDs by cycle walking, meant to keep consecutive logical IDs from giving
+//!    neighbouring physical IDs (not measured).
 //!
 //! It prints, as Markdown, the cost of each direction for excluded sets of the sizes the
 //! results report. The excluded sets here are drawn uniformly at random: the real sets for the
@@ -43,7 +43,7 @@ impl Table {
         (((1u64 << self.bits) - 1) & u64::from(u32::MAX)) as u32
     }
 
-    /// `|S|`, the number of issuable IDs: the largest logical domain any injective map can have.
+    /// `|E|`, the number of issuable IDs: the largest logical domain any injective map can have.
     fn size(&self) -> u64 {
         (1u64 << self.bits) - self.excluded.len() as u64
     }
@@ -166,7 +166,7 @@ fn xorshift(x: &mut u32) -> u32 {
     *x
 }
 
-/// The first `n` issuable IDs of the xorshift32 stream from `seed` (the harness's issuing).
+/// The first `n` issuable IDs of the xorshift32 stream from `seed` (as `rakkan-tiles marked` issues).
 fn stream_issue(t: &Table, seed: u32, n: usize) -> Vec<u32> {
     let mut x = seed;
     (0..n)
