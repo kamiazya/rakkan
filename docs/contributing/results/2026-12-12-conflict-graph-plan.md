@@ -45,7 +45,7 @@ At a hypothesis of the phase search, the detector reads 64 bits `w` and asks `De
 
 - **Registry mode** (pass-level risks of the specification, section 4). For `x ∈ S`:
   `max_{y ∈ S∖{x}} w(x → y) ≤ WI⁺_S(x) ≤ Σ_{y ∈ S∖{x}} w(x → y)`
-  (the left: the event "some `y ∈ S∖{x}` passes" contains each single pass event; the right: union bound). `AMB_S(x) ≤ WI⁺_S(x)` and `MISS⁺_S(x)` contains `WI⁺_S(x)` (specification, section 4). So:
+  (the left: the event "some `y ∈ S∖{x}` passes" contains each single pass event; the right: union bound). `AMB_S(x) ≤ WI⁺_S(x)` and `MISS⁺_S(x) ≥ WI⁺_S(x)` (specification, section 4). So:
   - **necessary** for a set criterion `max_x WI⁺_S(x) ≤ ε_WI`: `S` is independent in the graph of pairs with `w > ε_WI` in either direction; hence `cap(Π) ≤ α(G_{>ε_WI})` (derived, given the weights or a lower bound on them);
   - **sufficient** for it: `Σ_{y ∈ S∖{x}} w(x → y) ≤ ε_WI` for every `x ∈ S` (derived, given upper bounds on the weights): a weighted out-degree constraint inside `S`, not an independence constraint;
   - under `CM-0` and `CM-t` the weights are 0 or 1 (a conflict happens on every read, or can be made by an allowed error pattern), so for any `ε_WI < 1` both conditions reduce to **independence in `G_r`**: `cap(Π) ≤ α(G_r restricted to V(Π))`, with equality when the conflict is the only set criterion (derived).
@@ -79,7 +79,7 @@ Three kinds, for different purposes. Each instance is fixed here; its graph is m
 
 **Why `R1` slices are not used at the operating radii.** The induced subgraph on `2^k` IDs keeps an edge only if both ends lie in the slice. Under the uniform-even-word model below, a pair is in conflict with probability about `|M_Π| · |B_r^even| / 2⁶³`, so a slice of `2^k` IDs is expected to hold `C(2^k, 2)` times that: about `10⁻⁹` pairs at `r ≤ 2` and `1.7 · 10⁻⁵` at `r ≤ 6` for `k = 8` and the shifts. The exploratory count (section 9) found no pair below distance 12 (shifts) or 8 (511 maps). At `r ≤ 4` a slice is an empty graph and every bound is trivially tight, so `R1` calibrates bounds only at large radii, and `R2` stands in for dense operating radii.
 
-**Solvers and expected cost.** Exact maximum independent sets on `R1`, `R2` and on each component of `R0`: (a) an integer program (edge constraints plus clique inequalities for the triangles) solved by HiGHS; (b) a maximum-clique solver on the complement graph (Östergård's algorithm, as in Cliquer). The two must agree. Expected cost: seconds per instance up to a few thousand vertices with mean degree ≤ 8; limit 10 minutes per instance and solver. A naive branch and bound (section 9) already failed at 256 vertices and 72 edges within 2 · 10⁶ nodes, so the dedicated solvers are needed; on a limit, the solver's own lower and upper values are reported as an interval.
+**Solvers and expected cost.** Exact maximum independent sets on `R1`, `R2` and on each component of `R0`: (a) an integer program (edge constraints plus clique inequalities for the triangles) solved by HiGHS; (b) a maximum-clique solver on the complement graph (Östergård's algorithm, as in Cliquer). The two must agree. Expected cost: seconds per instance up to a few thousand vertices with mean degree ≤ 8; limit 10 minutes per instance and solver. Every instance is first split into connected components (exact `α` is additive over them). The naive branch and bound of section 9, run on the whole 256-vertex slice without that split, stopped at 2 · 10⁶ nodes on a graph of 72 edges; with the split it would very likely finish (not tried), so this shows only that the split matters. The two solvers are kept as independent cross-checks, not because a dedicated solver is shown to be needed; on a limit, the solver's own lower and upper values are reported as an interval.
 
 ## 4. Bounds to compare
 
@@ -97,7 +97,7 @@ Three kinds, for different purposes. Each instance is fixed here; its graph is m
 | Hoffman ratio bound `N · (−λ_min) / (d − λ_min)` | upper | a regular graph | `R3` (Cayley graphs are regular); not the shifted relations, whose graphs are not regular | Hoffman (1970) |
 | Delsarte LP in the Hamming scheme of length 64, with the inner distribution of the code supported on the weights that occur in `L` | upper on `\|{m(x) : x ∈ S}\|` | the relation is "plain distance ≤ r" (identity map), so `S` maps to a binary code of minimum distance `> r` | `R3`; for the shifted relations only through the orbit route below | Delsarte (1973); Schrijver (1979) shows it is `ϑ'` |
 | Hamming (sphere packing) on orbits: `\|C\| ≤ 2⁶⁴ / (\|G\| · V(64, t))` | upper | inter-ID orbit distance `> 2t` **and** every orbit free with self-distance `> 2t` (map recovery) | only profiles that also require the map to be recovered; the current reader does not ([shifted tiles](2026-12-05-shift-codes.md) §3, kamiazya/rakkan#11). Vacuous against `2³²` up to `t = 5` (log₂ 32.01 at `t = 5`, `\|G\| = 512`) | Hamming (1950); kamiazya/rakkan#11 |
-| Plain Hamming, Delsarte LP or `A(64, r + 1)` tables, without the self-condition | upper | `S` maps to a code of minimum distance `> r` (the identity is among the maps) | every whole-chip relation, but vacuous for `r ≤ 7` (`L` already has distance 8) | Hamming (1950); Delsarte (1973) |
+| Plain Hamming, Delsarte LP or `A(64, r + 1)` tables, without the self-condition | upper | `S` maps to a code of minimum distance `> r` (the identity is among the maps) | every whole-chip relation, but vacuous against `2³²` for `r ≤ 15`: `log₂(2⁶⁴ / V(64, t'))` with `t' = ⌊r/2⌋` is 34.61 at `t' = 7` and first falls below 32 at `t' = 8` (31.74) | Hamming (1950); Delsarte (1973) |
 | Plotkin | upper | minimum distance `> n/2 = 32` | none at the radii studied; stated as inapplicable | Plotkin (1960) |
 
 Notes.
@@ -146,7 +146,8 @@ For member 0 (and 11, 38; all 256 at `r ≤ 2`), parity and plain codes, maps by
 
 - **Key-chosen:** the maximum independent set of 6.2, which depends on `g`. F-032 forbids crediting it with the registry estimate of F-037 computed from its own size.
 - **Key-independent:** sets fixed before the key, for example the IDs with a fixed top bit, a fixed linear subcode of dimension 31, or the complement of the union of the conflict graphs of all 256 members.
-- **Derived here (to be checked in review):** if `S ⊆ S₀` and `S₀` does not depend on the key, then for every key and every image the event "some `y ∈ S` passes" is contained in "some `y ∈ S₀` passes", so `FW⁺(S) ≤ FW⁺(S₀)` pointwise. F-037's key-average estimate for `S₀` (with `|S₀|`, not `|S|`) therefore also bounds `FW⁺` of any key-dependent pruning `S(g) ⊆ S₀`. This does not contradict F-032, which forbids using `|S(g)|`.
+- **Derived here (to be checked in review):** if `S ⊆ S₀` and `S₀` does not depend on the key, then for every key and every image the event "some `y ∈ S` passes" is contained in "some `y ∈ S₀` passes", so `FW⁺(S(g)) ≤ FW⁺(S₀)` for every key `g`. Averaging over keys, F-037's key-average estimate for `S₀` (computed with `|S₀|`, not `|S(g)|`) therefore also bounds the **key-averaged** `FW⁺(S(g))` of any key-dependent pruning `S(g) ⊆ S₀`. This is an estimate under the fair-coin model, averaged over keys; it says nothing about a fixed key (F-031, F-058).
+- **This refines two existing statements.** F-032 says that a set chosen from the key keeps only the bound with `a = 1`, and the specification (section 4, "Bounds") says that a set chosen with the key "gets no such bound". The pruning argument above gives such a set the bound of its key-independent superset. If review accepts it, F-032 and the specification's section 4 need amending in a separate change; this plan does not change them.
 - **Budget comparison.** Under `ε_FW = 10⁻⁶`, F-037 allows about 2.8 · 10⁸ key-independent registry IDs at `M` and 6.9 · 10⁷ at `H` (estimated, fair-coin model, key average): far fewer than the conflict-free counts. Which constraint binds is reported per profile.
 
 ### 6.4 Expanded and alternative formats under matched budgets
@@ -167,9 +168,9 @@ Every prediction below is fixed before the confirmatory run. "Holds" is decided 
 |---|---|---|---|
 | H1 | At `r ≤ 2`, every member's conflict graph (63 shifts) has components of at most 3 IDs | holds for all 256 members; the deficiency `N − α` lies in `[0.49, 0.51] · \|non-isolated\|` for each | exploratory: member 0 has 191,190 pairs, 21 paths and 1 triangle (section 9) |
 | H2 | At `r ≤ 4` (63 shifts and 511 maps), members 0, 11, 38 | the largest component has at most 8 IDs; `N − α ∈ [0.45, 0.51] · \|non-isolated\|`; `b = 31` in both modes | model mean degrees 0.019 and 0.15 |
-| H3 | Registry mode gains over open mode | `α − (N − \|non-isolated\|)` equals the sum over components of `α(component)`, at least `\|non-isolated\| / 3`; with the smooth set removed, member 0, `r = 0`: registry `cap = N − 177,538`, open `N − 177,589` (both `b = 31`) | derived from H1's structure and F-097's disjointness note |
-| H4 | `r ≤ 6`, 63 shifts, member 0 | an explicit independent set exceeds `2³¹`, so `b = 31` is decided in registry mode; open mode `cap` lies within a factor 2 of `N · e^(−2.2) ≈ 2^28.8` | estimated: a Poisson random graph of mean degree 2.2, greedy fraction `ln(1 + d)/d ≈ 0.53` (Frieze 1990 for the scale of `α`) |
-| H5 | `r ≤ 6`, 511 maps, member 0 | the interval does not decide `b`: lower end (Caro–Wei or greedy) between `2^27.5` and `2^30`, upper end `N − ν ≥ 2³¹`; open mode `cap < 10³` | estimated, mean degree 18; `N − ν ≥ 2³¹` is derived. A predicted negative result |
+| H3 | `r ≤ 2`, 511 maps, members 0, 11, 38 (not computed before this plan) | every component has at most 3 IDs, and `N − α ∈ [0.49, 0.51] · \|non-isolated\|` for each member | model mean degree 4.8 · 10⁻⁴, and H1's structure at the shifts |
+| H4 | `r ≤ 6`, 63 shifts, member 0 | an explicit, re-checked independent set (Karp–Sipser leaf removal, then greedy by minimum degree on what remains) exceeds `2³¹`, so `b = 31` is decided in registry mode; open mode `cap` lies within a factor 2 of `N · e^(−2.2) ≈ 2^28.8` | estimated: a Poisson random graph of mean degree `c = 2.2 < e`, in the Karp–Sipser regime, where `α/N → (2γ + γ²)/(2c)` with `γ = c e^(−γ)`: 0.589, so `α ≈ 2^31.24`. A random-order greedy set reaches only `ln(1 + c)/c ≈ 0.527` (`2^31.08`, 0.894 of `α`): above `2³¹` but by 5 %, so leaf removal is used to keep a margin. Sources unverified (section 11) |
+| H5 | `r ≤ 6`, 511 maps, member 0 | the interval does not decide `b`: lower end (Caro–Wei or a re-checked explicit set) between `2^27.5` and `2^30`, upper end `N − ν ≥ 2³¹`; open mode `cap < 10³` | estimated, mean degree 18 (above `e`, outside the Karp–Sipser formula; random-order greedy `ln(1 + c)/c` gives `2^29.39`); `N − ν ≥ 2³¹` is derived. A predicted negative result |
 | H6 | The uniform-even-word model | predicts the non-isolated count within ±10 % at `r ≤ 4` for each map of rank ≥ 30, and fails (outside ±10 %) for some map of rank ≤ 16 | earlier counts (5.2) and the rank structure (F-018) |
 | H7 | Calibration on `R1` and `R2` | reported per instance: `α`, greedy, Caro–Wei, `N − ν`, `ϑ`; decision rule 7.2(d) uses them | descriptive; no direction predicted |
 | H8 | Sub-chip directed relation (6.5) | fewer than half of the pairs with `w(x → y) > 0` are reciprocated, and the reciprocated ones are mostly phases one pixel from a whole-chip phase | earlier observation that every whole-chip hit is also a sub-chip hit ([shifted tiles](2026-12-05-shift-codes.md) §2) |
@@ -179,15 +180,15 @@ Every prediction below is fixed before the confirmatory run. "Holds" is decided 
 - (a) **Exact or interval.** `cap` is reported as exact only when the lower and upper ends coincide by count; otherwise as `[lower, upper]` with the evidence kind of each end. No "optimal" claim without a matching upper bound.
 - (b) **Components too large.** If a component exceeds 10⁶ IDs, or the solvers disagree or time out on it, that component contributes an interval (its best explicit set, its `N − ν` or `ϑ`), not an exact value.
 - (c) **Disagreement between implementations** (7.4) on any count stops the confirmatory run; the difference is reported before anything else.
-- (d) **Carrying a bound method to full scale.** A lower-bound heuristic is used at full scale only if, on every `R1`/`R2` instance with mean degree within a factor 2 of the full-scale regime, it reaches at least 0.9 `α`; otherwise it is reported but not used to decide `b`.
+- (d) **Uncertified estimates.** An explicit independent set that has been re-checked (7.4), Caro–Wei and Turán with exact degrees, and `N − ν` with verified edges are rigorous and are used as they are, whatever their gap. The calibration gate applies only to values without a certificate (a model prediction such as the Karp–Sipser formula, or a heuristic value that was not re-checked): such a value may be reported next to an interval at full scale only if, on every `R1`/`R2` instance with mean degree within a factor 2 of the full-scale regime, the same method came within 10 % of the exact `α`; it never decides `b`.
 - (e) **`b` decided** only when both ends of the interval fall in the same `[2^b, 2^(b+1))`.
 - (f) A hypothesis that fails is reported as failed, with the counts; thresholds are not changed after the run.
 
 ### 7.3 Negative controls
 
 - **NC1, a broken relation.** Use `d(σ(p(x)), p(y))` in place of `d(σ(m(x)), m(y))`, that is, ignore that the key moves with the word ([shifted tiles](2026-12-05-shift-codes.md) §1). The counts must differ from those of the correct relation at `r = 0` (member 0, 63 shifts: 102). If they agree, the enumeration is not sensitive to the key and the run stops.
-- **NC2, a map set not closed under inverses** (the shifts with `dx ∈ {1, 2, 3}`, any `dy`). The directed relation must show non-reciprocated pairs; if it does not, the symmetry check of 7.4 has no power.
-- **NC3, the wrong key (F-032).** Take member 0's maximum independent set at `r ≤ 2` and count its conflicts under member 11. Prediction: about as many conflicting pairs as member 11's own graph has (within ±20 %), since independence for one key says nothing about another.
+- **NC2, a map set not closed under inverses** (the shifts with `dx ∈ {1, 2, 3}`, any `dy`). The directed relation must show non-reciprocated pairs; if it does not, the symmetry check of 7.4 ("Symmetry") has no power.
+- **NC3, the wrong key (F-032).** (i) Take member 0's maximum independent set at `r ≤ 2` and count its conflicts under member 11; prediction: within ±20 % of member 11's own edge count. **This part has little power:** the set removes only 4.5 · 10⁻⁵ of the IDs, so it keeps almost all of member 11's edges whether or not the conflicts depend on the key. (ii) The informative statistic is the overlap of the edge sets, `\|E₀ ∩ E₁₁\| / \|E₀\|` at `r ≤ 2` (shifts): key dependence is supported if it is below 10 %, and the result is reported per map class (by rank of `A_σ`), since low-rank maps may share edges across keys.
 - **NC4, odd patterns.** Odd-weight `e` must give no solution (parity argument, derived).
 - **NC5, label permutation.** Relabel IDs by a random bijection before the components and solvers: `α` and the component-size histogram must be unchanged.
 
@@ -197,6 +198,8 @@ Every prediction below is fixed before the confirmatory run. "Holds" is decided 
 - **Brute force on the smallest space.** For the `R1` slice `k = 8` and the `R2` toy, compute every orbit distance directly from `signs_coded` and explicit permutations (as the test `two_ids_whose_marks_are_shifts_of_each_other` does), with no syndrome algebra, and compare edge lists.
 - **Completeness spot check at full scale.** For `10⁷` IDs from a fresh stream, compute all 63 (and 511) moved reads directly and decode each with the `Decoder` at radius `r`; every hit must be in the enumerated edge list. A spot check, not a proof of completeness.
 - **Two exact solvers** (section 3) per instance.
+- **Symmetry.** On `R0` at `r ≤ 2` and on every `R1` instance, edges are enumerated through every map (not one per inverse pair) and each edge must be found from both of its ends; on `R1` the distance matrix is also checked without symmetrizing, as in section 9.3.
+- **Rust reproduction of section 9.2** (formerly a hypothesis; these values are already computed). The Rust edge enumeration must give, for member 0: 51 pairs at `r = 0` on the shifts, 484 pairs at `r = 0` on the 511 maps, and at `r ≤ 2` on the shifts 191,190 pairs, 21 paths of 3 and the one triangle, so `α = N − 191,213`; 55 and 51 pairs for members 11 and 38 at `r = 0`; and, with F-097's smooth set removed, registry `cap = N − 177,538` against open `N − 177,589` at `r = 0`. Any difference stops the run (7.2(c)).
 - **Edge verification.** Every listed edge is re-checked by computing the moved read (the assertion already in section 9's script).
 
 ### 7.5 Resource limits and stopping rules
@@ -205,8 +208,8 @@ Every prediction below is fixed before the confirmatory run. "Holds" is decided 
 - The machine is shared: heavy jobs take its lock, as the earlier reports did.
 - Per solver instance: 10 minutes (7.2(b)).
 - Stop and report if any check of 7.3 or 7.4 fails.
-- **Multiplicity.** The confirmatory claims are exact counts and derivations; no error rate is spent on them. The two sampled analyses (6.5, the spot check of 7.4) report Wilson or Clopper–Pearson intervals at 95 %, Bonferroni-corrected over the cells of this table, and are descriptive.
-- **Splits.** The exploratory instances of section 9 (member 0, `r ≤ 2` shifts, `r = 0`; the `k = 8` low slice) were seen before this plan: confirmatory results report them separately from the instances first computed after it (all other members, `r ≤ 4`, `r ≤ 6`, `R2`, `R3`, `k ∈ {10, 12}`, the high slices).
+- **Multiplicity.** The confirmatory claims are exact counts and derivations; no error rate is spent on them. The two sampled analyses (6.5, the spot check of 7.4) report Wilson or Clopper–Pearson intervals at 95 %, Bonferroni-corrected over their 12 cells together: 6.5 (members 0, 11, 38 × whole-word and risk forms, 6 cells) and the spot check of 7.4 (members 0, 11, 38 × 63 shifts and 511 maps, 6 cells). They are descriptive.
+- **Splits.** The exploratory instances of section 9 were seen before this plan: member 0 at `r = 0` (63 shifts and 511 maps) and at `r ≤ 2` (63 shifts); members 11 and 38 at `r = 0` (63 shifts); the `k = 8` low slice. Confirmatory results report them separately from the instances first computed after it: members 11 and 38 at `r ≤ 2`, the other 253 members at any radius, the 511 maps at `r ≤ 2`, `r ≤ 4`, `r ≤ 6`, `R2`, `R3`, `k ∈ {10, 12}` and the high slices.
 
 ### 7.6 Commands (planned)
 
@@ -217,7 +220,8 @@ cargo +1.97.1 build --release --locked -p rakkan-eval --bin rakkan-phases
 P=target/release/rakkan-phases
 $P shifts 2 2                     # existing: counts for the 7.4 comparison
 $P conflicts 2 shifts 0..255 runs/cg/r2-shifts      # planned (H1)
-$P conflicts 4 shifts,all 0,11,38 runs/cg/r4        # planned (H2, H3)
+$P conflicts 2 all 0,11,38 runs/cg/r2-all          # planned (H3)
+$P conflicts 4 shifts,all 0,11,38 runs/cg/r4        # planned (H2)
 $P stream-bounds 6 shifts 0       # planned (H4)
 $P stream-bounds 6 all 0          # planned (H5), only after a separate decision (7.5)
 ```
@@ -247,7 +251,18 @@ python3 -I full.py 0 2 shifts        # 12–19 s
 python3 -I sub.py 8 low 0            # 54–62 s
 ```
 
-Digests (SHA-256): `fmt.py` `e3b182d8d4f2b16efe25b8231b429668ebfb94ed871289576db7129e74731f87`, `full.py` `fd40ea2148e4272609aa96637717d0caa6557d00350b37dfa057cdc076e4d402`, `sub.py` `5a853d08a844c808cfaad692cdb8dda418ae9c1ee236c35a2084296276a88c58`; the output of the five `full.py` runs without the timing lines `972bfbc1cdb0ba90c2bb29b828f0c927f0d87b65e089522a69e2c8ef698b73c2`; the output of `sub.py 8 low 0` `18c497e76fbc1f83b17a9ff56c030d60517c594cee02e2e2e5eced601ee8c3d4` (its last line holds the time and differs between runs).
+Digests (SHA-256) of the scripts, each checked against the text in the appendix: `fmt.py` `e3b182d8d4f2b16efe25b8231b429668ebfb94ed871289576db7129e74731f87`, `full.py` `fd40ea2148e4272609aa96637717d0caa6557d00350b37dfa057cdc076e4d402`, `sub.py` `5a853d08a844c808cfaad692cdb8dda418ae9c1ee236c35a2084296276a88c58`.
+
+The outputs hold one timing line per run, which differs between runs. They are normalised by dropping those lines, and the digests are taken after that:
+
+```sh
+(for a in "0 0 shifts" "0 0 all" "11 0 shifts" "38 0 shifts" "0 2 shifts"; do python3 -I full.py $a; done) > out-full.txt
+grep -v ' time ' out-full.txt | sha256sum     # 9f66bcdf9393f698088511351bd03474594565edbc75ec70ae590f3831496339
+python3 -I sub.py 8 low 0 > out-sub.txt
+grep -v ' time ' out-sub.txt | sha256sum      # 71c3440d4f49322eddeb890a3c1425eb2c824eab1273fb1b80ddf83aa9a767d5
+```
+
+Both normalised digests were obtained from two separate runs each. (An earlier draft gave `972bfbc1…` for `full.py`: that value also dropped the edge-list lines and is withdrawn.)
 
 ### 9.1 Checks of the re-implementation (tested)
 
@@ -272,7 +287,7 @@ Digests (SHA-256): `fmt.py` `e3b182d8d4f2b16efe25b8231b429668ebfb94ed871289576db
 
 ### 9.3 An 8-bit slice of the real format (counted, exploratory)
 
-IDs `0..255` (the 24 high ID bits 0), member 0. Minimum plain distance 10. The orbit distance matrix was computed without symmetrizing and is symmetric for both map sets, as derived in 2.4 (32,640 pairs). "Model": the expected number of pairs at distance `≤ r` if each moved read were a uniform even word, `C(256, 2) · (1 − (1 − |B_r^even| / 2⁶³)^|M|)`. Caro–Wei and `α` where the graph has at most 1,500 edges; "limit": the naive solver of `sub.py` stopped at 2 · 10⁶ nodes.
+IDs `0..255` (the 24 high ID bits 0), member 0. Minimum plain distance 10. The orbit distance matrix was computed without symmetrizing and is symmetric for both map sets, as derived in 2.4 (32,640 pairs). "Model": the expected number of pairs at distance `≤ r` if each moved read were a uniform even word, `C(256, 2) · (1 − (1 − |B_r^even| / 2⁶³)^|M|)`. Caro–Wei and `α` where the graph has at most 1,500 edges; "limit": the naive solver of `sub.py`, run on the whole graph without splitting it into components, stopped at 2 · 10⁶ nodes.
 
 | `r ≤` | Pairs, 63 shifts (model) | `α`, Caro–Wei | Pairs, 511 maps (model) | `α`, Caro–Wei |
 |---|---|---|---|---|
@@ -296,7 +311,7 @@ IDs `0..255` (the 24 high ID bits 0), member 0. Minimum plain distance 10. The o
 ## 10. Open questions
 
 - A full-scale upper bound below `2³¹` for the shifted relations in the dense regime (`r ≥ 6`): matching bounds cannot give one; is there a regular or Cayley-like structure (for example per map, `σ ℓ(x) ⊕ ℓ(y) ∈ c_σ ⊕ B_r`) that admits a spectral or LP bound?
-- Whether H3's derived use of F-037 for key-dependent prunings of a key-independent superset (6.3) survives review.
+- Whether the derived use of F-037 for key-dependent prunings of a key-independent superset (6.3) survives review, and how F-032 and the specification's section 4 would then be amended.
 - Which pair weight `ε_pair` and which `ε_WI` a profile should use under `CM-s`: a policy question for kamiazya/rakkan#18, left as a parameter here.
 - Whether the `R2` toy format is close enough in structure to the real one for 7.2(d); an alternative is a 6 × 6 torus with 16 ID bits, which would need its code fixed before the run.
 - The bibliographic details of section 11 (none re-read here).
@@ -316,10 +331,10 @@ Bibliographic details are given from memory and are **unverified**; each must be
 - R. W. Hamming, "Error detecting and error correcting codes", Bell System Technical Journal 29(2) (1950) 147–160, doi:10.1002/j.1538-7305.1950.tb00463.x.
 - M. Plotkin, "Binary codes with specified minimum distance", IRE Transactions on Information Theory 6(4) (1960) 445–450, doi:10.1109/TIT.1960.1057584.
 - F. J. MacWilliams, N. J. A. Sloane, The Theory of Error-Correcting Codes, North-Holland (1977): ch. 5 (MacWilliams identities), ch. 17 (bounds).
-- A. M. Frieze, "On the independence number of random graphs", Discrete Mathematics 81(2) (1990) 171–175, doi:10.1016/0012-365X(90)90149-C (used only for the estimate behind H4, H5).
+- R. M. Karp, M. Sipser, "Maximum matchings in sparse random graphs", Proceedings of the 22nd Annual Symposium on Foundations of Computer Science (FOCS 1981) 364–375 (the independence number of sparse random graphs below mean degree `e`, and leaf removal). **Unverified**: neither the paper nor the exact form of the formula used in H4 was checked; a secondary source to consult is D. Gamarnik, D. A. Goldberg, "Randomized greedy algorithms for independent sets and matchings in regular graphs: exact results and finite girth corrections", Combinatorics, Probability and Computing 19(1) (2010) 61–85, also unverified. Used only for the estimates behind H4 and H5.
 - P. R. J. Östergård, "A fast algorithm for the maximum clique problem", Discrete Applied Mathematics 120 (2002) 197–207, doi:10.1016/S0166-218X(01)00290-6.
 - Q. Huangfu, J. A. J. Hall, "Parallelizing the dual revised simplex method", Mathematical Programming Computation 10 (2018) 119–142, doi:10.1007/s12532-017-0130-5 (HiGHS).
-- Repository: [valid-ID-space specification](../../reference/valid-id-space.md); [shifted tiles read as another ID](2026-12-05-shift-codes.md); [shift-invariant formats](2026-12-05-shift-invariant-formats.md); [risky IDs](2026-12-04-risky-ids.md); [one error budget](2026-12-05-error-budget.md); [tile shapes](2026-12-04-tile-shapes.md); [findings](../findings.md) F-002, F-004, F-014, F-018, F-019, F-021, F-032, F-037, F-090, F-092, F-097.
+- Repository: [valid-ID-space specification](../../reference/valid-id-space.md); [shifted tiles read as another ID](2026-12-05-shift-codes.md); [shift-invariant formats](2026-12-05-shift-invariant-formats.md); [risky IDs](2026-12-04-risky-ids.md); [one error budget](2026-12-05-error-budget.md); [tile shapes](2026-12-04-tile-shapes.md); [findings](../findings.md) F-002, F-014, F-018, F-031, F-032, F-037, F-058, F-090, F-092, F-097.
 
 ## Appendix: the exploratory scripts
 
@@ -409,6 +424,155 @@ def fapply(T, w):
             T[4][(w>>24)&255]|T[5][(w>>16)&255]|T[6][(w>>8)&255]|T[7][w&255])
 ```
 
-`full.py MEMBER MAXR {shifts|all}` (89 lines): for each map, the 32 columns `s_lin(σ ℓ(e_j))` are reduced to echelon form with their kernel; `κ = s_lin((I ⊕ σ)(p(0) ⊕ g))`; for every pattern `e` of weight `≤ MAXR` (all weights, odd included), the system `A_σ x = κ ⊕ s_lin(e)` is solved and every solution `x` gives the read `w = σ(m(x)) ⊕ g ⊕ e`, asserted to have syndrome 0; `y = ` its ID bits, an "own" read if `y = x`, else the edge `{x, y}`. Then union-find components, an exact branch-and-bound `α` per component of at most 60 IDs, a greedy maximal matching in sorted edge order, and the printed counts, plus the edges when there are at most 120 IDs and every component of 3 or more IDs.
+`full.py MEMBER MAXR {shifts|all}`: for each map, the 32 columns `s_lin(σ ℓ(e_j))` are reduced to echelon form with their kernel; for every pattern `e` of weight `≤ MAXR` (odd weights included) the system `A_σ x = κ ⊕ s_lin(e)` is solved, every solution is checked by its read word, and the edges, components, exact `α` per component of at most 60 IDs and a greedy maximal matching are printed.
 
-`sub.py K {low|high} MEMBER` (55 lines): for the `2^K` IDs of the slice, the matrix `D[x][y] = min_σ popcount(σ(m(x)) ⊕ m(y))` over each map set (NumPy `bitwise_count`, not symmetrized), its symmetry, and for each even `r ≤ 22` the number of pairs at `D ≤ r`, the model value, and, for at most 1,500 such pairs, Caro–Wei, the maximum degree and a naive branch-and-bound `α` limited to 2 · 10⁶ nodes.
+```python
+# Full-space conflict graph at whole-chip maps by implicit neighbour enumeration (syndrome form).
+# usage: python3 -I full.py MEMBER MAXR {shifts|all}
+import sys, time, itertools, collections
+sys.path.insert(0, '.')
+from fmt import *
+t0 = time.time()
+mem, maxr, which = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+g = gword(member(mem))
+P0 = packet(0)
+def slin(w): return syndrome(w) ^ syndrome(0)
+pats = [0] + [1 << (63-k) for k in range(64)]
+for r in range(2, maxr+1):
+    pats += [sum(1 << (63-k) for k in c) for c in itertools.combinations(range(64), r)]
+spat = [(e, slin(e)) for e in pats]
+maps = perms(which == 'all')
+edges = set(); own = set(); hits = 0; ranks = collections.Counter()
+for pi in maps:
+    T = table(pi)
+    cols = [slin(fapply(T, packet(1 << j) ^ P0)) for j in range(32)]
+    # echelon: list of (pivotbit, img, combo)
+    ech = []
+    kernel = []
+    for j, c in enumerate(cols):
+        img, combo = c, 1 << j
+        for pb, pimg, pc in ech:
+            if img >> pb & 1: img ^= pimg; combo ^= pc
+        if img: ech.append((img.bit_length()-1, img, combo))
+        else: kernel.append(combo)
+    ranks[len(ech)] += 1
+    kap = slin(fapply(T, P0 ^ g) ^ P0 ^ g)
+    span = [0]
+    for kv in kernel: span += [s ^ kv for s in span]
+    for e, se in spat:
+        rhs = se ^ kap; combo = 0
+        for pb, pimg, pc in ech:
+            if rhs >> pb & 1: rhs ^= pimg; combo ^= pc
+        if rhs: continue
+        for s in span:
+            x = combo ^ s
+            w = fapply(T, packet(x) ^ g) ^ g ^ e
+            assert syndrome(w) == 0
+            y = (w >> 16) & M32
+            hits += 1
+            if y == x: own.add(x)
+            else: edges.add((min(x, y), max(x, y)))
+verts = set(v for e in edges for v in e)
+# components
+par = {}
+def f(a):
+    while par.setdefault(a, a) != a:
+        par[a] = par[par[a]]; a = par[a]
+    return a
+for a, b in edges: par[f(a)] = f(b)
+comp = collections.defaultdict(list)
+for v in verts: comp[f(v)].append(v)
+adj = collections.defaultdict(set)
+for a, b in edges: adj[a].add(b); adj[b].add(a)
+def mis(vs):
+    vs = list(vs); best = [0]
+    def rec(cand, size):
+        if size + len(cand) <= best[0]: return
+        if not cand: best[0] = size; return
+        v = max(cand, key=lambda u: len(adj[u] & cand))
+        if len(adj[v] & cand) == 0:
+            best[0] = max(best[0], size + len(cand)); return
+        rec(cand - {v} - adj[v], size + 1)
+        rec(cand - {v}, size)
+    rec(set(vs), 0); return best[0]
+sizes = collections.Counter(len(c) for c in comp.values())
+alpha_ni = 0; big = 0
+for c in comp.values():
+    if len(c) <= 60: alpha_ni += mis(c)
+    else: big += 1
+# greedy maximal matching
+matched = set(); M = 0
+for a, b in sorted(edges):
+    if a not in matched and b not in matched: matched |= {a, b}; M += 1
+N = 1 << 32
+print(f'member {mem} maps {which}({len(maps)}) r<={maxr}: hits {hits}, ranks {dict(sorted(ranks.items()))}')
+print(f'  non-isolated IDs {len(verts)}, edges {len(edges)}, own-read IDs {len(own)}')
+print(f'  component sizes {dict(sorted(sizes.items()))}, components >60: {big}')
+print(f'  alpha on non-isolated part {alpha_ni} (exact if no big component); greedy matching {M}')
+print(f'  alpha(G) = 2^32 - {len(verts) - alpha_ni}; lower N-|E| = 2^32 - {len(edges)}, upper N-matching = 2^32 - {M}')
+print(f'  time {time.time()-t0:.1f}s')
+if len(verts) <= 120: print('  edges', sorted(edges))
+for c in comp.values():
+    if len(c) >= 3:
+        ne = sum(1 for a, b in edges if a in c and b in c)
+        print('  component', sorted(c), 'edges', ne)
+```
+
+`sub.py K {low|high} MEMBER`: the orbit distance matrix of a `2^K`-ID slice for both map sets, its symmetry, and per even `r ≤ 22` the pairs, the model value, Caro–Wei and a node-limited naive `α` (no split into components).
+
+```python
+# Induced subgraph on a reduced ID space of the real format: k free ID bits, the other 32-k fixed at 0.
+# usage: python3 -I sub.py K {low|high} MEMBER
+import sys, time, math
+sys.path.insert(0, '.')
+import numpy as np
+from fmt import *
+t0 = time.time()
+k, where, mem = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+g = gword(member(mem))
+ids = [j if where == 'low' else j << (32 - k) for j in range(1 << k)]
+m = np.array([packet(x) ^ g for x in ids], dtype=np.uint64)
+N = len(ids); iu = np.triu_indices(N, 1)
+plain = np.bitwise_count(m[:, None] ^ m[None, :])[iu]
+res = {}
+for name, wd4 in (('shifts', False), ('all', True)):
+    D = np.full((N, N), 64, dtype=np.uint8)
+    maps = perms(wd4)
+    for pi in maps:
+        T = table(pi)
+        o = np.array([fapply(T, int(w)) for w in m], dtype=np.uint64)
+        D = np.minimum(D, np.bitwise_count(o[:, None] ^ m[None, :]).astype(np.uint8))
+    res[name] = (D, len(maps))  # not symmetrized: symmetry is checked below
+def beven(r): return sum(math.comb(64, w) for w in range(0, r + 1, 2))
+def mis(adj, n):
+    best = [0]
+    def rec(cand, size):
+        LIMIT[0] += 1
+        if LIMIT[0] > 2_000_000: raise TimeoutError
+        if size + len(cand) <= best[0]: return
+        if not cand: best[0] = size; return
+        v = max(cand, key=lambda u: len(adj[u] & cand))
+        if not adj[v] & cand: best[0] = max(best[0], size + len(cand)); return
+        rec(cand - {v} - adj[v], size + 1); rec(cand - {v}, size)
+    rec(set(range(n)), 0); return best[0]
+LIMIT = [0]
+print(f'k={k} {where} member {mem}: N={N}, min plain distance {plain.min()}')
+for name, (D, nm) in res.items():
+    d = D[iu]
+    print(f' {name} ({nm} maps): min orbit distance {d.min()}, symmetric {bool((D == D.T).all())}')
+    for r in range(0, 23, 2):
+        cnt = int((d <= r).sum())
+        q = beven(r) / 2**63; pred = len(d) * (1 - (1 - q) ** nm)
+        line = f'   r<={r:2d}: pairs {cnt:6d}  model {pred:10.3g}'
+        if 0 < cnt <= 1500:
+            adj = [set() for _ in range(N)]
+            for a, b in zip(*np.nonzero(np.triu(D <= r, 1))): adj[a].add(b); adj[b].add(a)
+            LIMIT[0] = 0
+            try: a = mis(adj, N)
+            except TimeoutError: a = 'node-limit'
+            dmax = max(len(s) for s in adj)
+            cw = sum(1 / (1 + len(s)) for s in adj)
+            line += f'  alpha {a}  CaroWei {cw:.1f}  maxdeg {dmax}'
+        print(line)
+print(f' time {time.time()-t0:.1f}s')
+```
