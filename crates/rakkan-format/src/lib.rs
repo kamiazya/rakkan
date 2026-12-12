@@ -410,7 +410,10 @@ mod tests {
         let mut keys = vec![(Key::poc(), 0x1234_5678)];
         for _ in 0..2000 {
             let r = next();
-            keys.push((Key::from_seed(NonZeroU32::new(r as u32 | 1).unwrap()), (r >> 32) as u32));
+            keys.push((
+                Key::from_seed(NonZeroU32::new(r as u32 | 1).unwrap()),
+                (r >> 32) as u32,
+            ));
         }
         let (mut plus, mut minus) = (0usize, 0usize);
         for (key, id) in keys {
@@ -418,8 +421,17 @@ mod tests {
                 let (g0, g1) = pattern_words(&key, id, code);
                 let s = signs_coded(&key, id, code);
                 for (k, &sk) in s.iter().enumerate() {
-                    let bit = if k < 32 { (g0 >> (31 - k)) & 1 } else { (g1 >> (63 - k)) & 1 };
-                    assert_eq!(bit == 1, sk == 1, "key {:#x} id {id:#x} {code:?} k {k}", key.seed);
+                    let bit = if k < 32 {
+                        (g0 >> (31 - k)) & 1
+                    } else {
+                        (g1 >> (63 - k)) & 1
+                    };
+                    assert_eq!(
+                        bit == 1,
+                        sk == 1,
+                        "key {:#x} id {id:#x} {code:?} k {k}",
+                        key.seed
+                    );
                     if sk == 1 {
                         plus += 1
                     } else {

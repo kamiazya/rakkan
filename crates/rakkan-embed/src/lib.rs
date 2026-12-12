@@ -24,7 +24,9 @@ pub mod docs_doctests {
 }
 
 use evident_kernels::image::tile_pattern::tile_pattern_masked_pixel;
-use rakkan_format::{pattern_words, position, signs, signs_coded, Channel, Code, Key, Level, Pattern};
+use rakkan_format::{
+    pattern_words, position, signs, signs_coded, Channel, Code, Key, Level, Pattern,
+};
 
 /// Adds the watermark for `id` at the default robustness level, [`Level::default`] (level
 /// `L`, `docs/reference/specification.md`, section 16): the parity packet in the blue channel at
@@ -105,7 +107,12 @@ pub fn embed_coded(
     let four = channels >= 4;
     for (y, row) in pixels.chunks_exact_mut(width * channels).enumerate() {
         for (x, pixel) in row.chunks_exact_mut(channels).enumerate() {
-            let lanes = [pixel[0], pixel[1], pixel[2], if four { pixel[3] } else { 0 }];
+            let lanes = [
+                pixel[0],
+                pixel[1],
+                pixel[2],
+                if four { pixel[3] } else { 0 },
+            ];
             let out = tile_pattern_masked_pixel(
                 g0,
                 g1,

@@ -85,7 +85,11 @@ fn embed_coded_reference(
 ) {
     assert!(channels >= 3, "the image needs a blue channel");
     assert!(pattern.chip >= 1, "the chip size must be at least 1");
-    assert_eq!(pixels.len(), width * height * channels, "buffer size does not match the image");
+    assert_eq!(
+        pixels.len(),
+        width * height * channels,
+        "buffer size does not match the image"
+    );
     let colours = match pattern.channel {
         Channel::Blue => 2..3,
         Channel::Luma => 0..3,
@@ -110,7 +114,16 @@ fn embed_coded_reference(
 /// little-endian word of `pixels`, the last padded with zero bytes that are dropped again:
 /// the GPU program's packing, on the CPU.
 #[allow(clippy::too_many_arguments)]
-fn embed_by_words(key: &Key, id: u32, code: Code, amplitude: u8, pattern: Pattern, pixels: &mut [u8], width: usize, channels: usize) {
+fn embed_by_words(
+    key: &Key,
+    id: u32,
+    code: Code,
+    amplitude: u8,
+    pattern: Pattern,
+    pixels: &mut [u8],
+    width: usize,
+    channels: usize,
+) {
     let (g0, g1) = pattern_words(key, id, code);
     let mask = match pattern.channel {
         Channel::Blue => 0b100,
@@ -121,8 +134,17 @@ fn embed_by_words(key: &Key, id: u32, code: Code, amplitude: u8, pattern: Patter
         let mut bytes = [0u8; 4];
         bytes[..chunk.len()].copy_from_slice(chunk);
         let word = u32::from_le_bytes(bytes);
-        let out =
-            tile_pattern_masked_word(g0, g1, w as u32, channels as u32, mask, width as u32, chip, amplitude as u32, word);
+        let out = tile_pattern_masked_word(
+            g0,
+            g1,
+            w as u32,
+            channels as u32,
+            mask,
+            width as u32,
+            chip,
+            amplitude as u32,
+            word,
+        );
         chunk.copy_from_slice(&out.to_le_bytes()[..chunk.len()]);
     }
 }
@@ -143,8 +165,16 @@ fn generated_embedding_equals_the_per_pixel_reference() {
     for i in 0..4000 {
         let key = Key::from_seed(NonZeroU32::new(rng.next() as u32 | 1).unwrap());
         let id = rng.next() as u32;
-        let code = if rng.below(2) == 0 { Code::Plain } else { Code::Parity };
-        let channel = if rng.below(2) == 0 { Channel::Blue } else { Channel::Luma };
+        let code = if rng.below(2) == 0 {
+            Code::Plain
+        } else {
+            Code::Parity
+        };
+        let channel = if rng.below(2) == 0 {
+            Channel::Blue
+        } else {
+            Channel::Luma
+        };
         let channels = 3 + rng.below(3) as usize;
         let chip = match rng.below(10) {
             9 => usize::MAX,
@@ -172,27 +202,57 @@ fn generated_embedding_equals_the_per_pixel_reference() {
             .collect();
         let pattern = Pattern { chip, channel };
         let mut expected = img.clone();
-        embed_coded_reference(&key, id, code, amplitude, pattern, &mut expected, width, height, channels);
+        embed_coded_reference(
+            &key,
+            id,
+            code,
+            amplitude,
+            pattern,
+            &mut expected,
+            width,
+            height,
+            channels,
+        );
         let mut got = img.clone();
-        embed_coded(&key, id, code, amplitude, pattern, &mut got, width, height, channels);
+        embed_coded(
+            &key, id, code, amplitude, pattern, &mut got, width, height, channels,
+        );
         let what = format!("case {i}: {width}x{height}x{channels} chip {chip} {channel:?} {code:?} A {amplitude} id {id:#x}");
         assert_eq!(got, expected, "{what}");
         let mut by_words = img.clone();
-        embed_by_words(&key, id, code, amplitude, pattern, &mut by_words, width, channels);
+        embed_by_words(
+            &key,
+            id,
+            code,
+            amplitude,
+            pattern,
+            &mut by_words,
+            width,
+            channels,
+        );
         assert_eq!(by_words, expected, "word function, {what}");
         cases += 1;
         changed += (got != img) as usize;
         // A selected byte that moved by less than A and ended at 0 or 255: the clamp acted.
-        let selected = |j: usize| j % channels == 2 || (channel == Channel::Luma && j % channels < 2);
-        clamped += (0..img.len())
-            .any(|j| selected(j) && (got[j] as i16 - img[j] as i16).abs() < amplitude as i16 && (got[j] == 0 || got[j] == 255))
-            as usize;
+        let selected =
+            |j: usize| j % channels == 2 || (channel == Channel::Luma && j % channels < 2);
+        clamped += (0..img.len()).any(|j| {
+            selected(j)
+                && (got[j] as i16 - img[j] as i16).abs() < amplitude as i16
+                && (got[j] == 0 || got[j] == 255)
+        }) as usize;
         seen[(code == Code::Parity) as usize][channels - 3] = true;
     }
     // The comparison must not be vacuous: most cases move some byte, the clamp acts in some,
     // and every code meets every pixel size.
-    assert!(changed > cases / 2, "{changed} of {cases} cases changed the image");
-    assert!(clamped > cases / 10, "{clamped} of {cases} cases clamped a byte");
+    assert!(
+        changed > cases / 2,
+        "{changed} of {cases} cases changed the image"
+    );
+    assert!(
+        clamped > cases / 10,
+        "{clamped} of {cases} cases clamped a byte"
+    );
     assert!(seen.iter().flatten().all(|&s| s));
 }
 
