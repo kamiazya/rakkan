@@ -4,7 +4,7 @@
 
 ## Result in short
 
-- **Level L (the default: blue, amplitude 1, chip 1): about 1.5 to 1.75 times the former time.** Medians of 5.0–6.1 ms became 8.3–9.0 ms on a 2048 × 2048 image. The earlier figure of 1.6 to 1.7 times holds; with 4 channels it is 1.48 to 1.75 times depending on the run.
+- **Level L (the default: blue, amplitude 1, chip 1): about 1.5 to 1.75 times the former time.** Medians of 5.0–6.1 ms became 8.3–9.0 ms on a 2048 × 2048 image. The earlier figure of 1.6 to 1.7 times roughly holds: 1.56 to 1.65 with 3 channels and 1.48 to 1.75 with 4, depending on the run.
 - **Level M (luma, amplitude 2, chip 4): 4 to 8 % longer.** Level H (luma, amplitude 4, chip 4): the same or slightly shorter (0.96 to 1.00).
 - **Next to detection the difference is small.** The level's detector takes 440–500 ms at L and M and 8–10 s at H on the same image, so the embedding's share of embedding plus detection goes from about 1.1 % to 1.8 % at L, from 2.1 % to 2.3 % at M, and stays at 0.1 % at H.
 - **The two functions give the same bytes** in every case measured (the program stops otherwise).
@@ -22,7 +22,7 @@ cargo build --release --locked -p rakkan-eval --bin rakkan-embed-bench
 ./target/release/rakkan-embed-bench 15 2048
 ```
 
-Environment: Ubuntu 24.04.5 LTS, Linux 6.18 x86_64, 4 × Intel Xeon @ 2.30 GHz, rustc 1.97.1 (8bab26f4f 2026-07-14), at commit `734a094` (the branch of the generated embedding with main merged). The runs held the machine's lock for heavy jobs, but the machine is shared: the load average was 1.0 to 2.5 (on 4 cores) during the runs, below the 3 to 5 of the earlier measurement. Maxima are up to 1.9 times the median in some cases; the interquartile ranges are below 0.8 ms everywhere.
+Environment: Ubuntu 24.04.5 LTS, Linux 6.18 x86_64, 4 × Intel Xeon @ 2.30 GHz, rustc 1.97.1 (8bab26f4f 2026-07-14), on the branch of the generated embedding with main merged, where this program was added; `Cargo.lock` SHA-256 `cdd76c5731387b5b196b4210bde27d68d2c5a52c2f6c3f082d1899b8595a50ce`. The runs held the machine's lock for heavy jobs, but the machine is shared: the 1-minute load average was 1.0 to 2.5 (on 4 cores) during the runs, and the 5-minute average fell from 5.5 to 4.2, as the earlier jobs ended. Maxima are up to 1.9 times the median in some cases; the interquartile ranges are at most 0.81 ms. The first timed call of the former body (repetition 0, which runs it first) is 1.6 to 1.9 times its median in every run despite the warm-up call; the medians are hardly affected.
 
 ## Medians per run (ms)
 
