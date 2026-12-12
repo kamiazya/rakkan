@@ -1,18 +1,20 @@
-//! Reversible maps from logical IDs to admissible physical IDs: the prototype of
+//! Reversible maps from logical IDs to issuable physical IDs: the prototype of
 //! `docs/contributing/results/2026-12-12-id-mapping.md`.
 //!
 //! usage: rakkan-idmap [REPEATS]
 //!
-//! A physical ID is a 32-bit word that is embedded. An issuer may exclude some physical IDs
-//! (for example the 102 IDs of level `L` that read as another ID); the rest are admissible.
-//! This program compares three ways to number the admissible IDs with logical IDs `0, 1, …`:
+//! A physical ID is a 32-bit word that is embedded. The issuable IDs are a set `S` of them: the
+//! IDs that a profile's criteria do not exclude (for example the 102 IDs of level `L` that read
+//! as another ID), in the terms of `docs/reference/valid-id-space.md` an evidence-supported set
+//! `E(Π, ℓ)` or a subset of it. This program compares three ways to number `S` with logical IDs
+//! `0, 1, …, |S| − 1`:
 //!
-//! 1. **stream**: the harness's way today: the `i`-th admissible ID of a seeded xorshift32
+//! 1. **stream**: the harness's way today: the `i`-th issuable ID of a seeded xorshift32
 //!    stream (rejection sampling). The inverse replays the stream.
-//! 2. **rank**: the `ℓ`-th admissible ID in increasing order, from the sorted table of excluded
+//! 2. **rank**: the `ℓ`-th issuable ID in increasing order, from the sorted table of excluded
 //!    IDs (enumerative rank/unrank). Both directions are a binary search in the table.
 //! 3. **rank + walk**: rank, then a keyed permutation of the 32-bit words restricted to the
-//!    admissible IDs by cycle walking, so that consecutive logical IDs do not give neighbouring
+//!    issuable IDs by cycle walking, so that consecutive logical IDs do not give neighbouring
 //!    physical IDs.
 //!
 //! It prints, as Markdown, the cost of each direction for excluded sets of the sizes the
@@ -41,21 +43,21 @@ impl Table {
         (((1u64 << self.bits) - 1) & u64::from(u32::MAX)) as u32
     }
 
-    /// The number of admissible IDs, the largest logical domain any injective map can have.
-    fn capacity(&self) -> u64 {
+    /// `|S|`, the number of issuable IDs: the largest logical domain any injective map can have.
+    fn size(&self) -> u64 {
         (1u64 << self.bits) - self.excluded.len() as u64
     }
 
-    fn admissible(&self, p: u32) -> bool {
+    fn issuable(&self, p: u32) -> bool {
         p <= self.mask() && self.excluded.binary_search(&p).is_err()
     }
 
-    /// The `l`-th admissible ID in increasing order; `None` once the IDs are used up.
+    /// The `l`-th issuable ID in increasing order; `None` once the IDs are used up.
     fn unrank(&self, l: u64) -> Option<u32> {
-        if l >= self.capacity() {
+        if l >= self.size() {
             return None;
         }
-        // `e_i − i` is the number of admissible IDs below `e_i`, nondecreasing in `i`; the
+        // `e_i − i` is the number of issuable IDs below `e_i`, nondecreasing in `i`; the
         // excluded IDs below the answer are exactly those with `e_i − i ≤ l`.
         let (mut lo, mut hi) = (0, self.excluded.len());
         while lo < hi {
@@ -69,7 +71,7 @@ impl Table {
         Some((l + lo as u64) as u32)
     }
 
-    /// The logical ID of an admissible `p`; `None` for an excluded or out-of-range `p`.
+    /// The logical ID of an issuable `p`; `None` for an excluded or out-of-range `p`.
     fn rank(&self, p: u32) -> Option<u64> {
         if p > self.mask() {
             return None;
@@ -131,13 +133,13 @@ fn undo(y: u32, f: impl Fn(u32) -> u32, bits: u32) -> u32 {
     x
 }
 
-/// Cycle walking: apply `step` until the result is admissible. From an admissible ID it ends,
+/// Cycle walking: apply `step` until the result is issuable. From an issuable ID it ends,
 /// since the cycle of the permutation through it returns to it; the restriction is then a
-/// permutation of the admissible IDs (Black and Rogaway, CT-RSA 2002). Returns the ID and
+/// permutation of the issuable IDs (Black and Rogaway, CT-RSA 2002). Returns the ID and
 /// the number of steps.
 fn walk(t: &Table, p: u32, step: impl Fn(u32) -> u32) -> (u32, u32) {
     let (mut q, mut n) = (step(p), 1);
-    while !t.admissible(q) {
+    while !t.issuable(q) {
         q = step(q);
         n += 1;
     }
@@ -151,7 +153,7 @@ fn encode(t: &Table, perm: &Perm, l: u64) -> Option<u32> {
 
 /// Physical to logical, the inverse of `encode`.
 fn decode(t: &Table, perm: &Perm, p: u32) -> Option<u64> {
-    if !t.admissible(p) {
+    if !t.issuable(p) {
         return None;
     }
     t.rank(walk(t, p, |x| perm.backward(x)).0)
@@ -164,28 +166,28 @@ fn xorshift(x: &mut u32) -> u32 {
     *x
 }
 
-/// The first `n` admissible IDs of the xorshift32 stream from `seed` (the harness's issuing).
+/// The first `n` issuable IDs of the xorshift32 stream from `seed` (the harness's issuing).
 fn stream_issue(t: &Table, seed: u32, n: usize) -> Vec<u32> {
     let mut x = seed;
     (0..n)
         .map(|_| loop {
             let id = xorshift(&mut x);
-            if t.admissible(id) {
+            if t.issuable(id) {
                 break id;
             }
         })
         .collect()
 }
 
-/// The index of `p` among the admissible IDs of the stream, replaying at most `limit` draws.
+/// The index of `p` among the issuable IDs of the stream, replaying at most `limit` draws.
 fn stream_index(t: &Table, seed: u32, p: u32, limit: u64) -> Option<u64> {
     let (mut x, mut i) = (seed, 0);
     for _ in 0..limit {
         let id = xorshift(&mut x);
         if id == p {
-            return t.admissible(p).then_some(i);
+            return t.issuable(p).then_some(i);
         }
-        if t.admissible(id) {
+        if t.issuable(id) {
             i += 1;
         }
     }
@@ -232,15 +234,15 @@ fn main() {
     ];
     println!("# Logical to physical ID maps\n");
     println!("{OPS} operations per cell, {repeats} repeats; excluded sets drawn uniformly at random (seed 0x38).\n");
-    println!("| excluded set | size | capacity lost (bits) | table bytes | unrank ns | rank ns | walk steps (mean) | rank+walk ns | walk inverse + rank ns | stream: draws per issue | stream inverse at index 10^6, ms |");
+    println!("| excluded set | size | bits lost | table bytes | unrank ns | rank ns | walk steps (mean) | rank+walk ns | walk inverse + rank ns | stream: draws per issue | stream inverse at index 10^6, ms |");
     println!("|---|---|---|---|---|---|---|---|---|---|---|");
     for (name, n) in cases {
         let t = Table::new(32, random_excluded(32, n, 0x38));
         let perm = Perm::new(32, 0x2026_1212);
-        let lost = -(t.capacity() as f64 / two32).log2() + 0.0;
+        let lost = -(t.size() as f64 / two32).log2() + 0.0;
         for r in 0..repeats {
             let mut s = 0x1000 + r as u64;
-            let ls: Vec<u64> = (0..OPS).map(|_| splitmix(&mut s) % t.capacity()).collect();
+            let ls: Vec<u64> = (0..OPS).map(|_| splitmix(&mut s) % t.size()).collect();
             let started = Instant::now();
             let ps: Vec<u32> = ls.iter().map(|&l| t.unrank(l).unwrap()).collect();
             let unrank_ns = ns(started, OPS);
@@ -257,7 +259,7 @@ fn main() {
             let dec_ns = ns(started, OPS);
             assert_eq!(back, ls.iter().sum::<u64>());
             let mut x = 0x2026_1205u32;
-            let draws = (0..OPS).filter(|_| t.admissible(xorshift(&mut x))).count();
+            let draws = (0..OPS).filter(|_| t.issuable(xorshift(&mut x))).count();
             let issued = stream_issue(&t, 0x2026_1205, 1_000_001);
             let started = Instant::now();
             let i = stream_index(&t, 0x2026_1205, issued[1_000_000], u64::MAX).unwrap();
@@ -278,7 +280,7 @@ fn main() {
 mod tests {
     use super::*;
 
-    /// Small universes, every ID checked; the oracle is the admissible IDs listed by a filter.
+    /// Small universes, every ID checked; the oracle is the issuable IDs listed by a filter.
     fn small_tables() -> Vec<Table> {
         let bits = 10;
         let all: Vec<u32> = (0..1 << bits).collect();
@@ -306,16 +308,16 @@ mod tests {
     fn rank_and_unrank_round_trip_on_every_id() {
         for t in small_tables() {
             let adm = oracle(&t);
-            assert_eq!(adm.len() as u64, t.capacity());
+            assert_eq!(adm.len() as u64, t.size());
             for (l, &p) in adm.iter().enumerate() {
                 assert_eq!(t.unrank(l as u64), Some(p), "unrank, bits {} excluded {}", t.bits, t.excluded.len());
                 assert_eq!(t.rank(p), Some(l as u64));
             }
             for p in 0..=t.mask() {
-                assert_eq!(t.rank(p).is_some(), t.admissible(p));
+                assert_eq!(t.rank(p).is_some(), t.issuable(p));
             }
-            // Exhaustion: no logical ID beyond the capacity has a physical ID.
-            assert_eq!(t.unrank(t.capacity()), None);
+            // Exhaustion: no logical ID beyond the size has a physical ID.
+            assert_eq!(t.unrank(t.size()), None);
             assert_eq!(t.unrank(u64::MAX), None);
         }
     }
@@ -344,17 +346,17 @@ mod tests {
     }
 
     #[test]
-    fn rank_and_walk_is_a_bijection_onto_the_admissible_ids() {
+    fn rank_and_walk_is_a_bijection_onto_the_issuable_ids() {
         for t in small_tables() {
             let perm = Perm::new(t.bits, 0x38);
             let adm = oracle(&t);
-            let mut image: Vec<u32> = (0..t.capacity()).map(|l| encode(&t, &perm, l).unwrap()).collect();
+            let mut image: Vec<u32> = (0..t.size()).map(|l| encode(&t, &perm, l).unwrap()).collect();
             for (l, &q) in image.iter().enumerate() {
                 assert_eq!(decode(&t, &perm, q), Some(l as u64));
             }
             image.sort_unstable();
-            assert_eq!(image, adm, "image is not the admissible set");
-            assert_eq!(encode(&t, &perm, t.capacity()), None);
+            assert_eq!(image, adm, "image is not the issuable set");
+            assert_eq!(encode(&t, &perm, t.size()), None);
             for &e in &t.excluded {
                 assert_eq!(decode(&t, &perm, e), None);
             }
@@ -366,17 +368,17 @@ mod tests {
         let t = Table::new(32, random_excluded(32, 100_000, 9));
         let perm = Perm::new(32, 0x2026_1212);
         let mut s = 11;
-        for l in [0, 1, t.capacity() - 1].into_iter().chain((0..100_000).map(|_| splitmix(&mut s) % t.capacity())) {
+        for l in [0, 1, t.size() - 1].into_iter().chain((0..100_000).map(|_| splitmix(&mut s) % t.size())) {
             let p = t.unrank(l).unwrap();
-            assert!(t.admissible(p));
+            assert!(t.issuable(p));
             assert_eq!(t.rank(p), Some(l));
             let q = encode(&t, &perm, l).unwrap();
-            assert!(t.admissible(q));
+            assert!(t.issuable(q));
             assert_eq!(decode(&t, &perm, q), Some(l));
         }
-        assert_eq!(t.unrank(t.capacity()), None);
+        assert_eq!(t.unrank(t.size()), None);
         let full = Table::new(32, vec![]);
-        assert_eq!(full.capacity(), 1 << 32);
+        assert_eq!(full.size(), 1 << 32);
         assert_eq!(full.unrank((1 << 32) - 1), Some(u32::MAX));
         assert_eq!(full.rank(u32::MAX), Some((1 << 32) - 1));
     }
@@ -390,18 +392,18 @@ mod tests {
         sorted.dedup();
         assert_eq!(sorted.len(), issued.len());
         for (i, &p) in issued.iter().enumerate() {
-            assert!(t.admissible(p));
+            assert!(t.issuable(p));
             assert_eq!(stream_index(&t, 0x2026_1205, p, u64::MAX), Some(i as u64));
         }
     }
 
-    /// Negative control: "use the logical ID, and step to the next admissible ID when it is
+    /// Negative control: "use the logical ID, and step to the next issuable ID when it is
     /// excluded" is not injective as soon as one ID is excluded, which the checks above would
     /// catch if it were used as `unrank`.
     #[test]
     fn skipping_forward_collides() {
         let t = Table::new(10, vec![5]);
-        let skip = |l: u32| (l..).find(|&p| t.admissible(p)).unwrap();
+        let skip = |l: u32| (l..).find(|&p| t.issuable(p)).unwrap();
         assert_eq!(skip(5), skip(6));
         assert_ne!(t.unrank(5), t.unrank(6));
     }
