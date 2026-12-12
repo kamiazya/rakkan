@@ -18,7 +18,7 @@ Nothing in the embedding, the detector, the formats, the defaults or the harness
 
 ## Terms
 
-The sets are those of the valid-ID-space specification proposed in kamiazya/rakkan#41 (`docs/reference/valid-id-space.md`, version `vids-0.1`, not merged yet). If that specification changes, this report follows it.
+The sets are those of the [valid-ID-space specification](../../reference/valid-id-space.md), version `vids-0.1`.
 
 - **Nominal IDs** `N`: all `2³²` 32-bit words. For the current formats the structurally admissible set `A` equals `N`. The issuing rules below are criteria of a quality profile, not part of `A`, because they depend on the key.
 - **Excluded IDs**: those a profile's criteria rule out. Here: the 102 IDs of `L`, the IDs of smoothness at least `T`, and the IDs of risk at least `θ` or with a whole-word phase.
