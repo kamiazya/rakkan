@@ -20,7 +20,7 @@ The documents are arranged by what you need from them, following [Diátaxis](htt
 
 ## Explanation: understand
 
-- [What a mark can and cannot show](explanation/what-a-mark-shows.md): what a detection means, what the p-value is, and what has been measured.
+- [What a mark can and cannot show](explanation/what-a-mark-shows.md): what a detection means and does not protect, what the p-value is, what has been measured, and what the application must check.
 
 ## Contributing
 
