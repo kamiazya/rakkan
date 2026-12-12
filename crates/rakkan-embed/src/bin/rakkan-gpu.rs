@@ -11,6 +11,14 @@
 // 4. the plain packet code (code 0, spec sections 3 to 6) over the uniform image
 //    set, against `rakkan_embed::embed_with`.
 //
+// For `embed.wesl`, the host computes the two pattern words with
+// `rakkan_format::pattern_words`, the same function `embed_coded` calls. So sets 1, 2 and 4
+// compare the generated word function `tile_pattern_masked_word` in WESL, with this
+// program's packing of the image into words, against the generated pixel function
+// `tile_pattern_masked_pixel` in Rust with the loop of `embed_coded`; they do not check the
+// packet, the CRC or the parity independently. That is done on the CPU by
+// `generated_embedding_equals_the_per_pixel_reference` in `tests/embed.rs`.
+//
 // Usage: rakkan-gpu [SHADER_DIR]
 //
 // SHADER_DIR (default: shaders/ of this crate) holds `embed.wesl` and `embed_masked.wesl`.
@@ -28,7 +36,7 @@ use std::process::exit;
 
 use evident_kernels::random::xorshift32::xorshift32_step;
 use rakkan_embed::{embed, embed_coded, embed_masked, Masking};
-use rakkan_format::{Channel, Code, Key, Level, Pattern};
+use rakkan_format::{pattern_words, Channel, Code, Key, Level, Pattern};
 use wgpu::util::DeviceExt;
 
 const WORKGROUP: u32 = 64;
@@ -207,34 +215,40 @@ fn run_gpu(device: &wgpu::Device, queue: &wgpu::Queue, pipeline: &wgpu::ComputeP
     assert!(len < 1 << 31, "the image is too large for u32 indices");
     let mut padded = case.pixels.clone();
     padded.resize(len.div_ceil(4) * 4, 0);
-    let luma = match case.channel {
-        Channel::Blue => 0,
-        Channel::Luma => 1,
-    };
-    let mut words = vec![
-        case.seed,
-        case.id,
-        case.amplitude as u32,
-        case.chip as u32,
-        luma,
-        case.width as u32,
-        case.height as u32,
-        case.channels as u32,
-    ];
-    match case.masking {
-        // knee, largest amplitude, and two words of padding to a multiple of 16 bytes.
-        Some(m) => words.extend([m.knee, m.max as u32, 0, 0]),
-        // The packet code, and three words of padding to a multiple of 16 bytes.
-        None => words.extend([
-            match case.code {
-                Code::Plain => 0,
-                Code::Parity => 1,
+    let words = match case.masking {
+        // embed_masked.wesl: seed, id, amplitude (the gain), chip, luma, width, height,
+        // channels, knee, largest amplitude, and two words of padding to a multiple of 16
+        // bytes.
+        Some(m) => vec![
+            case.seed,
+            case.id,
+            case.amplitude as u32,
+            case.chip as u32,
+            match case.channel {
+                Channel::Blue => 0,
+                Channel::Luma => 1,
             },
+            case.width as u32,
+            case.height as u32,
+            case.channels as u32,
+            m.knee,
+            m.max as u32,
             0,
             0,
-            0,
-        ]),
-    }
+        ],
+        // embed.wesl: the two pattern words of rakkan_format::pattern_words (computed once
+        // per image on the host, as embed_coded does), amplitude, chip, the channel mask,
+        // width, channels, and one word of padding to a multiple of 16 bytes.
+        None => {
+            let key = Key::from_seed(NonZeroU32::new(case.seed).expect("seeds are nonzero"));
+            let (g0, g1) = pattern_words(&key, case.id, case.code);
+            let mask = match case.channel {
+                Channel::Blue => 0b100,
+                Channel::Luma => 0b111,
+            };
+            vec![g0, g1, case.amplitude as u32, case.chip as u32, mask, case.width as u32, case.channels as u32, 0]
+        }
+    };
     let params: Vec<u8> = words
         .iter()
     .flat_map(|w| w.to_le_bytes())
