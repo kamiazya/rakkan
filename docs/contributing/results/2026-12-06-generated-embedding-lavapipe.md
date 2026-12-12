@@ -32,6 +32,8 @@ The same as in [GPU embedding on lavapipe](2026-11-30-gpu-embedding-lavapipe.md)
 
 ## CPU time
 
+Re-measured with a committed benchmark, at every level and with the share of detection, in [CPU time of the generated embedding, re-measured](2026-12-12-embedding-cpu-time.md).
+
 A scratch program (not committed) timed `embed_coded` against a copy of its former body, compiled into the same release binary, on a 2048 × 2048 random image. It used the parity code, amplitude 1 and chip size 1, ran 15 alternating repetitions of each, and was run three times. The machine was shared with other jobs (load average 3 to 5 on 4 cores), so the numbers are noisy: the maxima vary from run to run by up to 50 %. Medians over the three runs:
 
 | Image | Former body | Generated pixel function |
