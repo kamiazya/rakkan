@@ -37,7 +37,7 @@ Each statement carries a status, listed in section 8: **definition**; **derived*
 **For all three current formats, `A = N`.**
 
 - The embedding takes any `u32`, with no check: `embed`, `embed_coded`, `embed_level` (`crates/rakkan-embed/src/lib.rs:41`, `:76`, `:137`).
-- The decoder accepts any packet within the radius (`Decoder::new`, `Decoder::decode`, `crates/rakkan-detect/src/lib.rs:372`, `:417`). The decision can return `Detected(id)` for any `id` (`Decision`, `:45`; `Detection::decide`, `:112–128`).
+- The decoder accepts any packet within the radius (`Decoder::new`, `Decoder::decode`, `crates/rakkan-detect/src/lib.rs:372`, `:417`). The decision can return `Detected(id)` for any `id` (`Decision`, `:45`; `Detection::decide`, `:112–125`).
 - [Formats](formats.md), "Seed family and registry", says that certain-collision IDs are "not to be issued", and that no issuer applies this rule yet.
 - Two experiments narrow the IDs. Neither is part of `A`:
   - the research issuer `rakkan-phases issue` (`crates/rakkan-eval/src/bin/rakkan-phases.rs:413–448`; "Nothing here is used by the embedding or the detector", `:86`);
@@ -80,7 +80,7 @@ The following hold always, by definition:
 
 Profiles that differ in images, transformations, key model or detector are not ordered.
 
-Two further inclusions hold only if the evidence is sound:
+Two further inclusions hold if the evidence is sound:
 
 `E(Π, ℓ) ⊆ V(Π) ⊆ NF(Π)`
 
@@ -137,9 +137,10 @@ The read rate is `1 − WI − MISS`. An **issuance collision**, the same ID giv
 |---|---|
 | Read, wrong-ID, false-positive and unknown rates | measured, per condition, **aggregated over stream IDs, not per ID** ([specification](specification.md) §8 "Metrics"; for example [levels](../contributing/results/2026-12-01-levels.md)) |
 | `FA(x)`, key-averaged | estimated: under the fair-coin model the per-image term `B` (F-030) spreads evenly over the `2^k` IDs. That gives `B / 2^k` per ID, `3.5 · 10⁻¹⁸` at `L`. |
-| `FA(x)`, fixed key | measured only for selected (member, ID) pairs that recur on synthetic and periodic images (F-059). Exact counts of a structural proxy: smoothness `≥ 88`, 177,487 IDs (F-097). Not established for the key in use ([what a mark shows](../explanation/what-a-mark-shows.md)). |
+| `FW(A)` and every `FA(x)` at once, PoC key, level `L` | measured as a pooled bound: 0 of 2,240 unmarked trials detected (real and synthetic, [levels](../contributing/results/2026-12-01-levels.md):27). The decision returns at most one ID (`crates/rakkan-detect/src/lib.rs:112–125`), so an upper bound `U` on `P[any detection]` bounds `FW(A)` and each `FA(x)` in one statement, with no multiplicity correction. One-sided 95 %, zero events, `U = 1 − 0.05^(1/n)`: by trial, `U = 1.3 · 10⁻³` (`n = 2,240`), which assumes independent trials; by image (F-103, valid when an image's conditions are dependent, as the records show), `U = 2.1 · 10⁻²` (`n = 140`: the runs' 40 real and 100 synthetic images). Holds only for that image population, read as a random sample of it, and those transformations; the 40 real images were chosen by hand. `M` has the same count (0 of 2,240). |
+| `FA(x)`, fixed key, per ID | measured only for selected (member, ID) pairs that recur on synthetic and periodic images (F-059). Exact counts of a structural proxy: smoothness `≥ 88`, 177,487 IDs (F-097). Not established for the key in use ([what a mark shows](../explanation/what-a-mark-shows.md)). |
 | `WI(x)`, `AMB(x)` under whole-chip maps | counted per ID for members 0, 11, 38 and both codes: for example 102 IDs at `L`, member 0 (F-019, F-092) |
-| `WI(x)`, `AMB(x)` at sub-chip phases | estimated by the risk model (F-090); measured on a sample of `10⁶` IDs (F-091); checked on images (F-093) |
+| `WI(x)`, `AMB(x)` at sub-chip phases | estimated by the risk model (F-090); the model's values computed for a sample of `10⁶` IDs (F-091), which is not a measurement of `WI` on images; flagged and unflagged IDs compared on images (F-093) |
 | `MISS(x)` | not measured per ID |
 | `D`, `Q` as target distributions, thresholds, the family-wise budget | unspecified |
 
@@ -149,19 +150,32 @@ The read rate is `1 − WI − MISS`. An **issuance collision**, the same ID giv
 
 | Risk | Definition | Note |
 |---|---|---|
+**Open mode** (the detector accepts every packet of `A`, as today). The decision does not depend on `S`, so the set risks are taken on the decision:
+
+| Risk | Definition | Note |
+|---|---|---|
 | family-wise false attribution | `FW(S) = P[Det(T(I)) = detected(y), y ∈ S]` | `= Σ_{y ∈ S} FA(y)` exactly: the decision returns at most one ID, so the events are disjoint (derived) |
 | wrong ID within `S` | `WI_S(x) = P[Det(T(Emb(I, x))) = detected(y), y ∈ S ∖ {x}]` | attribution to another issued party |
-| ambiguity within `S` | `AMB_S(x)` | `AMB(x)` in open mode; in registry mode, two IDs of `S` pass |
 | directed confusion | `x → y` if `P[y passes on T(Emb(I, x))] > ε_pair`, or a counted map reads `m(x)` as `p(y)` | pairwise conflicts; symmetric when both directions hold (kamiazya/rakkan#39) |
 
-In **open mode** the detector accepts every packet of `A`. Then `WI(x)` and `AMB(x)` are already taken against all of `A` and do not depend on `S`. Only `FW` and the attribution-relevant `WI_S` do: a misread to an unissued ID can be caught by the application's lookup, a misread to an issued one cannot (assumed role of the lookup; kamiazya/rakkan#20). In **registry mode** all set risks depend on `S`.
+`WI(x)`, `AMB(x)` and `MISS(x)` are taken against all of `A` and do not depend on `S`. Only `FW` and the attribution-relevant `WI_S` do: a misread to an unissued ID can be caught by the application's lookup, a misread to an issued one cannot (assumed role of the lookup; kamiazya/rakkan#20).
+
+**Registry mode** (the detector accepts only `S`; F-037; none is built). Here the decision itself depends on `S`, and decision-level risks are **not** monotone: `decide` returns `unknown` when two different IDs pass. If `y` and `z` always pass together on unmarked images, then `FW({y, z}) = 0` but `FW({y}) = 1`; `WI_S` and `MISS` can rise in the same way when a member is removed. Registry-mode set risks are therefore defined on **passes**, not decisions (a pass at `τ`: the hypothesis passes and its `Z_min ≥ τ`):
+
+| Risk | Definition | Bounds |
+|---|---|---|
+| `FW⁺(S)` | `P[some y ∈ S passes on T(I)]` | `≥` the decision-level `FW`; `≤ Σ_{y ∈ S} P[y passes]` (union bound) |
+| `WI⁺_S(x)` | `P[some y ∈ S ∖ {x} passes on T(Emb(I, x))]` | `≥` the decision-level `WI_S(x)` and `AMB_S(x)` (two IDs of `S` pass) |
+| `MISS⁺_S(x)` | `P[x does not pass on T(Emb(I, x))] + WI⁺_S(x)` | `≥` the decision-level `MISS` (the decision misses `x` only if `x` does not pass or another ID of `S` does) |
+
+A registry profile states its per-ID criteria with `S = {x}` and its set criteria with these risks. Each is an upper bound of the decision-level risk it replaces, so a criterion met with them is met by the decision.
 
 **Joint validity.** `J(Π, S)` holds if:
 1. every `x ∈ S` is in `V(Π)`;
-2. every set criterion of `C_S(Π)` holds, for example `FW(S) ≤ ε_FW` and `max_{x ∈ S} WI_S(x) ≤ ε_WI`;
+2. every set criterion of `C_S(Π)` holds, for example `FW(S) ≤ ε_FW` and `max_{x ∈ S} WI_S(x) ≤ ε_WI` in open mode, or the same with `FW⁺`, `WI⁺_S`, `MISS⁺_S` in registry mode;
 3. for the evidence version, the statuses hold together at the confidence of `ℓ` (C4).
 
-The set criteria above never increase when a member is removed. So `J` is **closed under subsets** (derived): removing or revoking IDs keeps a valid set valid, and adding one needs a new check. The empty set is jointly valid (`FW(∅) = 0`).
+With the risks as defined above (decision-level in open mode, pass-level in registry mode), no set criterion increases when a member is removed: in open mode the decision does not depend on `S`, and in registry mode each event "some member passes" shrinks with `S`. So `J` is **closed under subsets** (derived): removing or revoking IDs keeps a valid set valid, and adding one needs a new check. The empty set is jointly valid (`FW(∅) = FW⁺(∅) = 0`). With decision-level risks in registry mode the closure does not hold (the example above).
 
 **Capacity.**
 - `cap(Π) = max{|S| : S ⊆ A, J(Π, S)}`. It always exists, because `∅` qualifies.
@@ -171,18 +185,21 @@ The set criteria above never increase when a member is removed. So `J` is **clos
 - `λ` logical IDs fit only if `λ ≤ |S|`. Logical IDs beyond `|S|` cannot be issued, and no bijection of `N` changes that (kamiazya/rakkan#38).
 
 **Bounds.** Report an interval `[lower, upper]` with the evidence kind of each end. Give an exact count only when both ends coincide by count or proof.
-- **Lower bounds are constructive.** An explicit `S` with `J` supported at `ℓ` gives `cap_E ≥ |S|`. It bounds `cap` only as far as the evidence is sound.
+- **Lower bounds.**
+  - Constructive: an explicit `S` with `J` supported at `ℓ` gives `cap_E ≥ |S|`. It bounds `cap` only as far as the evidence is sound.
+  - In registry mode under the key-average fair-coin model, every key-independent `S` with `|S| ≤ ε · 2^(k + r) / Σ_f H_f N_{t_f}` keeps the union bound `B` of F-037 at most `ε`, and `B` over-estimates `FW⁺`; so such sets meet `FW⁺(S) ≤ ε` (estimated). The premise that `S` does not depend on the key is essential (F-032): a set chosen with the key, such as one filtered by smoothness, gets no such bound.
 - **Upper bounds.**
   - `cap ≤ |V| ≤ |NF|`, given sound `fail` statuses.
   - `cap ≤ ⌊ε_FW / min_{x ∈ V} FA(x)⌋`, from the additivity of `FW`. This needs a **lower** bound on `FA`; none exists today.
   - Coding bounds on the conflict graph: its independence number, and Hamming-type bounds for orbit separation (kamiazya/rakkan#11).
-  - In registry mode under the key-average fair-coin model, `|S| ≤ ε · 2^(k + r) / Σ_f H_f N_{t_f}` (F-037, estimated).
 
 **Baseline of a purely structural profile (counted).** Take member 0, level `L` and the two criteria
 - "no whole-chip shift reads `m(x)` as another packet", which fails for 102 IDs (F-092), and
 - "smoothness of `p(x) ⊕ g` below 88", which fails for 177,487 IDs (F-097).
 
-The two sets are disjoint (F-097, note), so `|E| = 2³² − 177,589`, and `log₂ |E| = 31.99994`. Even so, `⌊log₂⌋ = 31`: **excluding a single ID costs a fixed-width payload one bit.** With any fixed-key `FA` threshold added, every ID is `unknown` or `fail` today, so `E = ∅` and `cap_E = 0`. That says what is established, not what is true.
+The two sets are disjoint (F-097, note), so `|E| = 2³² − 177,589`, and `log₂ |E| = 31.99994`. Even so, `⌊log₂⌋ = 31`: **excluding a single ID costs a fixed-width payload one bit.** Adding a fixed-key `FA` criterion depends on its threshold:
+- `ε_FA ≥ U`, with `U` the pooled bound of section 3 (`2.1 · 10⁻²` by image, `1.3 · 10⁻³` if trials are taken as independent), on the population and transformations of that measurement: the criterion passes for every ID at once (measured, 95 %), `E` stays `2³² − 177,589`, and the same statement gives `FW(A) ≤ U`.
+- `ε_FA < U`, or another population: no evidence today reaches the threshold, so every ID is `unknown` or `fail`, `E = ∅` and `cap_E = 0`. That says what is established, not what is true.
 
 ## 5. Counterexamples: individual validity does not imply joint validity
 
@@ -199,21 +216,22 @@ C1, C2 and C4 are illustrations with toy parameters, not measurements. C3 uses t
 The words are `w(a) = 0001` and `w(b) = 0111`.
 
 - **`S = {a}`.** The right shift is within distance 1 of `0001`, and no other ID exists, so every read is `detected(a)`. `WI = AMB = MISS = 0`. The same holds for `S = {b}`. Each ID is valid alone.
-- **`S = {a, b}`.** A read of `a` with one 0 flipped to 1, for example `r = 0011`, is at distance 1 from both `0001` and `0111`. So both pass, and the decision is `unknown`. This happens for 3 of the 4 single flips of `a`'s read, and likewise for `b`. `AMB_S = 1` in the worst case: `{a, b}` is not jointly valid.
+- **`S = {a, b}`.** A read of `a` with one 0 flipped to 1, for example `r = 0011`, is at distance 1 from both `0001` and `0111`. So both pass, and the decision is `unknown`. This happens for 3 of the 4 single flips of `a`'s read, and likewise for `b`. `AMB_S = 1`, and so `WI⁺_S = 1`, in the worst case: `{a, b}` is not jointly valid.
 - **Why.** `min over shifts σ of d(σ w(a), w(b)) = 2 ≤ 2t`, the orbit condition of kamiazya/rakkan#11 for `S`.
 - **In open mode,** with `A = {a, b}`, `a` would already fail individually. The gap appears where the reference set is `S`.
 
 **C2. A family-wise budget (toy numbers).** Assume (an illustration) that `FA(x) = 10⁻⁸` for every ID. Take `ε_FA = 10⁻⁸` and `ε_FW = 10⁻⁶`.
 - Every ID is valid alone.
-- `FW(S) = |S| · 10⁻⁸` exactly (section 4), so a set of 101 IDs gives `1.01 · 10⁻⁶ > ε_FW`.
+- The assumption is consistent only if `|A| ≤ 10⁸`, since in open mode `Σ_{x ∈ A} FA(x) = FW(A) ≤ 1`; take such a toy `A`.
+- `FW(S) = |S| · 10⁻⁸` exactly (section 4, open mode), so a set of 101 IDs gives `1.01 · 10⁻⁶ > ε_FW`.
 - `cap = 100`, although `|V| = |A|`.
 
 In rakkan, the key-average fair-coin estimate gives `FW(S) ≈ |S| · B / 2^k`. That is not a fixed-key statement, and for a fixed key `FA` concentrates on a few IDs (F-059).
 
 **C3. Two IDs with the same mark up to a phase (current format, tested).** Under the PoC key with the parity code, the marks of IDs `41,814,695` and `4,086,189,328` are cyclic shifts of each other by `(1, 4)` chips, and back by `(7, 4)`. The test `two_ids_whose_marks_are_shifts_of_each_other` (`crates/rakkan-format/src/lib.rs`) checks this. At `L` a chip is one pixel, so up to a crop by `(1, 4)` pixels the two marked patterns are the same, and a reader that searches phases cannot tell them apart.
-- **In open mode** both pass on a marked image of either. That is why the 102 IDs of F-092 read `unknown` (measured there: all 306 trials that read).
+- **In open mode** both pass on a marked image of either. That is why the 102 IDs of F-092 read `unknown` (measured there: all 306 trials under the conditions where `L` reads).
 - **In registry mode** with `S` holding only one of the two, the other's packet is not accepted, and the shifted pass is dropped (derived from §6; no registry detector exists).
-- **`S` holding both** is not jointly valid under any profile whose `ε_AMB` is below the rate at which both pass. In the open-mode measurement of F-092 that rate was 306 of 306 reading trials; a registry detector would see the same two passes.
+- **`S` holding both** is not jointly valid under any profile whose `ε_AMB` is below the rate at which both pass. In the open-mode measurement of F-092 that rate was 306 of 306 trials under the conditions where `L` reads; a registry detector would see the same two passes.
 
 Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the 102 as well, through `σ⁻¹`. The 102 are closed under this partner relation. How they split into partner groups is not counted in the repository.
 
@@ -252,19 +270,19 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 
 | Issue | Informs |
 |---|---|
-| #11 two-dimensional self-synchronizing codes | Structural `WI`/`AMB` criteria under permutation maps, directed conflicts, Hamming-type upper bounds on `cap` |
-| #12 graph energy | A structural proxy criterion for fixed-key `FA`, generalizing smoothness (F-097) |
-| #13 constrained code design | Formats with `A ⊊ N`; constructive lower bounds on `cap` |
-| #16 fixed-key false passes and safe issuance | Fixed-key `FA` statuses, and the evidence for them |
-| #18 application profiles | Thresholds, `D`, `Q` and the logical ID count `λ` per use |
-| #19 identifier lifecycle | Issuance collisions; how `S` grows and shrinks (closure under subsets) |
-| #20 resolution protocols | The acceptance mode and the lookup that makes `WI_S` and `FW` relevant |
-| #21 semantic versioning | Format, profile and application-schema versions kept apart |
-| #34 minimum distance by proof | The evidence kind of the distance-8 criterion: counted, then proved |
-| #37 baseline capacity | `cap` and `cap_E` intervals for the current formats under named profiles |
-| #38 logical-to-physical mapping | `λ ≤ \|S\|`; injective maps into `S` |
-| #39 joint codebook capacity | Set criteria, conflict graphs, bounds on `cap` |
-| #40 evidence integration | Evidence kinds per criterion, `E(Π, ℓ)` and assurance records |
+| kamiazya/rakkan#11 two-dimensional self-synchronizing codes | Structural `WI`/`AMB` criteria under permutation maps, directed conflicts, Hamming-type upper bounds on `cap` |
+| kamiazya/rakkan#12 graph energy | A structural proxy criterion for fixed-key `FA`, generalizing smoothness (F-097) |
+| kamiazya/rakkan#13 constrained code design | Formats with `A ⊊ N`; constructive lower bounds on `cap` |
+| kamiazya/rakkan#16 fixed-key false passes and safe issuance | Fixed-key `FA` statuses, and the evidence for them |
+| kamiazya/rakkan#18 application profiles | Thresholds, `D`, `Q` and the logical ID count `λ` per use |
+| kamiazya/rakkan#19 identifier lifecycle | Issuance collisions; how `S` grows and shrinks (closure under subsets) |
+| kamiazya/rakkan#20 resolution protocols | The acceptance mode and the lookup that makes `WI_S` and `FW` relevant |
+| kamiazya/rakkan#21 semantic versioning | Format, profile and application-schema versions kept apart |
+| kamiazya/rakkan#34 minimum distance by proof | The evidence kind of the distance-8 criterion: counted, then proved |
+| kamiazya/rakkan#37 baseline capacity | `cap` and `cap_E` intervals for the current formats under named profiles |
+| kamiazya/rakkan#38 logical-to-physical mapping | `λ ≤ \|S\|`; injective maps into `S` |
+| kamiazya/rakkan#39 joint codebook capacity | Set criteria, conflict graphs, bounds on `cap` |
+| kamiazya/rakkan#40 evidence integration | Evidence kinds per criterion, `E(Π, ℓ)` and assurance records |
 
 ## 8. Status of claims
 
@@ -276,10 +294,14 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 | The harness never embeds ID 0 from its stream | derived (xorshift32 keeps a nonzero state nonzero) |
 | The inclusions of 2.4 that hold by definition | derived |
 | `E ⊆ V ⊆ NF` | derived for counted and proved criteria; holds with probability `≥ 1 − Σδ` for measured ones; only under its model for estimated ones |
-| `FW(S) = Σ FA(y)` | derived (the decision returns at most one ID) |
-| `J` is closed under subsets; `∅` is valid | derived (for the set criteria listed) |
+| `FW(S) = Σ FA(y)` in open mode | derived (the decision returns at most one ID) |
+| Decision-level set risks are not monotone in registry mode; the pass-level risks are, and bound them | derived (the `{y, z}` example; `crates/rakkan-detect/src/lib.rs:112–125`) |
+| `J` is closed under subsets; `∅` is valid | derived (open mode with decision-level risks, registry mode with pass-level risks) |
 | The baseline `\|E\| = 2³² − 177,589`, `⌊log₂⌋ = 31` | counted (F-092, F-097) |
-| `E = ∅` for any profile with a fixed-key `FA` threshold today | derived from the absence of such evidence ([what a mark shows](../explanation/what-a-mark-shows.md)) |
+| Pooled bound `U`: every `FA(x)` and `FW(A)` at most `2.1 · 10⁻²` (by image) or `1.3 · 10⁻³` (independent trials), PoC key, `L` | measured (0 of 2,240 unmarked trials, [levels](../contributing/results/2026-12-01-levels.md):27), on that population and those transformations only |
+| `E = 2³² − 177,589` with a fixed-key `FA` criterion at `ε_FA ≥ U` on that population | measured (95 %) for `FA`, counted for the structural criteria |
+| `E = ∅` for a fixed-key `FA` threshold below `U`, or another population | derived from the absence of such evidence ([what a mark shows](../explanation/what-a-mark-shows.md)) |
+| Registry-mode lower bound from F-037 for key-independent `S` | estimated (fair-coin model, key average) |
 | `FA` per ID `B / 2^k` | estimated (fair-coin model, key average) |
 | Per-ID `MISS`; `D` and `Q` as target distributions; thresholds | unknown or unspecified |
 | C1, C2, C4 | toy illustrations: derived for their stated parameters, which are assumed |
@@ -287,3 +309,11 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 | C3: the 102 IDs read `unknown` | measured (F-092) |
 | C3: the registry-mode reads; closure of the 102 under partners | derived |
 | The role of the application's lookup in open mode | assumed |
+
+## 9. Not yet covered
+
+This draft does not complete kamiazya/rakkan#36. Still needed:
+
+- **Primary sources.** The three-valued conjunction (strong Kleene logic), the Bonferroni and union-bound arguments, and the coding bounds named in section 4 (independence number, Hamming-type bounds under orbits) are used here without a cited primary source. Each needs its source, with the exact section, before the definitions are relied on.
+- **Confirmatory evidence.** No test of this document was preregistered. Confirmatory tests, independent baselines and negative controls are needed before any status here moves beyond its current kind; the pooled bound `U` of section 3 reuses an exploratory record.
+- **A named profile.** No concrete profile `name@1` is defined. At least one, with every field of section 3 filled (including thresholds, `D`, `Q` and `ℓ`), is needed before `cap` or `cap_E` can be reported for a current format (kamiazya/rakkan#37).
