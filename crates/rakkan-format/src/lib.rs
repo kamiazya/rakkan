@@ -610,6 +610,22 @@ mod tests {
         }
     }
 
+    /// Two IDs whose marks under the PoC key are cyclic shifts of each other by whole chips
+    /// (`docs/reference/valid-id-space.md`, counterexample C3): a reader that searches the
+    /// tile's phases cannot tell them apart, so a set that issues both is not jointly valid
+    /// although each can be read alone. Shifting by `(a, b)` takes position
+    /// `((u + a) mod 8, (v + b) mod 8)` to `(u, v)`; the inverse shift maps back.
+    #[test]
+    fn two_ids_whose_marks_are_shifts_of_each_other() {
+        let shift = |s: [i16; 64], a: usize, b: usize| -> [i16; 64] { core::array::from_fn(|k| s[(k % TILE + a) % TILE + TILE * ((k / TILE + b) % TILE)]) };
+        let key = Key::poc();
+        let (x, y) = (41_814_695, 4_086_189_328);
+        let (mx, my) = (signs_coded(&key, x, Code::Parity), signs_coded(&key, y, Code::Parity));
+        assert_ne!(mx, my);
+        assert_eq!(shift(mx, 1, 4), my);
+        assert_eq!(shift(my, 7, 4), mx);
+    }
+
     /// The default is level `L`, with the settings of section 16;
     /// changing the default must change this test.
     #[test]
