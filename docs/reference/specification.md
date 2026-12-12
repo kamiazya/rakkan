@@ -39,7 +39,7 @@ For `rakkan-poc`, the seed is `0xd5976a94`.
 
 ## 3. Payload
 
-**Design.** 64 bits: a 16-bit fixed value (magic), a 32-bit customer or licence ID, and a 16-bit CRC. Magic and CRC together give 32 check bits.
+**Design.** 64 bits: a 16-bit fixed value (magic), a 32-bit customer or licence ID, and a 16-bit CRC. Magic and CRC together give 32 check bits. The ID is not encrypted: anyone who holds the key can read it, so it must not carry personal data (`docs/explanation/what-a-mark-shows.md`).
 
 **PoC choice.**
 
@@ -65,7 +65,7 @@ Test vectors (magic `0x524B`), computed with an independent reference script whe
 
 ## 4. Chip pattern
 
-**Design.** A deterministic ±1 pattern generated from the secret seed (by a PCG hash) is spread thinly over the whole image. The image is divided into tiles, and the decoder searches the 8 × 8 = 64 phase offsets inside a tile to handle crops.
+**Design.** A deterministic ±1 pattern generated from the seed (by a PCG hash) is spread thinly over the whole image. The image is divided into tiles, and the decoder searches the 8 × 8 = 64 phase offsets inside a tile to handle crops.
 
 **PoC choice.** The tile is 8 × 8 pixels and carries each of the 64 payload bits once. The pattern repeats in every tile, so a crop only shifts the phase, and the 64-offset search recovers it.
 
