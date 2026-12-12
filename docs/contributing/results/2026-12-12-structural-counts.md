@@ -151,11 +151,20 @@ Mutation checks, each applied alone:
 | 1. `T` 88 → 87 | **without power**: the count is unchanged in every row. Every smoothness is even. `popcount(x ⊕ π x)` is even for a permutation `π` (derived), and the program counts 0 IDs at an odd value. So `≥ 87` and `≥ 88` are the same criterion. |
 | 1'. `T` 88 → 86, **added after the run** in place of 1 | changes every row: member 0 parity 177,487 → 636,883; member 11 176,777 → 635,872; member 38 176,503 → 636,505; plain 28,775 → 133,900, 32,362 → 150,157, 4,207 → 23,043 |
 | 2. Own reads counted | **without power**, as the plan allowed: no ID is read as its own packet at `t ≤ 1` for these keys, so the count is unchanged. The oracle covers own reads at `t = 2` instead. |
-| 3. Key of member `n ⊕ 1` | changes every row: 150, 78, 70 (parity) and 56, 80, 40 (plain) IDs, none shared with the true set |
+| 3. Key of member `n ⊕ 1` (run differently from the plan; see Departures) | changes every row: 150, 78, 70 (parity) and 56, 80, 40 (plain) IDs, none shared with the true set |
 | 4. The most frequent shift left out | the count falls in every row: for example member 0 parity, `(1, 5)`, 102 → 98; plain member 0, `(2, 3)`, 72 → 64 |
 | 5. Partner `y ⊕ 1` | the pair check fails in every row ("not closed") |
 
 Controls 1 and 2 had no power, for the reasons given. They count as neither passed nor failed. Controls 1', 3, 4 and 5 changed their count as required.
+
+### Departures from the preregistration
+
+The preregistration above is unchanged. These are the ways the run differs from it:
+
+1. **The oracle's radii.** Radius 2 was added (above).
+2. **Control 1'.** `T` 88 → 86 was added after the run, because control 1 had no power (above).
+3. **Control 3 was run with a different key throughout.** The plan was to solve the systems with member `n ⊕ 1`'s mask and check the reads with member `n`'s key. The code (`shift_fails(code, mask(member(n ^ 1)), …)`) instead solves and checks both with member `n ⊕ 1`'s key, and compares the resulting set with the true one. It therefore shows that the set depends on the key: in every row the set changes, and no ID is shared. It does not show what the planned mix of keys would give. A mixed run cannot be made with `moved_reads`, which asserts that every solution reads as a packet under the key it solved with.
+4. **The machine.** The preregistration said that "the machine has no shared lock script for heavy runs". That is true of the machine that ran the counts, which was checked again after review. That machine was a 4-core Intel Xeon at 2.10 GHz with 15 GiB of memory, running Ubuntu 24.04.5 on Linux 6.18. Other machines of the project have such a script. Where one exists, a heavy run should go through it. The counts were not re-run through one.
 
 ### What is counted, tested, derived and not covered
 
@@ -182,4 +191,4 @@ target/release/rakkan-phases smooth | head -14   # unchanged by this change
 cargo test -p rakkan-eval --bin rakkan-phases   # the oracle and the hand-built relation
 ```
 
-The run used rustc 1.97.1 on 4 cores with load average 1.3 to 1.8 when it started. The process was limited to 8 GiB of virtual memory, and `MALLOC_ARENA_MAX=2` was set. The `structural` output was the same byte for byte on two runs. Its run time goes to standard error, outside the digest. `Cargo.lock` digest: `257d891efb7e5d057d61da58167867b507f76aef87de75ec16ba4a86af7d3f34`.
+The run used rustc 1.97.1 on the machine of Departures, item 4 (4 cores, no shared lock script for heavy runs), with load average 1.3 to 1.8 when it started. The process was limited to 8 GiB of virtual memory, and `MALLOC_ARENA_MAX=2` was set. The `structural` output was the same byte for byte on two runs. Its run time goes to standard error, outside the digest. `Cargo.lock` digest: `257d891efb7e5d057d61da58167867b507f76aef87de75ec16ba4a86af7d3f34`.

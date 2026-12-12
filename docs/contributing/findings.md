@@ -307,7 +307,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 - **Adoption reason.** pending (with F-064).
 
 ### F-157 The structural criteria per format and key, and the partner pairs
-- **Statement.** For a fixed key, the IDs that fail the shift criterion (some whole-chip shift reads the mark within `t` bits of another ID's packet) are disjoint from those that fail the smoothness criterion (smoothness of `p(x) ⊕ g` at least `T`). The shift failures pair up exactly: the relation "`x`'s shifted mark reads as `y`" is a perfect matching on them, each pair's marks being shifts of each other.
+- **Statement.** For each of members 0, 11 and 38 (the only keys counted), the IDs that fail the shift criterion (some whole-chip shift reads the mark within `t` bits of another ID's packet) are disjoint from those that fail the smoothness criterion (smoothness of `p(x) ⊕ g` at least `T`). The shift failures pair up exactly: the relation "`x`'s shifted mark reads as `y`" is a perfect matching on them, each pair's marks being shifts of each other.
 - **Status** counted (all 2³² IDs; three formats, members 0, 11, 38); the pairing is counted for these keys, not proved in general; symmetry derived at `t = 0` · **Adoption** n/a · **Lean** —
 - **Example.** Parity, member 0: 102 shift failures (51 pairs) at `L` and the same at `M`/`H`, 177,487 smoothness failures, overlap 0, union 177,589. Member 11: 110 (55 pairs), 176,777, union 176,887. Member 38: 102 (51 pairs), 176,503, union 176,605. Plain, members 0, 11, 38: 72, 48, 40 shift failures (all pairs), 28,775, 32,362, 4,207 smoothness failures, overlap 0.
 - **Evidence.** `docs/contributing/results/2026-12-12-structural-counts.md` (preregistered; decoder oracle; negative controls).
