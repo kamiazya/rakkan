@@ -306,6 +306,14 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 - **Preconditions.** 7 shapes, members 0–7, radius 0 and 1, half-chip phases, 512 maps. **Revisit if:** members 8–255 are counted.
 - **Adoption reason.** pending (with F-064).
 
+### F-157 The structural criteria per format and key, and the partner pairs
+- **Statement.** For each of members 0, 11 and 38 (the only keys counted), the IDs that fail the shift criterion (some whole-chip shift reads the mark within `t` bits of another ID's packet) are disjoint from those that fail the smoothness criterion (smoothness of `p(x) ⊕ g` at least `T`). The shift failures pair up exactly: the relation "`x`'s shifted mark reads as `y`" is a perfect matching on them, each pair's marks being shifts of each other.
+- **Status** counted (all 2³² IDs; three formats, members 0, 11, 38); the pairing is counted for these keys, not proved in general; symmetry derived at `t = 0` · **Adoption** n/a · **Lean** —
+- **Example.** Parity, member 0: 102 shift failures (51 pairs) at `L` and the same at `M`/`H`, 177,487 smoothness failures, overlap 0, union 177,589. Member 11: 110 (55 pairs), 176,777, union 176,887. Member 38: 102 (51 pairs), 176,503, union 176,605. Plain, members 0, 11, 38: 72, 48, 40 shift failures (all pairs), 28,775, 32,362, 4,207 smoothness failures, overlap 0.
+- **Evidence.** `docs/contributing/results/2026-12-12-structural-counts.md` (preregistered; decoder oracle; negative controls).
+- **Preconditions.** the 63 whole-chip shifts (not the sub-chip phases of `c = 4`, not turns or mirrors), `T = 88`, the three keys named. **Revisit if:** other members are issued, a level reads turns or mirrors, or `T` changes.
+- **Adoption reason.** n/a (a count; the rules it counts are F-092 and F-097).
+
 ## 3. False-positive bounds
 
 ### F-030 The fair-coin term
@@ -829,7 +837,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 ### F-092 Level `L`'s exact exclusion
 - **Statement.** At `c = 1`, `t = 0` every phase is a whole-chip shift and the criterion is exactly "a shifted tile is another packet"; such IDs read `unknown` when embedded.
 - **Status** counted (all 2³² IDs, member 0); measured (102 images, 306 trials, all `unknown`) · **Adoption** pending · **Lean** —
-- **Example.** 102 IDs (2.4 · 10⁻⁸); none within 1 bit (parity, F-006).
+- **Example.** 102 IDs (2.4 · 10⁻⁸); none within 1 bit (parity, F-006). They form 51 pairs whose marks are shifts of each other (F-157).
 - **Evidence.** `docs/contributing/results/2026-12-04-risky-ids.md` §1.
 - **Preconditions.** `c = 1`, `t = 0`, member 0, exact over 2³². **Revisit if:** n/a.
 - **Adoption reason.** pending as an `L`-specific rule; the decision of 2026-12-05 to exclude certain-collision IDs from issue (F-153) was made for the first-stage design and does not name these 102 IDs explicitly (scope to confirm).

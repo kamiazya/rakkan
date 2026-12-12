@@ -233,7 +233,7 @@ In rakkan, the key-average fair-coin estimate gives `FW(S) ≈ |S| · B / 2^k`. 
 - **In registry mode** with `S` holding only one of the two, the other's packet is not accepted, and the shifted pass is dropped (derived from §6; no registry detector exists).
 - **`S` holding both** is not jointly valid under any profile whose `ε_AMB` is below the rate at which both pass. In the open-mode measurement of F-092 that rate was 306 of 306 trials under the conditions where `L` reads; a registry detector would see the same two passes.
 
-Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the 102 as well, through `σ⁻¹`. The 102 are closed under this partner relation. How they split into partner groups is not counted in the repository.
+Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the 102 as well, through `σ⁻¹`. The 102 are closed under this partner relation. Counted: they split into 51 pairs, and no ID has two partners ([structural counts](../contributing/results/2026-12-12-structural-counts.md); `rakkan-phases exact` lists the pairs).
 
 **C4. Evidence for many IDs at once (toy numbers).**
 - Suppose each of 100 IDs is shown to have `FA ≤ U` at 95 % one-sided confidence. The statement "all 100 hold" is then supported only at `1 − 100 · 0.05`, which is vacuous.
@@ -297,7 +297,7 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 | `FW(S) = Σ FA(y)` in open mode | derived (the decision returns at most one ID) |
 | Decision-level set risks are not monotone in registry mode; the pass-level risks (other IDs counted without `τ`, the own read at `τ`) are, and bound them | derived (the `{y, z}` example; `crates/rakkan-detect/src/lib.rs:112–125`, `:116`, `:119`) |
 | `J` is closed under subsets; `∅` is valid | derived (open mode with decision-level risks, registry mode with pass-level risks) |
-| The baseline `\|E\| = 2³² − 177,589`, `⌊log₂⌋ = 31` | counted (F-092, F-097) |
+| The baseline `\|E\| = 2³² − 177,589`, `⌊log₂⌋ = 31` | counted (F-092, F-097; the union counted directly in F-157) |
 | Pooled bound `U`: every `FA(x)` and `FW(A)` at most `2.1 · 10⁻²` (by image) or `1.3 · 10⁻³` (independent trials), PoC key, `L` | measured (0 of 2,240 unmarked trials, [levels](../contributing/results/2026-12-01-levels.md):27), on that population and those transformations only |
 | `E = 2³² − 177,589` with a fixed-key `FA` criterion at `ε_FA ≥ U` on that population | measured (95 %) for `FA`, counted for the structural criteria |
 | `E = ∅` for a fixed-key `FA` threshold below the pooled bound of the population's records, or on a population with no record | derived from the absence of such evidence ([what a mark shows](../explanation/what-a-mark-shows.md)) |
@@ -309,6 +309,7 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 | C3: the two marks are shifts of each other | tested (`two_ids_whose_marks_are_shifts_of_each_other`) |
 | C3: the 102 IDs read `unknown` | measured (F-092) |
 | C3: the registry-mode reads; closure of the 102 under partners | derived |
+| C3: the 102 split into 51 pairs | counted (F-157) |
 | The role of the application's lookup in open mode | assumed |
 
 ## 9. Not yet covered
