@@ -9,6 +9,13 @@
 //!                                             read as another valid packet: all 2³² IDs
 //!   rakkan-phases smooth                      the smoothness of every ID's sign pattern, all
 //!                                             2³² IDs (the unmarked false positive)
+//!   rakkan-phases structural [MEMBERS] [THREADS]
+//!                                             the two structural criteria (a whole-chip
+//!                                             shift read as another packet; smoothness at
+//!                                             least 88) for each current format and MEMBERS
+//!                                             (default 0,11,38), all 2³² IDs: each count,
+//!                                             the overlap, the partner groups and negative
+//!                                             controls (`docs/contributing/results/2026-12-12-structural-counts.md`)
 //!   rakkan-phases id ID                       the phases of one ID with a nonzero risk or a
 //!                                             whole-word phase, and its smoothness
 //!   rakkan-phases stream EVAL_SEED COUNT MODE [THETA] [THREADS]
@@ -91,7 +98,7 @@ use evident_kernels::random::xorshift32::xorshift32_step;
 use gf2::{aliases, apply, columns, combinations, expand, id_span, mask, nearest_packet, perms, phase_risk, Basis, Perm, Span};
 use rakkan_detect::{smoothness, syndrome};
 use rakkan_format::{packet_coded, Code, TILE};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -343,6 +350,18 @@ fn exact() {
         println!("\nOf them, with a smoothness at least {t_min}: {}", smooth.iter().filter(|&&e| e >= t_min).count());
     }
     println!("\nLargest smoothness among them: {}", smooth.iter().max().unwrap_or(&0));
+    let maps = moved_maps(Code::Parity);
+    let shifts: Vec<&Moved> = maps.iter().filter(|m| m.sym == 0).collect();
+    let f = shift_fails(Code::Parity, g, &shifts, &layers(Code::Parity, 0), 0);
+    assert!(f.reads.keys().eq(listed[0].iter()), "moved_reads and aliases give the same IDs");
+    let (closed, symmetric, groups) = partner_groups(&f.reads, |y| y);
+    println!("\nPartner groups (`x → y`, `y` the ID read): {}; closed: {closed}; symmetric: {symmetric}", groups_text(&groups));
+    let pairs: Vec<String> = f
+        .reads
+        .iter()
+        .filter_map(|(&x, ys)| ys.iter().find(|&&(_, _, y)| x < y).map(|&(dx, dy, y)| format!("{x} {y} ({dx}, {dy})")))
+        .collect();
+    println!("\nEach ID with a larger partner, the partner and the shift: {}", pairs.join("; "));
     println!("\nThe IDs: {}", listed[0].iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
 }
 
@@ -447,44 +466,41 @@ fn issue(chip: usize, t: u32, seed: u32, count: usize, t_min: u32, theta: Option
     }
 }
 
-/// The smoothness of `packet(id) ⊕ g` for every one of the 2³² IDs (Gray-code order on 4
-/// threads): its histogram and the IDs at or above `list_from`.
-fn smooth_all(list_from: u32) -> ([u64; 129], Vec<u32>) {
-    let g = mask(POC);
-    let basis: Vec<u64> = (0..32).map(|j| packet(1 << j) ^ packet(0)).collect();
-    std::thread::scope(|sc| {
-        let hs: Vec<_> = (0..4u32)
-            .map(|top| {
-                let basis = &basis;
-                sc.spawn(move || {
-                    let mut id = top << 30;
-                    let mut x = packet(id) ^ g;
-                    let (mut hist, mut listed) = ([0u64; 129], Vec::new());
-                    for i in 0u32..1 << 30 {
-                        if i > 0 {
-                            let j = i.trailing_zeros() as usize;
-                            x ^= basis[j];
-                            id ^= 1 << j;
-                        }
-                        let e = smoothness(x);
-                        hist[e as usize] += 1;
-                        if e >= list_from {
-                            listed.push(id);
-                        }
-                    }
-                    (hist, listed)
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).fold(([0u64; 129], Vec::new()), |(a, mut l), (h, m)| {
-            l.extend(m);
-            (core::array::from_fn(|e| a[e] + h[e]), l)
-        })
+/// The smoothness of `packet_coded(id, code) ⊕ g` for every one of the 2³² IDs, in Gray-code
+/// order over 16 blocks on `threads` threads: its histogram and the IDs at or above
+/// `list_from`.
+fn smooth_all(g: u64, code: Code, list_from: u32, threads: usize) -> ([u64; 129], Vec<u32>) {
+    let p0 = packet_coded(0, code);
+    let basis: Vec<u64> = (0..32).map(|j| packet_coded(1 << j, code) ^ p0).collect();
+    let blocks: Vec<u32> = (0..16).collect();
+    let parts = par_map(&blocks, threads, |top| {
+        let mut id = top << 28;
+        let mut x = packet_coded(id, code) ^ g;
+        let (mut hist, mut listed) = ([0u64; 129], Vec::new());
+        for i in 0u32..1 << 28 {
+            if i > 0 {
+                let j = i.trailing_zeros() as usize;
+                x ^= basis[j];
+                id ^= 1 << j;
+            }
+            let e = smoothness(x);
+            hist[e as usize] += 1;
+            if e >= list_from {
+                listed.push(id);
+            }
+        }
+        // The packets are affine in the ID: the walk ends on the word computed directly.
+        assert_eq!(x, packet_coded(id, code) ^ g, "Gray-code walk of {code:?}");
+        (hist, listed)
+    });
+    parts.into_iter().fold(([0u64; 129], Vec::new()), |(a, mut l), (h, m)| {
+        l.extend(m);
+        (core::array::from_fn(|e| a[e] + h[e]), l)
     })
 }
 
 fn smooth() {
-    let (hist, mut listed) = smooth_all(100);
+    let (hist, mut listed) = smooth_all(mask(POC), Code::Parity, 100, 3);
     listed.sort_unstable();
     println!("# Smoothness of the sign pattern `packet(id) ⊕ g` over all 2³² IDs\n");
     println!("| Smoothness at least | IDs | Fraction |\n|---|---|---|");
@@ -586,6 +602,149 @@ impl IdSet {
     fn clear(&self) {
         self.0.iter().for_each(|w| w.store(0, Ordering::Relaxed));
     }
+}
+
+/// The failures of the shift criterion for one code, key and radius `t`: every ID `x` whose
+/// mark, moved by one of `shifts` and unmasked, is within `t` bits of another ID's packet,
+/// with the shifts `(dx, dy)` and the IDs `y` read; and apart, the IDs read within `t` bits of
+/// their own packet, which are not failures.
+struct ShiftFails {
+    reads: BTreeMap<u32, BTreeSet<(usize, usize, u32)>>,
+    own: BTreeSet<u32>,
+}
+
+fn shift_fails(code: Code, g: u64, shifts: &[&Moved], layers: &[Vec<(u64, u32)>], t: usize) -> ShiftFails {
+    let mut out = ShiftFails { reads: BTreeMap::new(), own: BTreeSet::new() };
+    for layer in &layers[..=t] {
+        moved_reads(code, g, shifts, layer, |mv, x, e, other| {
+            if other {
+                let y = ((apply(&mv.perm, packet_coded(x, code) ^ g) ^ g ^ e) >> 16) as u32;
+                out.reads.entry(x).or_default().insert((mv.dx, mv.dy, y));
+            } else {
+                out.own.insert(x);
+            }
+        });
+    }
+    out
+}
+
+/// The partner relation `x → partner(y)` over the failures `reads`: whether every partner is
+/// itself a failure (closed), whether every `x → y` has some `y → x` (symmetric), and the
+/// sizes of the connected components as size: count.
+fn partner_groups(reads: &BTreeMap<u32, BTreeSet<(usize, usize, u32)>>, partner: impl Fn(u32) -> u32) -> (bool, bool, BTreeMap<usize, usize>) {
+    fn root(p: &mut [usize], mut i: usize) -> usize {
+        while p[i] != i {
+            p[i] = p[p[i]];
+            i = p[i];
+        }
+        i
+    }
+    let ids: Vec<u32> = reads.keys().copied().collect();
+    let mut parent: Vec<usize> = (0..ids.len()).collect();
+    let (mut closed, mut symmetric) = (true, true);
+    for (i, (&x, ys)) in reads.iter().enumerate() {
+        for &(_, _, y) in ys {
+            let y = partner(y);
+            match ids.binary_search(&y) {
+                Err(_) => closed = false,
+                Ok(j) => {
+                    symmetric &= reads[&y].iter().any(|&(_, _, z)| partner(z) == x);
+                    let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                    parent[a] = b;
+                }
+            }
+        }
+    }
+    let mut size: HashMap<usize, usize> = HashMap::new();
+    for i in 0..ids.len() {
+        *size.entry(root(&mut parent, i)).or_insert(0) += 1;
+    }
+    let mut groups = BTreeMap::new();
+    for &s in size.values() {
+        *groups.entry(s).or_insert(0) += 1;
+    }
+    (closed, symmetric, groups)
+}
+
+fn groups_text(groups: &BTreeMap<usize, usize>) -> String {
+    if groups.is_empty() {
+        return "none".into();
+    }
+    groups.iter().map(|(s, n)| format!("{n} of size {s}")).collect::<Vec<_>>().join(", ")
+}
+
+/// The two structural criteria of `docs/reference/valid-id-space.md`, counted over all 2³² IDs
+/// for the current formats and `members`: `rakkan-phases structural`
+/// (`docs/contributing/results/2026-12-12-structural-counts.md`).
+fn structural(members: &[usize], threads: usize) {
+    const T: u32 = 88;
+    let radii = [(Code::Parity, 0usize, "`L`"), (Code::Parity, 1, "`M`, `H`"), (Code::Plain, 0, "plain (legacy)")];
+    println!("# Structural criteria: exact counts over all 2³² IDs\n");
+    println!("Shift: some of the 63 whole-chip shifts reads the mark within `t` bits of another ID's packet. Smoothness: `smoothness(p(x) ⊕ g) ≥ {T}`. Partner groups: the connected components of `x → y`, `y` the ID read.\n");
+    println!("| Code | Level | `t` | Member | Shift fails | Smoothness fails | Both | Either | Partner groups | Closed | Symmetric |\n|---|---|---|---|---|---|---|---|---|---|---|");
+    let mut controls = Vec::new();
+    let start = Instant::now();
+    for code in [Code::Parity, Code::Plain] {
+        let maps = moved_maps(code);
+        let shifts: Vec<&Moved> = maps.iter().filter(|m| m.sym == 0).collect();
+        assert_eq!(shifts.len(), 63);
+        let lay = layers(code, 1);
+        for &n in members {
+            let g = mask(member(n));
+            let (hist, listed) = smooth_all(g, code, T, threads);
+            let smooth: u64 = hist[T as usize..].iter().sum();
+            assert_eq!(listed.len() as u64, smooth, "the histogram and the list");
+            let listed: BTreeSet<u32> = listed.into_iter().collect();
+            for &(_, t, level) in radii.iter().filter(|r| r.0 == code) {
+                let f = shift_fails(code, g, &shifts, &lay, t);
+                let both = f.reads.keys().filter(|x| listed.contains(x)).count();
+                let direct = f.reads.keys().filter(|&&x| smoothness(packet_coded(x, code) ^ g) >= T).count();
+                assert_eq!(both, direct, "the overlap, by the list and directly");
+                let (closed, symmetric, groups) = partner_groups(&f.reads, |y| y);
+                let either = f.reads.len() as u64 + smooth - both as u64;
+                println!("| {} | {level} | {t} | {n} | {} | {smooth} | {both} | {either} | {} | {closed} | {symmetric} |", code.name(), f.reads.len(), groups_text(&groups));
+
+                // Negative controls: each breaks one part of a criterion.
+                let verdict = |a: u64, b: u64| if a == b { format!("{a} → {b}, WITHOUT POWER") } else { format!("{a} → {b}") };
+                let at = |t: u32| hist[t as usize..].iter().sum::<u64>();
+                // `popcount(x ⊕ π x)` is even for a permutation `π`, so every smoothness is even
+                // and the threshold 87 counts what 88 does; 86 is the nearest that can differ.
+                let odd: u64 = hist.iter().skip(1).step_by(2).sum();
+                let with_own = f.reads.keys().chain(f.own.iter()).collect::<BTreeSet<_>>().len() as u64;
+                let wrong = shift_fails(code, mask(member(n ^ 1)), &shifts, &lay, t);
+                let wrong_text = if wrong.reads.keys().eq(f.reads.keys()) {
+                    "same set, WITHOUT POWER".to_string()
+                } else {
+                    format!("{} IDs, {} shared", wrong.reads.len(), wrong.reads.keys().filter(|x| f.reads.contains_key(x)).count())
+                };
+                let mut per: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+                for ys in f.reads.values() {
+                    for s in ys.iter().map(|&(dx, dy, _)| (dx, dy)).collect::<BTreeSet<_>>() {
+                        *per.entry(s).or_insert(0) += 1;
+                    }
+                }
+                let top = per.iter().max_by_key(|&(s, c)| (*c, std::cmp::Reverse(*s))).map(|(s, _)| *s);
+                let without_top = f.reads.values().filter(|ys| ys.iter().any(|&(dx, dy, _)| Some((dx, dy)) != top)).count() as u64;
+                let (broken_closed, _, _) = partner_groups(&f.reads, |y| y ^ 1);
+                controls.push(format!(
+                    "| {} | {t} | {n} | {} ({odd} odd values) | {} | {} | {wrong_text} | {} | {} |",
+                    code.name(),
+                    verdict(smooth, at(T - 1)),
+                    verdict(smooth, at(T - 2)),
+                    verdict(f.reads.len() as u64, with_own),
+                    top.map_or("none, WITHOUT POWER".into(), |(dx, dy)| format!("({dx}, {dy}): {}", verdict(f.reads.len() as u64, without_top))),
+                    if f.reads.is_empty() { "no failures, WITHOUT POWER".to_string() } else if broken_closed { "closed, WITHOUT POWER".into() } else { "not closed".into() },
+                ));
+            }
+        }
+    }
+    println!("\n## Negative controls\n");
+    println!("Each column breaks one part of a criterion; the count must change. `WITHOUT POWER` marks a control that did not change it.\n");
+    println!("| Code | `t` | Member | `T` 88 → 87 | `T` 88 → 86 | Own reads counted | Key of member `n ⊕ 1` | Most frequent shift left out | Partner `y ⊕ 1` |\n|---|---|---|---|---|---|---|---|---|");
+    for c in controls {
+        println!("{c}");
+    }
+    eprintln!("{:.0} s on {threads} threads", start.elapsed().as_secs_f64());
 }
 
 fn median(mut v: Vec<u64>) -> u64 {
@@ -1399,6 +1558,10 @@ fn main() {
         Some("sample") => sample(num(1).expect("N") as usize, num(2).map_or(SAMPLE_SEED, |s| s as u32), threads(3)),
         Some("exact") => exact(),
         Some("smooth") => smooth(),
+        Some("structural") => {
+            let members: Vec<usize> = args.get(1).map_or(vec![0, 11, 38], |m| m.split(',').map(|n| n.parse().expect("MEMBERS: numbers")).collect());
+            structural(&members, threads(2))
+        }
         Some("id") => one(num(1).expect("ID") as u32),
         Some("shifts") => {
             let members: Vec<usize> = args.get(3).map_or(vec![0, 11, 38], |m| m.split(',').map(|n| n.parse().expect("MEMBERS: numbers")).collect());
@@ -1431,7 +1594,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: rakkan-phases sample N [SEED] [THREADS] | exact | smooth | id ID | stream EVAL_SEED COUNT avoid|risky|all [THETA] [THREADS] | issue L|M|H EVAL_SEED COUNT T THETA|none [THREADS] | shifts [MAX_R] [THREADS] [MEMBERS] | shift-sample N [SEED] [THREADS] | invariant [THREADS]"
+                "usage: rakkan-phases sample N [SEED] [THREADS] | exact | smooth | id ID | stream EVAL_SEED COUNT avoid|risky|all [THETA] [THREADS] | issue L|M|H EVAL_SEED COUNT T THETA|none [THREADS] | structural [MEMBERS] [THREADS] | shifts [MAX_R] [THREADS] [MEMBERS] | shift-sample N [SEED] [THREADS] | invariant [THREADS]"
             );
             std::process::exit(2);
         }
@@ -1508,6 +1671,65 @@ mod tests {
         assert!(d.passing.iter().any(|p| (p.dx, p.dy) == (0, 0) && p.id == id), "{:?}", d.passing);
         assert!(d.passing.iter().any(|p| (p.dx, p.dy, p.id) == (dx, dy, other)), "{:?}", d.passing);
         assert_eq!(d.decide(0.0), Decision::Unknown);
+    }
+
+    /// The shift criterion against a separate implementation: the level's decoder
+    /// (`rakkan_detect::Decoder`) on every shift of the mark, for the failures the algebra
+    /// finds (at most 5,000), the IDs it finds read as their own packet, and 20,000 random IDs,
+    /// members 0 and 11, both codes at their radii. Radius 2 (parity) is added because only
+    /// there are own reads and nonzero error patterns met: at radius 1 every distance is even,
+    /// so the patterns of weight 1 never solve. An ID fails exactly when some shift decodes to
+    /// another ID's packet, and to the ID the algebra names.
+    #[test]
+    fn shift_fails_agree_with_the_decoder() {
+        let mut state = 0x7215_0012u64;
+        let z = [1.0; 64];
+        for (code, t) in [(Code::Parity, 0usize), (Code::Parity, 1), (Code::Parity, 2), (Code::Plain, 0)] {
+            let maps = moved_maps(code);
+            let shifts: Vec<&Moved> = maps.iter().filter(|m| m.sym == 0).collect();
+            let (lay, decoder) = (layers(code, 2), Decoder::new(code, t as u32));
+            for n in [0usize, 11] {
+                let g = mask(member(n));
+                let f = shift_fails(code, g, &shifts, &lay, t);
+                assert!(!f.reads.is_empty(), "{code:?} t = {t} member {n}: the sample has failures");
+                let step = f.reads.len().div_ceil(5_000);
+                let own = f.own.iter().copied();
+                let sample: Vec<u32> = f.reads.keys().copied().step_by(step).chain(own).chain((0..20_000).map(|_| next(&mut state) as u32)).collect();
+                for x in sample {
+                    let mut read = BTreeSet::new();
+                    for mv in &shifts {
+                        let word = apply(&mv.perm, packet_coded(x, code) ^ g) ^ g;
+                        if let Some((p, _)) = decoder.decode(word, &z) {
+                            if (p >> 16) as u32 != x {
+                                read.insert((mv.dx, mv.dy, (p >> 16) as u32));
+                            }
+                        }
+                    }
+                    assert_eq!(f.reads.get(&x).cloned().unwrap_or_default(), read, "{code:?} t = {t} member {n} ID {x}");
+                }
+            }
+        }
+    }
+
+    /// The partner groups of a small relation built by hand: two pairs, a triangle, and an
+    /// arc leaving the set.
+    #[test]
+    fn partner_groups_of_a_relation_by_hand() {
+        let rel = |arcs: &[(u32, u32)]| {
+            let mut m: BTreeMap<u32, BTreeSet<(usize, usize, u32)>> = BTreeMap::new();
+            for &(x, y) in arcs {
+                m.entry(x).or_default().insert((1, 0, y));
+            }
+            m
+        };
+        let pairs = rel(&[(1, 2), (2, 1), (5, 9), (9, 5)]);
+        assert_eq!(partner_groups(&pairs, |y| y), (true, true, BTreeMap::from([(2, 2)])));
+        let triangle = rel(&[(1, 2), (2, 3), (3, 1)]);
+        assert_eq!(partner_groups(&triangle, |y| y), (true, false, BTreeMap::from([(3, 1)])));
+        let leaving = rel(&[(1, 2), (2, 1), (4, 7)]);
+        assert_eq!(partner_groups(&leaving, |y| y), (false, true, BTreeMap::from([(1, 1), (2, 1)])));
+        // The broken partner of the negative control: 1 ⊕ 1 = 0 is not a failure.
+        assert!(!partner_groups(&pairs, |y| y ^ 1).0);
     }
 
     /// The algebra of `shifts` against direct computation. (0) Packet differences have even

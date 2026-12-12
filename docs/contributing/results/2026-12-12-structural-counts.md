@@ -91,3 +91,95 @@ Each control breaks one part of a criterion on purpose. The count it gives must 
 - The 448 maps with a turn or mirror: no level reads them (F-122).
 - Members other than 0, 11 and 38.
 - Any change of format, default, or issuing rule. Nothing here changes what is issued.
+
+## Results
+
+Each count below is over all 2³² IDs (counted), from `rakkan-phases structural 0,11,38 3`. The partner groups also come from `rakkan-phases exact`. The oracle and the hand-built relation are tests.
+
+### Counts per format, key and radius
+
+`fail` counts the IDs that the criterion sets to `fail`. Every other ID passes it: both criteria are counted, so no ID is `unknown` under either.
+
+| Format | Level | `t` | Member | Shift criterion | Smoothness criterion (`T = 88`) | Both | Either | Partner groups |
+|---|---|---|---|---|---|---|---|---|
+| parity, `c1-blue` | `L` | 0 | 0 | **102** | **177,487** | **0** | 177,589 | **51 pairs** |
+| parity, `c4-luma` | `M`, `H` | 1 | 0 | **102** | 177,487 | 0 | 177,589 | 51 pairs |
+| parity, `c1-blue` | `L` | 0 | 11 | 110 | 176,777 | 0 | 176,887 | 55 pairs |
+| parity, `c4-luma` | `M`, `H` | 1 | 11 | 110 | 176,777 | 0 | 176,887 | 55 pairs |
+| parity, `c1-blue` | `L` | 0 | 38 | 102 | 176,503 | 0 | 176,605 | 51 pairs |
+| parity, `c4-luma` | `M`, `H` | 1 | 38 | 102 | 176,503 | 0 | 176,605 | 51 pairs |
+| plain, `c1-blue` | (legacy) | 0 | 0 | 72 | 28,775 | 0 | 28,847 | 36 pairs |
+| plain, `c1-blue` | (legacy) | 0 | 11 | 48 | 32,362 | 0 | 32,410 | 24 pairs |
+| plain, `c1-blue` | (legacy) | 0 | 38 | 40 | 4,207 | 0 | 4,247 | 20 pairs |
+
+- **The structural criteria leave `|E| = 2³² − (either)` IDs.** For member 0 that is `2³² − 177,589`, the baseline of [valid IDs](../../reference/valid-id-space.md) §4, now counted directly rather than added up from two sources. For members 11 and 38 the union is 176,887 and 176,605. For each parity key, smoothness accounts for more than 99.9 % of the union.
+- **The two criteria never overlap.** No row has an ID that fails both. This is counted, not explained: the largest smoothness among member 0's 102 IDs is 78, below 84 (`exact`).
+- **Radius 1 adds nothing.** At `M` and `H` the shift criterion gives the same set as at `L` for every parity key. The weight-parity argument predicts this (F-006).
+- **The partner relation is a perfect matching in every row.** It is closed (every partner is itself a failure) and symmetric. Each component is a pair `{x, y}` whose marks are shifts of each other: `m(y) = σ(m(x))` for one shift `σ`, and `m(x) = σ⁻¹(m(y))`. No ID has two partners and no group has three IDs. For member 0, `exact` lists the 51 pairs with their shifts. The first is `41,814,695 ↔ 4,086,189,328` at `(1, 4)`, the pair of example C3 in [valid IDs](../../reference/valid-id-space.md) §5.
+- **Plain counts are for the legacy format.** F-097's rule was stated for the parity packet, so the plain smoothness counts only show what the same criterion would remove there.
+
+### Checks against the preregistration
+
+| Preregistered | Found |
+|---|---|
+| member 0, parity, `t = 0`: 102 | 102 |
+| member 0, parity, `t = 1`: 102, the same set | 102, the same set (`exact` asserts it) |
+| member 0, parity, smoothness ≥ 88: 177,487 | 177,487 (also `rakkan-phases smooth`, unchanged) |
+| member 0, overlap 0 | 0, by the list and by direct computation (asserted equal) |
+| published `r ≤ 0` shift counts: member 11 parity 110, member 38 parity 102, member 0 plain 72 | 110, 102, 72 |
+| hypothesis: 51 pairs | 51 pairs; holds |
+
+Every reproduced count matched on the first run, so the mismatch rule was not used. The algebra (`moved_reads`) and the earlier path (`aliases` in `exact`) give the same 102 IDs; `exact` asserts it.
+
+### The independent oracle (tested)
+
+`shift_fails_agree_with_the_decoder` decodes every one of the 63 shifts of each sampled mark with `rakkan_detect::Decoder`. Members 0 and 11 are sampled, for parity at `t = 0, 1, 2` and plain at `t = 0`. For every sampled ID, the set of `(shift, ID read)` that the decoder finds equals the one the algebra finds.
+
+**Departure from the plan.** Radius 2 was added to the oracle. At `t ≤ 1` no ID is read as its own packet, and no error pattern of nonzero weight solves (all distances are even). A mutation that counted own reads, or that dropped the error pattern from the partner, therefore passed the planned test. With radius 2 both are caught.
+
+Mutation checks, each applied alone:
+- own reads counted as failures: test fails;
+- the partner computed without the error pattern: test fails;
+- error patterns of weight `t` dropped: test fails;
+- symmetry computed with `or` instead of `and`: the hand-built relation test fails;
+- components never merged: the hand-built relation test fails.
+
+### Negative controls
+
+| Control | Result |
+|---|---|
+| 1. `T` 88 → 87 | **without power**: the count is unchanged in every row. Every smoothness is even. `popcount(x ⊕ π x)` is even for a permutation `π` (derived), and the program counts 0 IDs at an odd value. So `≥ 87` and `≥ 88` are the same criterion. |
+| 1'. `T` 88 → 86, **added after the run** in place of 1 | changes every row: member 0 parity 177,487 → 636,883; member 11 176,777 → 635,872; member 38 176,503 → 636,505; plain 28,775 → 133,900, 32,362 → 150,157, 4,207 → 23,043 |
+| 2. Own reads counted | **without power**, as the plan allowed: no ID is read as its own packet at `t ≤ 1` for these keys, so the count is unchanged. The oracle covers own reads at `t = 2` instead. |
+| 3. Key of member `n ⊕ 1` | changes every row: 150, 78, 70 (parity) and 56, 80, 40 (plain) IDs, none shared with the true set |
+| 4. The most frequent shift left out | the count falls in every row: for example member 0 parity, `(1, 5)`, 102 → 98; plain member 0, `(2, 3)`, 72 → 64 |
+| 5. Partner `y ⊕ 1` | the pair check fails in every row ("not closed") |
+
+Controls 1 and 2 had no power, for the reasons given. They count as neither passed nor failed. Controls 1', 3, 4 and 5 changed their count as required.
+
+### What is counted, tested, derived and not covered
+
+- **Counted** (all 2³² IDs): every number in the first table, the overlaps, the partner groups, and the controls' counts.
+- **Tested** (finite samples): the decoder oracle (up to 5,000 failures, every own read, and 20,000 random IDs per case).
+- **Derived:**
+  - all smoothness values are even;
+  - the partner relation is symmetric at `t = 0` (`σ⁻¹`), which the count also shows;
+  - radius 1 adds nothing for the parity code (F-006).
+- **Not covered:**
+  - the sub-chip phases at `M` and `H`, which are the non-structural risk model of F-093;
+  - turns and mirrors;
+  - members other than 0, 11 and 38;
+  - reading quality on images, the next stage of kamiazya/rakkan#37.
+
+## Reproduce
+
+```sh
+cargo build --release -p rakkan-eval --bin rakkan-phases
+target/release/rakkan-phases structural 0,11,38 3 > structural.md   # 48 s on 3 threads
+sha256sum structural.md   # fa038e9b1c19c97278fad1f0d78eaf0d04742ce2e6ea37a9ecff8ff9f4009cf5
+target/release/rakkan-phases exact | sha256sum   # d8620415c8740af48caa7e969c33f762f0a5e8067d18ec7e2265e24352fdae94
+target/release/rakkan-phases smooth | head -14   # unchanged by this change
+cargo test -p rakkan-eval --bin rakkan-phases   # the oracle and the hand-built relation
+```
+
+The run used rustc 1.97.1 on 4 cores with load average 1.3 to 1.8 when it started. The process was limited to 8 GiB of virtual memory, and `MALLOC_ARENA_MAX=2` was set. The `structural` output was the same byte for byte on two runs. Its run time goes to standard error, outside the digest. `Cargo.lock` digest: `257d891efb7e5d057d61da58167867b507f76aef87de75ec16ba4a86af7d3f34`.
