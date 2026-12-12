@@ -16,6 +16,7 @@ The documents are arranged by what you need from them, following [Diátaxis](htt
 
 - [Specification](reference/specification.md): the embedding, the detection, the p-value and the levels, section by section.
 - [Formats](reference/formats.md): formats, embedding profiles and detection policies, and what a preview promises.
+- [Valid ID spaces](reference/valid-id-space.md): a research specification of which IDs can be issued under a quality profile, with what evidence, and how many together.
 - The API documentation: `cargo doc --workspace --no-deps --open`.
 
 ## Explanation: understand
