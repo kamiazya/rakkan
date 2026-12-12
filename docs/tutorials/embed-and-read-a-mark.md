@@ -19,7 +19,7 @@ rakkan-detect = { path = "../rakkan/crates/rakkan-detect" }
 
 ## 2. Make a key
 
-The key is derived from a namespace. Anyone with the same namespace can embed and read the same marks, so choose one for your application.
+The key is derived from a namespace. The namespace is a label, not a secret: anyone who knows it can embed and read the same marks, and every format of this preview uses `rakkan-poc` (see [what a mark can and cannot show](../explanation/what-a-mark-shows.md)).
 
 ```rust,ignore
 let key = Key::from_namespace("rakkan-poc").expect("the namespace gives a nonzero seed");

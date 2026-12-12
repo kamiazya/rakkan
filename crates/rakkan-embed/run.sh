@@ -4,7 +4,8 @@
 # Mesa lavapipe (the llvmpipe Vulkan driver, which runs on the CPU) and compares them byte
 # for byte with the CPU reference;
 # then runs five negative controls, each a copy of the shaders with one place broken, which
-# must fail.
+# must fail. The parity of the packet code is computed on the host (rakkan_format), not in
+# a shader, so no control breaks it here; its tests are in rakkan-format.
 #
 # Usage: bash crates/rakkan-embed/run.sh
 #
@@ -53,17 +54,17 @@ mutant() {
     exit 1
   fi
 }
-# The clamp's upper bound 255 becomes 254.
-mutant clamp embed.wesl 's/clamp(v + d, 0, 255)/clamp(v + d, 0, 254)/' 'clamp(v + d, 0, 254)'
-# Chips 32 to 63 are read from G0 instead of G1.
-mutant chip embed.wesl 's/g = (g1 >> (63u - k)) \& 1u;/g = (g0 >> (63u - k)) \& 1u;/' 'g = (g0 >> (63u - k)) & 1u;'
+# The two pattern words are passed to the generated function in the wrong order.
+mutant pattern embed.wesl 's/params.g0, params.g1, w,/params.g1, params.g0, w,/' 'params.g1, params.g0, w,'
+# The channel mask is ignored: every byte of every pixel moves.
+mutant mask embed.wesl 's/params.mask, params.width/0xFFFFFFFFu, params.width/' '0xFFFFFFFFu, params.width'
+# The word index passed to the generated function is one too large.
+mutant index embed.wesl 's/params.g1, w, params.channels/params.g1, w + 1u, params.channels/' 'params.g1, w + 1u, params.channels'
 # The masked window shrinks from 7 x 7 to 5 x 5 (the divisor stays 49).
 mutant window embed_masked.wesl 's/const RADIUS: i32 = 3;/const RADIUS: i32 = 2;/' 'const RADIUS: i32 = 2;'
 # The amplitude rule excludes the boundary 256 k^2 knee = rhs.
 mutant boundary embed_masked.wesl 's/if 256u \* n \* n \* params.knee > rhs {/if 256u * n * n * params.knee >= rhs {/' \
   'if 256u * n * n * params.knee >= rhs {'
-# The CRC bits of the parity message are read one place too far (bit 48 - i, not 47 - i).
-mutant parity embed.wesl 's/b = (crc >> (47u - i)) \& 1u;/b = (crc >> (48u - i)) \& 1u;/' 'b = (crc >> (48u - i)) & 1u;'
 echo "negative controls: all five broken shaders were detected"
 # The last lines above are the output of a negative control, so restate the result.
 echo "result: the default (level L, parity code), default-level, masked and plain-packet embeddings match the CPU reference; all five negative controls failed as required"
