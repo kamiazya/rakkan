@@ -137,7 +137,7 @@ The read rate is `1 − WI − MISS`. An **issuance collision**, the same ID giv
 |---|---|
 | Read, wrong-ID, false-positive and unknown rates | measured, per condition, **aggregated over stream IDs, not per ID** ([specification](specification.md) §8 "Metrics"; for example [levels](../contributing/results/2026-12-01-levels.md)) |
 | `FA(x)`, key-averaged | estimated: under the fair-coin model the per-image term `B` (F-030) spreads evenly over the `2^k` IDs. That gives `B / 2^k` per ID, `3.5 · 10⁻¹⁸` at `L`. |
-| `FW(A)` and every `FA(x)` at once, PoC key, level `L` | measured as a pooled bound: 0 of 2,240 unmarked trials detected (real and synthetic, [levels](../contributing/results/2026-12-01-levels.md):27). The decision returns at most one ID (`crates/rakkan-detect/src/lib.rs:112–125`), so an upper bound `U` on `P[any detection]` bounds `FW(A)` and each `FA(x)` in one statement, with no multiplicity correction. One-sided 95 %, zero events, `U = 1 − 0.05^(1/n)`: by trial, `U = 1.3 · 10⁻³` (`n = 2,240`), which assumes independent trials; by image (F-103, valid when an image's conditions are dependent, as the records show), `U = 2.1 · 10⁻²` (`n = 140`: the runs' 40 real and 100 synthetic images). Holds only for that image population, read as a random sample of it, and those transformations; the 40 real images were chosen by hand. `M` has the same count (0 of 2,240). |
+| `FW(A)` and every `FA(x)` at once, PoC key, level `L` | measured as a pooled bound: 0 of 2,240 unmarked trials detected (real and synthetic, [levels](../contributing/results/2026-12-01-levels.md):27): the standard runs' 600 real and 1,500 synthetic trials (`:116–117`) and 140 trials of the flip runs, one unmarked (unchanged) trial per image (`:103`). The decision returns at most one ID (`crates/rakkan-detect/src/lib.rs:112–125`), so an upper bound `U` on `P[any detection]` bounds `FW(A)` and each `FA(x)` in one statement, with no multiplicity correction. One-sided 95 %, zero events, `U = 1 − 0.05^(1/n)`: by trial, `U = 1.3 · 10⁻³` (`n = 2,240`), which assumes independent trials; by image (F-103, valid when an image's conditions are dependent, as the records show), `U = 2.1 · 10⁻²` (`n = 140`: the runs' 40 real and 100 synthetic images). Holds only for that image population, read as a random sample of it, and those transformations; the 40 real images were chosen by hand. `M` has the same count (0 of 2,240). Other records also count `L` on unmarked images, on other populations or conditions, and are not pooled here (their images and conditions differ, and some images overlap): 0 of 300 synthetic and 0 of 120 real under the scale search ([scale search under the levels](../contributing/results/2026-12-01-scale-levels.md):48), and 1,500 trials on 100 periodic images with no pass (the smallest unmarked p-value, `3.6 · 10⁻³`, is above the pass value `1.5 · 10⁻⁸`; [p-value](../contributing/results/2026-12-01-p-value.md):27). Each gives its own bound for its own population. |
 | `FA(x)`, fixed key, per ID | measured only for selected (member, ID) pairs that recur on synthetic and periodic images (F-059). Exact counts of a structural proxy: smoothness `≥ 88`, 177,487 IDs (F-097). Not established for the key in use ([what a mark shows](../explanation/what-a-mark-shows.md)). |
 | `WI(x)`, `AMB(x)` under whole-chip maps | counted per ID for members 0, 11, 38 and both codes: for example 102 IDs at `L`, member 0 (F-019, F-092) |
 | `WI(x)`, `AMB(x)` at sub-chip phases | estimated by the risk model (F-090); the model's values computed for a sample of `10⁶` IDs (F-091), which is not a measurement of `WI` on images; flagged and unflagged IDs compared on images (F-093) |
@@ -146,10 +146,8 @@ The read rate is `1 − WI − MISS`. An **issuance collision**, the same ID giv
 
 ## 4. Joint validity and capacity
 
-**Set risks.** For an issued set `S ⊆ A`:
+**Set risks.** For an issued set `S ⊆ A`, in two acceptance modes.
 
-| Risk | Definition | Note |
-|---|---|---|
 **Open mode** (the detector accepts every packet of `A`, as today). The decision does not depend on `S`, so the set risks are taken on the decision:
 
 | Risk | Definition | Note |
@@ -160,22 +158,24 @@ The read rate is `1 − WI − MISS`. An **issuance collision**, the same ID giv
 
 `WI(x)`, `AMB(x)` and `MISS(x)` are taken against all of `A` and do not depend on `S`. Only `FW` and the attribution-relevant `WI_S` do: a misread to an unissued ID can be caught by the application's lookup, a misread to an issued one cannot (assumed role of the lookup; kamiazya/rakkan#20).
 
-**Registry mode** (the detector accepts only `S`; F-037; none is built). Here the decision itself depends on `S`, and decision-level risks are **not** monotone: `decide` returns `unknown` when two different IDs pass. If `y` and `z` always pass together on unmarked images, then `FW({y, z}) = 0` but `FW({y}) = 1`; `WI_S` and `MISS` can rise in the same way when a member is removed. Registry-mode set risks are therefore defined on **passes**, not decisions (a pass at `τ`: the hypothesis passes and its `Z_min ≥ τ`):
+**Registry mode** (the detector accepts only `S`; F-037; none is built). Here the decision itself depends on `S`, and decision-level risks are **not** monotone: `decide` returns `unknown` when two different IDs pass. If `y` and `z` always pass together on unmarked images, then `FW({y, z}) = 0` but `FW({y}) = 1`; `WI_S` and `MISS` can rise in the same way when a member is removed. Registry-mode set risks are therefore defined on **passes**, not decisions. `decide` (`crates/rakkan-detect/src/lib.rs:112–125`) returns `unknown` when any two passes carry different IDs, whatever their `Z_min` (`:116`), and applies `τ` only to the best pass (`:119`). So two kinds of pass are used:
+- "`y` passes": some hypothesis decodes to `y` (its check bits match after correction), **without `τ`**. This is how other IDs are counted.
+- "`x` passes at `τ`": some hypothesis decodes to `x` with `Z_min ≥ τ`. This is used only for the embedded ID's own read.
 
 | Risk | Definition | Bounds |
 |---|---|---|
-| `FW⁺(S)` | `P[some y ∈ S passes on T(I)]` | `≥` the decision-level `FW`; `≤ Σ_{y ∈ S} P[y passes]` (union bound) |
-| `WI⁺_S(x)` | `P[some y ∈ S ∖ {x} passes on T(Emb(I, x))]` | `≥` the decision-level `WI_S(x)` and `AMB_S(x)` (two IDs of `S` pass) |
-| `MISS⁺_S(x)` | `P[x does not pass on T(Emb(I, x))] + WI⁺_S(x)` | `≥` the decision-level `MISS` (the decision misses `x` only if `x` does not pass or another ID of `S` does) |
+| `FW⁺(S)` | `P[some y ∈ S passes on T(I)]` | `≥` the decision-level `FW` (`detected(y)` needs `y` to pass); `≤ Σ_{y ∈ S} P[y passes]` (union bound) |
+| `WI⁺_S(x)` | `P[some y ∈ S ∖ {x} passes on T(Emb(I, x))]` | `≥` the decision-level `WI_S(x)` (`detected(y)` needs `y` to pass) and `AMB_S(x)` (two IDs of `S` pass, so one of them is not `x`) |
+| `MISS⁺_S(x)` | `P[x does not pass at τ on T(Emb(I, x))] + WI⁺_S(x)` | `≥` the decision-level `MISS`: the decision is `detected(x)` whenever `x` passes at `τ` and no other ID passes (then every pass is `x`, and the best one has `Z_min ≥ τ`), so a miss needs one of the two events, and the union bound gives the sum |
 
-A registry profile states its per-ID criteria with `S = {x}` and its set criteria with these risks. Each is an upper bound of the decision-level risk it replaces, so a criterion met with them is met by the decision.
+Removing a member of `S` shrinks every event "some other member passes", and "`x` does not pass at `τ`" does not depend on `S`, so all three risks are non-increasing as members are removed (derived). A registry profile states its per-ID criteria with `S = {x}` and its set criteria with these risks. Each is an upper bound of the decision-level risk it replaces, so a criterion met with them is met by the decision.
 
 **Joint validity.** `J(Π, S)` holds if:
 1. every `x ∈ S` is in `V(Π)`;
 2. every set criterion of `C_S(Π)` holds, for example `FW(S) ≤ ε_FW` and `max_{x ∈ S} WI_S(x) ≤ ε_WI` in open mode, or the same with `FW⁺`, `WI⁺_S`, `MISS⁺_S` in registry mode;
 3. for the evidence version, the statuses hold together at the confidence of `ℓ` (C4).
 
-With the risks as defined above (decision-level in open mode, pass-level in registry mode), no set criterion increases when a member is removed: in open mode the decision does not depend on `S`, and in registry mode each event "some member passes" shrinks with `S`. So `J` is **closed under subsets** (derived): removing or revoking IDs keeps a valid set valid, and adding one needs a new check. The empty set is jointly valid (`FW(∅) = FW⁺(∅) = 0`). With decision-level risks in registry mode the closure does not hold (the example above).
+With the risks as defined above (decision-level in open mode, pass-level in registry mode), no set criterion increases when a member is removed: in open mode the decision does not depend on `S`, and in registry mode each event "some other member passes" (counted without `τ`) shrinks with `S`, and the own-read term does not depend on `S`. So `J` is **closed under subsets** (derived): removing or revoking IDs keeps a valid set valid, and adding one needs a new check. The empty set is jointly valid (`FW(∅) = FW⁺(∅) = 0`). With decision-level risks in registry mode the closure does not hold (the example above).
 
 **Capacity.**
 - `cap(Π) = max{|S| : S ⊆ A, J(Π, S)}`. It always exists, because `∅` qualifies.
@@ -199,7 +199,7 @@ With the risks as defined above (decision-level in open mode, pass-level in regi
 
 The two sets are disjoint (F-097, note), so `|E| = 2³² − 177,589`, and `log₂ |E| = 31.99994`. Even so, `⌊log₂⌋ = 31`: **excluding a single ID costs a fixed-width payload one bit.** Adding a fixed-key `FA` criterion depends on its threshold:
 - `ε_FA ≥ U`, with `U` the pooled bound of section 3 (`2.1 · 10⁻²` by image, `1.3 · 10⁻³` if trials are taken as independent), on the population and transformations of that measurement: the criterion passes for every ID at once (measured, 95 %), `E` stays `2³² − 177,589`, and the same statement gives `FW(A) ≤ U`.
-- `ε_FA < U`, or another population: no evidence today reaches the threshold, so every ID is `unknown` or `fail`, `E = ∅` and `cap_E = 0`. That says what is established, not what is true.
+- `ε_FA` below the pooled bound that the records of the profile's population give (for this population `U`; for the scale-search or periodic populations of section 3, their own bounds), or a population with no record: the criterion is `unknown` for every ID, so `E = ∅` and `cap_E = 0`. That says what is established, not what is true.
 
 ## 5. Counterexamples: individual validity does not imply joint validity
 
@@ -210,12 +210,12 @@ C1, C2 and C4 are illustrations with toy parameters, not measurements. C3 uses t
 - the maps are the 4 cyclic shifts;
 - a decoder of radius `t = 1`, in registry mode;
 - the reader tries every shift of the read word `r`, and `y ∈ S` passes at a shift if that shifted word is within distance 1 of `w(y)`;
-- the decision rule of [specification](specification.md) §6;
+- the decision rule of [specification](specification.md) §6, with `τ = 0`, so a pass and a pass at `τ` coincide;
 - the channel shifts the word and flips at most one bit.
 
 The words are `w(a) = 0001` and `w(b) = 0111`.
 
-- **`S = {a}`.** The right shift is within distance 1 of `0001`, and no other ID exists, so every read is `detected(a)`. `WI = AMB = MISS = 0`. The same holds for `S = {b}`. Each ID is valid alone.
+- **`S = {a}`.** The right shift is within distance 1 of `0001`, and no other ID exists, so every read is `detected(a)`. `WI = AMB = MISS = 0`, and so are `WI⁺_S` and `MISS⁺_S`. The same holds for `S = {b}`. Each ID is valid alone.
 - **`S = {a, b}`.** A read of `a` with one 0 flipped to 1, for example `r = 0011`, is at distance 1 from both `0001` and `0111`. So both pass, and the decision is `unknown`. This happens for 3 of the 4 single flips of `a`'s read, and likewise for `b`. `AMB_S = 1`, and so `WI⁺_S = 1`, in the worst case: `{a, b}` is not jointly valid.
 - **Why.** `min over shifts σ of d(σ w(a), w(b)) = 2 ≤ 2t`, the orbit condition of kamiazya/rakkan#11 for `S`.
 - **In open mode,** with `A = {a, b}`, `a` would already fail individually. The gap appears where the reference set is `S`.
@@ -295,12 +295,13 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 | The inclusions of 2.4 that hold by definition | derived |
 | `E ⊆ V ⊆ NF` | derived for counted and proved criteria; holds with probability `≥ 1 − Σδ` for measured ones; only under its model for estimated ones |
 | `FW(S) = Σ FA(y)` in open mode | derived (the decision returns at most one ID) |
-| Decision-level set risks are not monotone in registry mode; the pass-level risks are, and bound them | derived (the `{y, z}` example; `crates/rakkan-detect/src/lib.rs:112–125`) |
+| Decision-level set risks are not monotone in registry mode; the pass-level risks (other IDs counted without `τ`, the own read at `τ`) are, and bound them | derived (the `{y, z}` example; `crates/rakkan-detect/src/lib.rs:112–125`, `:116`, `:119`) |
 | `J` is closed under subsets; `∅` is valid | derived (open mode with decision-level risks, registry mode with pass-level risks) |
 | The baseline `\|E\| = 2³² − 177,589`, `⌊log₂⌋ = 31` | counted (F-092, F-097) |
 | Pooled bound `U`: every `FA(x)` and `FW(A)` at most `2.1 · 10⁻²` (by image) or `1.3 · 10⁻³` (independent trials), PoC key, `L` | measured (0 of 2,240 unmarked trials, [levels](../contributing/results/2026-12-01-levels.md):27), on that population and those transformations only |
 | `E = 2³² − 177,589` with a fixed-key `FA` criterion at `ε_FA ≥ U` on that population | measured (95 %) for `FA`, counted for the structural criteria |
-| `E = ∅` for a fixed-key `FA` threshold below `U`, or another population | derived from the absence of such evidence ([what a mark shows](../explanation/what-a-mark-shows.md)) |
+| `E = ∅` for a fixed-key `FA` threshold below the pooled bound of the population's records, or on a population with no record | derived from the absence of such evidence ([what a mark shows](../explanation/what-a-mark-shows.md)) |
+| No unmarked `L` detection in the scale-search and periodic records | measured ([scale search under the levels](../contributing/results/2026-12-01-scale-levels.md):48; derived from the smallest p-value in [p-value](../contributing/results/2026-12-01-p-value.md):27) |
 | Registry-mode lower bound from F-037 for key-independent `S` | estimated (fair-coin model, key average) |
 | `FA` per ID `B / 2^k` | estimated (fair-coin model, key average) |
 | Per-ID `MISS`; `D` and `Q` as target distributions; thresholds | unknown or unspecified |
