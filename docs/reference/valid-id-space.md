@@ -354,10 +354,10 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 
 ## 9. Not yet covered
 
-This draft does not complete kamiazya/rakkan#36. Still needed:
+The acceptance criteria of kamiazya/rakkan#36 are covered by sections 2–8: the sets and their unknowns, the per-ID and set risks, the profile fields, joint validity and capacity bounds including the empty set and fixed widths, versioning, the counterexamples of section 5, and a preregistered confirmatory test with an independent baseline and negative controls (section 3.2). What remains belongs to other issues, and does not change any definition here:
 
-- **Primary sources.** Section 10 gives a one-line derivation or a source for each fact. Kleene (1952) §64, Clopper and Pearson (1934) and Shannon (1956) are cited but were not opened; nothing rests on them. The orbit version of the Hamming-type bound has no source or derivation yet (kamiazya/rakkan#11).
-- **Confirmatory evidence.** Two tests of this document were preregistered and run: the structural counts (F-157) and the false-pass statement on new synthetic images, which gives the confirmatory profile `poc-levels-L-syn@1` (section 3.2). Still not confirmatory: `poc-levels-L@1` itself (exploratory records), any statement about real images, other keys, levels or transformations, and every read criterion.
+- **Primary sources.** Section 10 gives a one-line derivation or an opened source for each fact used. Kleene (1952) §64, Clopper and Pearson (1934) and Shannon (1956) are cited but were not opened; nothing rests on them. The orbit version of the Hamming-type bound has no source or derivation yet; it belongs to kamiazya/rakkan#11, and nothing in this document uses it.
+- **Confirmatory evidence beyond section 3.2.** Two tests of this document were preregistered and run: the structural counts (F-157) and the false-pass statement on new synthetic images (section 3.2). Still not confirmatory: `poc-levels-L@1` itself (exploratory records), any statement about real images, other keys, levels or transformations, and every read criterion. A profile for a use (next item) needs its own preregistered test.
 - **A profile for a use.** `poc-levels-L@1` (section 3.1) describes the existing evidence and has no `MISS` or sub-chip `WI` criterion. A profile whose thresholds come from a use, with read criteria, is still needed before a capacity can be reported for that use (kamiazya/rakkan#37).
 
 ## 10. Sources of the mathematical facts used
