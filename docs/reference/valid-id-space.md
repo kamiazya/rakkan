@@ -217,7 +217,7 @@ With the risks as defined above (decision-level in open mode, pass-level in regi
 - **Upper bounds.**
   - `cap ≤ |V| ≤ |NF|`, given sound `fail` statuses.
   - `cap ≤ ⌊ε_FW / min_{x ∈ V} FA(x)⌋`, from the additivity of `FW`. This needs a **lower** bound on `FA`; none exists today.
-  - Coding bounds on the conflict graph: its independence number, and Hamming-type bounds for orbit separation (kamiazya/rakkan#11).
+  - Coding bounds on the conflict graph: its independence number, when the profile has the pair criterion "no two members of `S` are in conflict"; and Hamming-type bounds for orbit separation, not yet derived (kamiazya/rakkan#11). Sources and derivations are in section 10.
 
 **Baseline of a purely structural profile (counted).** Take member 0, level `L` and the two criteria
 - "no whole-chip shift reads `m(x)` as another packet", which fails for 102 IDs (F-092), and
@@ -343,6 +343,22 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 
 This draft does not complete kamiazya/rakkan#36. Still needed:
 
-- **Primary sources.** The three-valued conjunction (strong Kleene logic), the Bonferroni and union-bound arguments, and the coding bounds named in section 4 (independence number, Hamming-type bounds under orbits) are used here without a cited primary source. Each needs its source, with the exact section, before the definitions are relied on.
+- **Primary sources.** Section 10 gives a one-line derivation or a source for each fact. Kleene (1952) §64, Bonferroni (1936), Clopper and Pearson (1934) and Shannon (1956) are cited but were not opened; nothing rests on them. The orbit version of the Hamming-type bound has no source or derivation yet (kamiazya/rakkan#11).
 - **Confirmatory evidence.** No test of this document was preregistered. Confirmatory tests, independent baselines and negative controls are needed before any status here moves beyond its current kind; the pooled bound `U` of section 3 reuses an exploratory record.
 - **A profile for a use.** `poc-levels-L@1` (section 3.1) describes the existing evidence and has no `MISS` or sub-chip `WI` criterion. A profile whose thresholds come from a use, with read criteria, is still needed before a capacity can be reported for that use (kamiazya/rakkan#37).
+
+## 10. Sources of the mathematical facts used
+
+Each fact that the definitions rely on is either derived here in one line, or taken from a source with its exact place. "Seen" means the text was read at that place for this document; "not seen" means the citation is given from the literature but was not opened (the publisher pages were not reachable), so nothing here rests on it.
+
+| Fact | Used in | Derivation here | Source |
+|---|---|---|---|
+| The strong Kleene conjunction: `fail` if any conjunct is `fail`, otherwise `unknown` if any is `unknown`, otherwise `pass` | 2.3, 4 | It is the minimum under the order `fail < unknown < pass`; the rule of 2.3 is that minimum, so nothing further is assumed | Kleene, *Introduction to Metamathematics* (1952), §64 "The 3-valued logic" (not seen). Seen: *Stanford Encyclopedia of Philosophy*, "Many-Valued Logic" (revision of 2026-09-29), §2.2, which gives the conjunction of the strong Kleene algebra as the minimum on `{0, 1/2, 1}` and attributes it to Kleene (1938, 1952) |
+| The union bound: `P[∪ Aᵢ] ≤ Σ P[Aᵢ]` | 2.4 (`1 − Σ δ`), 4 (registry bounds, F-037) | `P[A ∪ B] = P[A] + P[B] − P[A ∩ B] ≤ P[A] + P[B]`, and induction on the number of events | Named after Boole. Seen: Boole, *An Investigation of the Laws of Thought* (1854), chapter XVII, §15, which gives a "minor limit" and a "superior limit" of a probability when the data do not determine it; the inequality in this form was not found there. Bonferroni (1936) not seen |
+| Splitting the error budget over claims (each wrong with probability at most `δ_c`; all hold together with probability at least `1 − Σ δ_c`) | 2.4, 5 (C4), F-105 | The union bound applied to the events "claim `c` is wrong" | as above |
+| The one-sided zero-event bound `U = 1 − α^(1/n)` | 3, 3.1 | With `n` independent trials and event probability `p`, `P[no event] = (1 − p)^n`, which decreases in `p`; the largest `p` with `(1 − p)^n ≥ α` is `1 − α^(1/n)` | This is the one-sided Clopper–Pearson limit at zero events: Clopper and Pearson, "The use of confidence or fiducial limits illustrated in the case of the binomial", *Biometrika* 26(4), 1934, pp. 404–413 (not seen). Seen: the two-sided form `(0, 1 − (α/2)^(1/n))` in the Wikipedia article "Binomial proportion confidence interval", section "Clopper–Pearson interval" |
+| The Hamming (sphere-packing) bound | 4 ("Hamming-type bounds") | — | Seen: Hamming, "Error detecting and error correcting codes", *Bell System Technical Journal* 29(2), 1950, pp. 147–160: §7 (pp. 157–158) for single-error-correcting codes, `2^n / (n + 1)`, and §9 (p. 159) for the general form |
+| A jointly valid set is an independent set of the conflict graph, so `cap ≤ α(G)` | 4 ("Coding bounds") | Holds when the profile has the pair criterion "no two members of `S` are in conflict" (`x → y` of section 4): such an `S` has no edge inside | The framing of codes as independent sets of a confusability graph goes back to Shannon, "The zero error capacity of a noisy channel", *IRE Transactions on Information Theory* 2(3), 1956, pp. 8–19 (not seen). Not needed for the bound itself |
+| Hamming-type bounds when IDs are separated only up to shifts (orbits) | 4, kamiazya/rakkan#11 | Not derived yet | No source found. To be derived in kamiazya/rakkan#11 before it is used |
+
+Not used here, and so not cited as support: the Lovász `ϑ` bound and the Caro–Wei lower bound on the independence number. They are candidates for kamiazya/rakkan#39 and must be sourced there.
