@@ -80,14 +80,14 @@ Each fraction below is under the model of `rakkan-phases`, on a sample (measured
 |---|---|
 | run `R`: every row of members 0, 11 and 38 equals the published table | equal, cell for cell, in all nine published rows. `R` also prints the whole-chip "strong" rows, which the published table leaves out; they equal the whole-chip "whole" rows. |
 | H1: `K / N` in `[1.9 · 10⁻⁴, 4.6 · 10⁻⁴]` | **holds**: `K = 775` of `N = 2,560,000`, `K / N = 3.03 · 10⁻⁴` |
-| H2: the upper end of the Wilson 95 % interval below `4.65 · 10⁻⁴` | **holds**: the interval is `[2.82 · 10⁻⁴, 3.25 · 10⁻⁴]` |
+| H2: the upper end of the Wilson 95 % interval below `4.65 · 10⁻⁴` | holds if the member-ID pairs are independent (the interval is `[2.82 · 10⁻⁴, 3.25 · 10⁻⁴]`); **not established** with the ID as the unit (see the correction below) |
 | H3: `D ≤ 293.2` | **holds**: `D = 243.5` |
 
 Run `R` matched, so the mismatch rule was not used.
 
 ### What the family sample shows
 
-- **Members 0, 11 and 38 are typical of the family for this quantity.** The pooled fraction, 3.03 · 10⁻⁴, lies inside the interval of each of the three keys and below the fair-coin value for the 960 sub-chip phases (4.65 · 10⁻⁴), as the earlier sample found for them.
+- **Members 0, 11 and 38 are typical of the family for this quantity.** The pooled fraction, 3.03 · 10⁻⁴, lies inside the interval of each of the three keys. It is below the fair-coin value for the 960 sub-chip phases (4.65 · 10⁻⁴) as a point estimate; whether the difference is beyond sampling depends on how the hits cluster on the shared IDs (see the correction below).
 - **No key stands out beyond what sampling explains**, at the power of this test. The counts `k_m` per member, as count: members: 0: 12, 1: 35, 2: 52, 3: 70, 4: 42, 5: 27, 6: 9, 7: 6, 8: 1, 9: 1, 10: 1. The largest is member 216, with 10 of 10⁴. At about 3 hits per member, H3 can only detect large differences between keys. A key with, say, twice the family's fraction would not be found by it.
 - **The lower radii.** At `r ≤ 1` (the radius of `M` and `H` without read errors), 25 of the 2,560,000 member-ID pairs have a sub-chip phase whose whole model word is within 1 bit of another packet (23 members, at most 2 each). At `r ≤ 0`, 1 pair: one ID of member 31 has a sub-chip phase whose model word equals another ID's packet. Neither is a hypothesis; both are reported as found.
 - **Whole-chip phases, as a check.** The whole-chip row at `r ≤ 2` gives 165 of 2,560,000 (6.4 · 10⁻⁵), in line with the 6.0 to 9.0 · 10⁻⁵ of members 0, 11 and 38.
@@ -100,6 +100,19 @@ The preregistration above is unchanged. These are the ways the runs differ from 
 1. **Run `F` was made in three parts.** The first invocation over all 256 members was stopped by the session's 30-minute limit on background commands after members 0 to 55 had finished; their 336 rows were complete and are kept. Members 56 to 155 and 156 to 255 were then run as two further invocations with the same arguments. Every member reads the same ID stream and its rows depend on nothing else, so the parts give the rows one invocation would. As a check, members 55, 56, 155 and 156 were run again in one separate invocation, and their rows equal those of the parts. The output is therefore three files, not one, and its digest is given per part.
 2. **The time.** `F` took 8,044 s of computation in its three parts (2.2 hours), close to the 2.3 hours expected. The cost per ID varied between members, from about 7 to 12 ms of one thread.
 3. **H3 treats the members' counts as independent.** They are counted on the same 10⁴ IDs. A hit depends on the ID and the key together, so the counts of different keys on the same ID need not be correlated, but this was not checked. The test is stated as preregistered, with this caveat.
+
+### Correction after merging: the shared IDs also affect H2
+
+Every member is counted on the same 10⁴ IDs, so the 2,560,000 member-ID pairs are not independent. Departures, item 3, says this for H3. It applies equally to H2: the Wilson interval `[2.82 · 10⁻⁴, 3.25 · 10⁻⁴]` treats every pair as an independent trial.
+
+With the ID as the unit, each ID contributes the fraction of the 256 keys at which it hits, a value in `[0, 1]` with mean `3.03 · 10⁻⁴`. Without knowing how the hits cluster on IDs, its variance is at most `μ (1 − μ)`, the case where each hitting ID hits for every key. The normal interval at that variance and `n = 10⁴` is `[0, 6.4 · 10⁻⁴]` (its lower end, below 0, is cut at 0). It contains the fair-coin value `4.65 · 10⁻⁴`. So:
+
+- **H2 is not established** by this run. It holds if the pairs are independent, and is undecided under the worst case of clustering. The output keeps only the count per member, not the hits per ID, so the true interval, which lies between the two, cannot be computed from it.
+- **H1** compares the point estimate with a range and is unaffected; its margin would shrink under clustering in the same way.
+- **H3** finds no difference between keys at its power; it does not show that the keys are alike.
+- **The fair-coin value** `960 · 2,081 · 2⁻³²` is the expected count per ID if each phase's word were uniform, summed over the phases. It is a reference for comparison, not a bound derived for this model.
+
+Settling H2 needs the hits per ID across the 256 keys, so that the interval can be computed with the ID as the unit. That is left to a later run.
 
 ### What is measured, derived and not covered
 
