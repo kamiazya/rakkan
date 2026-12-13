@@ -43,11 +43,13 @@
 //!                                             MEMBERS (default 0,11,38) at `r ≤ MAX_R`
 //!                                             (default 2), both packet codes; at MAX_R ≤ 2
 //!                                             also every family member (parity code) (`docs/contributing/results/2026-12-05-shift-codes.md`)
-//!   rakkan-phases shift-sample N [SEED] [THREADS] [MEMBERS]
+//!   rakkan-phases shift-sample N [SEED] [THREADS] [MEMBERS] [hits]
 //!                                             the same at all 1,023 phases of `c = 4` (the
 //!                                             model below), for N IDs drawn from SEED and
 //!                                             MEMBERS (default 0,11,38): the whole model word, and
-//!                                             the strong positions alone, within `r ≤ 2`
+//!                                             the strong positions alone, within `r ≤ 2`; with `hits`, also
+//!                                             every (member, ID) of the sub-chip, whole-word
+//!                                             count at `r ≤ 2`
 //!   rakkan-phases invariant [THREADS]         codes invariant under the tile's shifts: why
 //!                                             the horizontal shifts of the packet code have
 //!                                             low rank, the monomial ideals of the 8 × 8
@@ -961,7 +963,8 @@ fn sample_flags(g: u64, id: u32, ball: &HashMap<u32, u64>, cols: &[u32; 64]) -> 
     flags
 }
 
-fn shift_sample(n: usize, seed: u32, threads: usize, members: &[usize]) {
+fn shift_sample(n: usize, seed: u32, threads: usize, members: &[usize], hits: bool) {
+    let mut listed: Vec<(usize, u32)> = Vec::new();
     let cols = columns();
     let ball: HashMap<u32, u64> = layers(Code::Parity, 2).into_iter().flatten().map(|(e, s)| (s, e)).collect();
     assert_eq!(ball.len(), 2081, "patterns of weight ≤ 2 have distinct syndromes");
@@ -975,6 +978,9 @@ fn shift_sample(n: usize, seed: u32, threads: usize, members: &[usize]) {
         let start = Instant::now();
         let flags = par_map(&ids, threads, |id| sample_flags(g, id, &ball, &cols));
         let secs = start.elapsed().as_secs_f64();
+        if hits {
+            listed.extend(ids.iter().zip(&flags).filter(|&(_, &f)| f & flag(1, 0, 2) != 0).map(|(&id, _)| (m, id)));
+        }
         for (sub, phases) in [(0usize, "whole-chip"), (1, "sub-chip"), (2, "all")] {
             for (strong, word) in [(0usize, "whole"), (1, "strong")] {
                 let cells: Vec<String> = (0..3)
@@ -994,6 +1000,12 @@ fn shift_sample(n: usize, seed: u32, threads: usize, members: &[usize]) {
         eprintln!("member {m}: {secs:.0} s, {:.2} ms of one thread per ID", secs * threads as f64 / n as f64 * 1e3);
     }
     println!("\nFair-coin fraction per ID (all 1,023 phases): r ≤ 0 {:.1e}, r ≤ 1 {:.1e}, r ≤ 2 {:.1e}.", fair(0, 1023.0), fair(1, 1023.0), fair(2, 1023.0));
+    if hits {
+        println!("\n## Hits: sub-chip phases, whole word, r ≤ 2\n\n| Member | ID |\n|---|---|");
+        for (m, id) in listed {
+            println!("| {m} | {id} |");
+        }
+    }
 }
 
 // ---- Shift-invariant codes: `rakkan-phases invariant` (docs/contributing/results/2026-12-05-shift-invariant-formats.md) ----
@@ -2454,7 +2466,7 @@ fn main() {
         Some("invariant") => invariant(threads(1)),
         Some("shift-sample") => {
             let members: Vec<usize> = args.get(4).map_or(vec![0, 11, 38], |m| m.split(',').map(|n| n.parse().expect("MEMBERS: numbers")).collect());
-            shift_sample(num(1).expect("N") as usize, num(2).map_or(0x7215_0005, |s| s as u32), threads(3), &members)
+            shift_sample(num(1).expect("N") as usize, num(2).map_or(0x7215_0005, |s| s as u32), threads(3), &members, args.get(5).is_some_and(|a| a == "hits"))
         }
         Some("conflicts") => {
             let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].parse().expect("a number"));
@@ -2496,7 +2508,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: rakkan-phases sample N [SEED] [THREADS] | exact | smooth | id ID | stream EVAL_SEED COUNT avoid|risky|all [THETA] [THREADS] | issue L|M|H EVAL_SEED COUNT T THETA|none [THREADS] | structural [MEMBERS] [THREADS] | shifts [MAX_R] [THREADS] [MEMBERS] | shift-sample N [SEED] [THREADS] [MEMBERS] | invariant [THREADS] | conflicts MAX_R MAPS MEMBERS OUT [--threads N] [--spot N] [--smooth] | stream-bounds MAX_R MAPS MEMBER [THREADS] [--budget SECONDS] | conflict-controls [THREADS]"
+                "usage: rakkan-phases sample N [SEED] [THREADS] | exact | smooth | id ID | stream EVAL_SEED COUNT avoid|risky|all [THETA] [THREADS] | issue L|M|H EVAL_SEED COUNT T THETA|none [THREADS] | structural [MEMBERS] [THREADS] | shifts [MAX_R] [THREADS] [MEMBERS] | shift-sample N [SEED] [THREADS] [MEMBERS] [hits] | invariant [THREADS] | conflicts MAX_R MAPS MEMBERS OUT [--threads N] [--spot N] [--smooth] | stream-bounds MAX_R MAPS MEMBER [THREADS] [--budget SECONDS] | conflict-controls [THREADS]"
             );
             std::process::exit(2);
         }
