@@ -307,11 +307,11 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 - **Adoption reason.** pending (with F-064).
 
 ### F-157 The structural criteria per format and key, and the partner pairs
-- **Statement.** For each of members 0, 11 and 38 (the only keys counted), the IDs that fail the shift criterion (some whole-chip shift reads the mark within `t` bits of another ID's packet) are disjoint from those that fail the smoothness criterion (smoothness of `p(x) ⊕ g` at least `T`). The shift failures pair up exactly: the relation "`x`'s shifted mark reads as `y`" is a perfect matching on them, each pair's marks being shifts of each other.
-- **Status** counted (all 2³² IDs; three formats, members 0, 11, 38); the pairing is counted for these keys, not proved in general; symmetry derived at `t = 0` · **Adoption** n/a · **Lean** —
-- **Example.** Parity, member 0: 102 shift failures (51 pairs) at `L` and the same at `M`/`H`, 177,487 smoothness failures, overlap 0, union 177,589. Member 11: 110 (55 pairs), 176,777, union 176,887. Member 38: 102 (51 pairs), 176,503, union 176,605. Plain, members 0, 11, 38: 72, 48, 40 shift failures (all pairs), 28,775, 32,362, 4,207 smoothness failures, overlap 0.
-- **Evidence.** `docs/contributing/results/2026-12-12-structural-counts.md` (preregistered; decoder oracle; negative controls).
-- **Preconditions.** the 63 whole-chip shifts (not the sub-chip phases of `c = 4`, not turns or mirrors), `T = 88`, the three keys named. **Revisit if:** other members are issued, a level reads turns or mirrors, or `T` changes.
+- **Statement.** For each of the 256 members of the seed family, the IDs that fail the shift criterion (some whole-chip shift reads the mark within `t` bits of another ID's packet) are disjoint from those that fail the smoothness criterion (smoothness of `p(x) ⊕ g` at least `T`) for the parity code; for the plain code they overlap in 2 IDs of one member (193). The shift failures pair up exactly: the relation "`x`'s shifted mark reads as `y`" is a perfect matching on them, each pair's marks being shifts of each other.
+- **Status** counted (all 2³² IDs; three formats, all 256 members); the pairing is counted for these keys, not proved in general; symmetry derived at `t = 0` · **Adoption** n/a · **Lean** —
+- **Example.** Parity, member 0: 102 shift failures (51 pairs) at `L` and the same at `M`/`H`, 177,487 smoothness failures, overlap 0, union 177,589. Member 11: 110 (55 pairs), 176,777, union 176,887. Member 38: 102 (51 pairs), 176,503, union 176,605. Plain, members 0, 11, 38: 72, 48, 40 shift failures (all pairs), 28,775, 32,362, 4,207 smoothness failures, overlap 0. Over the 256 members, parity: union 176,447 to 179,661 (mean 177,425.04), shift failures 62 to 2,278 (all pairs); plain: union 250 to 5,577,685.
+- **Evidence.** `docs/contributing/results/2026-12-12-structural-counts.md` (preregistered; decoder oracle; negative controls); `docs/contributing/results/2026-12-13-structural-all-members.md` (all members, preregistered).
+- **Preconditions.** the 63 whole-chip shifts (not the sub-chip phases of `c = 4`, not turns or mirrors), `T = 88`, the 256 family keys (not an average over uniform keys). **Revisit if:** members outside the family are issued, a level reads turns or mirrors, or `T` changes.
 - **Adoption reason.** n/a (a count; the rules it counts are F-092 and F-097).
 
 ## 3. False-positive bounds
@@ -452,6 +452,14 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 - **Evidence.** `docs/contributing/results/2026-12-05-prestage-detection.md` §2, §4.
 - **Preconditions.** the stage chooses its candidates from the image and from material independent of the ID's key; no fallback to the full search (the decided default, F-153); counted certain-collision IDs excluded from issue. A public component can be found by an attacker and removed or forged more easily; the bound holds only while the component is not steered by the attacker toward a wrong candidate (then reads are lost, and wrong IDs only through `X_cert`). **Revisit if:** a detector-only stage is found that loses few reads (F-141 and F-142, measured, do not on every set).
 - **Adoption reason.** decided 2026-12-05 (not yet built): a key-free mark component (public pattern or second key) may be added; the default is "nothing found by the first stage means not detected" (no fallback); certain-collision IDs are excluded from issue; details and the remaining open points in F-153. Before that decision: not adopted, because the current mark offers nothing key-free beyond its lattice.
+
+### F-158 No false pass at level `L` on new images, preregistered
+- **Statement.** At level `L` with the key of `rakkan-poc`, 600 synthetic images generated after a preregistered plan had no passing hypothesis in any of their 9,600 unmarked trials (the 15 standard conditions and the unchanged flip trial), so the per-image false-pass rate on that population is at most `U(600) = 1 − 0.05^(1/600) ≈ 4.98 · 10⁻³` (one-sided 95 %) for every ID at once.
+- **Status** measured (600 images, 0 events, one-sided 95 % bound 4.98 · 10⁻³; confirmatory: threshold, population and decision rules fixed before the data; positive, swapped-label and wrong-key controls passed; two counters agreed) · **Adoption** n/a · **Lean** —
+- **Example.** Expected passing hypotheses under fair coins about 1.43 · 10⁻⁴; observed 0. 600 periodic images (descriptive stress set): 0 as well.
+- **Evidence.** `docs/contributing/results/2026-12-13-false-pass-confirmation.md` (plan: `docs/contributing/results/2026-12-13-false-pass-confirmation-plan.md`); the profile `poc-levels-L-syn@1` of `docs/reference/valid-id-space.md` §3.2.
+- **Preconditions.** the synthetic generator at image seed `0x5eeda1`, 512 × 512, level `L`, family member 0, the 15 standard conditions; no real images, other keys, levels or transformations. **Revisit if:** the level `L` detector, the generator or the conditions change, or a use needs a smaller `ε`.
+- **Adoption reason.** n/a (a measurement; it fixes the evidence of a descriptive profile, not a policy).
 
 ## 4. Keys and families
 

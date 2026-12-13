@@ -170,6 +170,18 @@ The first concrete profile. It **describes the evidence that exists today** for 
 
 **What it does not say.** Nothing about reading: without a `MISS` or sub-chip `WI` criterion, an ID in `E` may read badly or be misread at a sub-chip phase. Nothing for any image population, transformation, key or level other than the ones above. A stricter `ε_FA` makes `c_FA` `unknown` for every ID (`E = ∅`; section 4, "Baseline").
 
+### 3.2 A confirmatory profile: `poc-levels-L-syn@1`
+
+Fixed in a preregistered plan before its data existed ([plan](../contributing/results/2026-12-13-false-pass-confirmation-plan.md), section 2) and decided by its run ([results](../contributing/results/2026-12-13-false-pass-confirmation.md)). It is `poc-levels-L@1` with three changes:
+
+- **Image population `D'`.** 600 synthetic images of `rakkan-eval --synthetic 600 --image-seed 5eeda1`, 512 × 512, read as a random sample of the harness's synthetic generator. No real image.
+- **Thresholds.** `ε_FA = ε_FW = U(600) = 1 − 0.05^(1/600) ≈ 4.98 · 10⁻³`, set before the data.
+- **Evidence `ℓ`.** `c_cs`, `c_sm`: exact counts (F-157). `c_FA` and `FW`: the pooled zero-event bound on `D'` (`n = 600`, by image), one statement for every ID and for `A` at once, preregistered, so **confirmatory**.
+
+**What it gives.** 0 of the 600 images had a passing hypothesis in any of their 9,600 unmarked trials, and every control passed. So `c_FA` passes for every ID of `A ∖ F` and `FW(A) ≤ U(600)`, measured at 95 % and confirmatory; `E = A ∖ F`, `|E| = 2³² − 177,589`, `cap` in `[2³² − 177,589, 2³² − 177,589]` (lower end measured, upper end counted), `b = 31`.
+
+**What it does not say.** The same limits as `poc-levels-L@1` (no read criterion), and nothing for real images, which are not in `D'`.
+
 ## 4. Joint validity and capacity
 
 **Set risks.** For an issued set `S ⊆ A`, in two acceptance modes.
@@ -180,7 +192,7 @@ The first concrete profile. It **describes the evidence that exists today** for 
 |---|---|---|
 | family-wise false attribution | `FW(S) = P[Det(T(I)) = detected(y), y ∈ S]` | `= Σ_{y ∈ S} FA(y)` exactly: the decision returns at most one ID, so the events are disjoint (derived) |
 | wrong ID within `S` | `WI_S(x) = P[Det(T(Emb(I, x))) = detected(y), y ∈ S ∖ {x}]` | attribution to another issued party |
-| directed confusion | `x → y` if `P[y passes on T(Emb(I, x))] > ε_pair`, or a counted map reads `m(x)` as `p(y)` | pairwise conflicts; symmetric when both directions hold (kamiazya/rakkan#39) |
+| directed confusion | for `y ≠ x`: `x → y` if `P[y passes on T(Emb(I, x))] > ε_pair`, or a counted map reads `m(x)` as `p(y)` | pairwise conflicts. The **conflict graph** `G` on `A` is undirected, with an edge `{x, y}` when `x → y` or `y → x` (kamiazya/rakkan#39) |
 
 `WI(x)`, `AMB(x)` and `MISS(x)` are taken against all of `A` and do not depend on `S`. Only `FW` and the attribution-relevant `WI_S` do: a misread to an unissued ID can be caught by the application's lookup, a misread to an issued one cannot (assumed role of the lookup; kamiazya/rakkan#20).
 
@@ -217,7 +229,7 @@ With the risks as defined above (decision-level in open mode, pass-level in regi
 - **Upper bounds.**
   - `cap ≤ |V| ≤ |NF|`, given sound `fail` statuses.
   - `cap ≤ ⌊ε_FW / min_{x ∈ V} FA(x)⌋`, from the additivity of `FW`. This needs a **lower** bound on `FA`; none exists today.
-  - Coding bounds on the conflict graph: its independence number, and Hamming-type bounds for orbit separation (kamiazya/rakkan#11).
+  - Coding bounds on the conflict graph: its independence number `α(G)`, when the profile has the pair criterion "`x → y` for no two distinct members `x, y` of `S`"; and Hamming-type bounds for orbit separation, not yet derived (kamiazya/rakkan#11). Sources and derivations are in section 10.
 
 **Baseline of a purely structural profile (counted).** Take member 0, level `L` and the two criteria
 - "no whole-chip shift reads `m(x)` as another packet", which fails for 102 IDs (F-092), and
@@ -338,11 +350,29 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 | C3: the 102 split into 51 pairs | counted (F-157) |
 | The role of the application's lookup in open mode | assumed |
 | `poc-levels-L@1`: `\|E\| = 2³² − 177,589`, `cap` in `[2³² − 177,589, 2³² − 177,589]`, `b = 31` | counted (`F`) and measured (`c_FA`, `FW`; 95 %, exploratory), on that profile's `D` and `Q` only |
+| `poc-levels-L-syn@1`: `\|E\| = 2³² − 177,589`, `cap` in `[2³² − 177,589, 2³² − 177,589]`, `b = 31` | counted (`F`) and measured (`c_FA`, `FW`; 95 %, **confirmatory**), on that profile's `D'` and `Q` only |
 
 ## 9. Not yet covered
 
-This draft does not complete kamiazya/rakkan#36. Still needed:
+The acceptance criteria of kamiazya/rakkan#36 are covered by sections 2–8: the sets and their unknowns, the per-ID and set risks, the profile fields, joint validity and capacity bounds including the empty set and fixed widths, versioning, the counterexamples of section 5, and a preregistered confirmatory test with an independent baseline and negative controls (section 3.2). The items below are what is still open around this document; none changes a definition here, and each names where it continues:
 
-- **Primary sources.** The three-valued conjunction (strong Kleene logic), the Bonferroni and union-bound arguments, and the coding bounds named in section 4 (independence number, Hamming-type bounds under orbits) are used here without a cited primary source. Each needs its source, with the exact section, before the definitions are relied on.
-- **Confirmatory evidence.** No test of this document was preregistered. Confirmatory tests, independent baselines and negative controls are needed before any status here moves beyond its current kind; the pooled bound `U` of section 3 reuses an exploratory record.
-- **A profile for a use.** `poc-levels-L@1` (section 3.1) describes the existing evidence and has no `MISS` or sub-chip `WI` criterion. A profile whose thresholds come from a use, with read criteria, is still needed before a capacity can be reported for that use (kamiazya/rakkan#37).
+- **Primary sources.** Every mathematical fact used has a one-line derivation in section 10 or an opened primary source at its exact place (Hamming 1950). The three citations marked "not seen" there (Kleene 1952, Clopper and Pearson 1934, Shannon 1956) are attributions only; no statement rests on them, and opening them would not change any result. The orbit version of the Hamming-type bound has no source or derivation yet; no conclusion of this document relies on it. It is needed before the joint capacity bounds of kamiazya/rakkan#39 can use it, and its natural home is kamiazya/rakkan#11 (two-dimensional self-synchronizing codes and orbit distances).
+- **Confirmatory evidence beyond section 3.2.** Two tests of this document were preregistered and run: the structural counts (F-157) and the false-pass statement on new synthetic images (section 3.2). Still not confirmatory: `poc-levels-L@1` itself (exploratory records), any statement about real images, other keys, levels or transformations, and every read criterion. A profile for a use (next item) needs its own preregistered test.
+- **A profile for a use.** `poc-levels-L@1` and `poc-levels-L-syn@1` (sections 3.1 and 3.2) describe evidence and have no `MISS` or sub-chip `WI` criterion. The thresholds, `D` and `Q` for a use are kamiazya/rakkan#18 (section 7); a measurement of reads with such criteria, and its own preregistered test, are part of kamiazya/rakkan#37.
+
+## 10. Sources of the mathematical facts used
+
+Each general mathematical fact that the definitions rely on is either derived here in one line, or taken from a source with its exact place. Facts about the detector and the records are derived in the finding that the text cites (for example F-037, F-102, F-103, F-105). "Seen" means the text was read at that place for this document; "not seen" means the citation is given from the literature but was not opened, so nothing here rests on it.
+
+| Fact | Used in | Derivation here | Source |
+|---|---|---|---|
+| The strong Kleene conjunction: `fail` if any conjunct is `fail`, otherwise `unknown` if any is `unknown`, otherwise `pass` | 2.3, 4 | It is the minimum under the order `fail < unknown < pass`; the rule of 2.3 is that minimum, so nothing further is assumed | Kleene, *Introduction to Metamathematics* (1952), §64 "The 3-valued logic" (not seen). Seen: *Stanford Encyclopedia of Philosophy*, "Many-Valued Logic" (revision of 2026-09-29), §2.2, which gives the conjunction of the strong Kleene algebra as the minimum on `{0, 1/2, 1}` and attributes it to Kleene (1938, 1952) |
+| The union bound: `P[∪ Aᵢ] ≤ Σ P[Aᵢ]` | 2.4 (`1 − Σ δ`), 4 (registry bounds, F-037) | `P[A ∪ B] = P[A] + P[B] − P[A ∩ B] ≤ P[A] + P[B]`, and induction on the number of events | The derivation is the support. Background only: the bound is named after Boole; Boole, *An Investigation of the Laws of Thought* (1854), chapter XVII, §15 (seen) gives a "minor limit" and a "superior limit" of a probability when the data do not determine it, but not the inequality in this form |
+| Splitting the error budget over claims (each wrong with probability at most `δ_c`; all hold together with probability at least `1 − Σ δ_c`) | 2.4, 5 (C4), F-105 | The union bound applied to the events "claim `c` is wrong" | as above |
+| The one-sided zero-event bound `U = 1 − α^(1/n)` | 2.3, 3, 3.1, 4 (Baseline), 5 (C4) | With `n` independent units and event probability `p`, `P[no event] = (1 − p)^n`, which decreases in `p`; the largest `p` with `(1 − p)^n ≥ α` is `1 − α^(1/n)`. For every `p > U` the observed outcome (no event) has probability below `α`, so `U` is a one-sided `1 − α` upper bound (with one or more events, another bound, such as 1, is used) | This is the one-sided Clopper–Pearson limit at zero events: Clopper and Pearson, "The use of confidence or fiducial limits illustrated in the case of the binomial", *Biometrika* 26(4), 1934, pp. 404–413 (not seen). Seen: the two-sided form `(0, 1 − (α/2)^(1/n))` in the Wikipedia article "Binomial proportion confidence interval", section "Clopper–Pearson interval" |
+| xorshift32 maps a nonzero state to a nonzero state | 2.2, 8 | Each shift-and-XOR step `s ↦ s ⊕ (s ≪ a)` (or `≫`) is an invertible linear map over GF(2)³², so the composition is invertible and fixes 0; hence no nonzero state maps to 0 | — |
+| The Hamming (sphere-packing) bound | 4 ("Hamming-type bounds") | — | Seen: Hamming, "Error detecting and error correcting codes", *Bell System Technical Journal* 29(2), 1950, pp. 147–160: §7 (pp. 157–158) for single-error-correcting codes, `2^n / (n + 1)`, and §9 (p. 159) for the general form |
+| A jointly valid set is an independent set of the conflict graph, so `cap ≤ α(G)` | 4 ("Coding bounds") | Holds when the profile has the pair criterion "`x → y` for no two distinct members of `S`" (section 4): then `S` has no edge of the undirected `G` inside, so it is an independent set | The framing of codes as independent sets of a confusability graph goes back to Shannon, "The zero error capacity of a noisy channel", *IRE Transactions on Information Theory* 2(3), 1956, pp. 8–19 (not seen). Not needed for the bound itself |
+| Hamming-type bounds when IDs are separated only up to shifts (orbits) | 4, kamiazya/rakkan#11 | Not derived yet | No source found. To be derived in kamiazya/rakkan#11 before it is used |
+
+Not used here, and so not cited as support: the Lovász `ϑ` bound and the Caro–Wei lower bound on the independence number. They are candidates for kamiazya/rakkan#39 and must be sourced there.
