@@ -344,7 +344,7 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 This draft does not complete kamiazya/rakkan#36. Still needed:
 
 - **Primary sources.** Section 10 gives a one-line derivation or a source for each fact. Kleene (1952) §64, Clopper and Pearson (1934) and Shannon (1956) are cited but were not opened; nothing rests on them. The orbit version of the Hamming-type bound has no source or derivation yet (kamiazya/rakkan#11).
-- **Confirmatory evidence.** No test of this document was preregistered. Confirmatory tests, independent baselines and negative controls are needed before any status here moves beyond its current kind; the pooled bound `U` of section 3 reuses an exploratory record.
+- **Confirmatory evidence.** Apart from the structural counts (F-157), which were preregistered and run, no test of this document has been run as preregistered. A plan for the false-pass statement of section 3.1 is fixed in [Confirming the false-pass statement of `poc-levels-L` on new images](../contributing/results/2026-12-13-false-pass-confirmation-plan.md): a new profile with its threshold set before the data, new images, independent baselines and negative controls. Until it runs, the pooled bound `U` of section 3 reuses an exploratory record and no status here moves beyond its current kind.
 - **A profile for a use.** `poc-levels-L@1` (section 3.1) describes the existing evidence and has no `MISS` or sub-chip `WI` criterion. A profile whose thresholds come from a use, with read criteria, is still needed before a capacity can be reported for that use (kamiazya/rakkan#37).
 
 ## 10. Sources of the mathematical facts used
