@@ -56,6 +56,7 @@ Raw output is not committed; the commands in each report regenerate it. The exce
 | [Numbering the issuable IDs](2026-12-12-id-mapping.md) | Reversible maps from logical IDs to the IDs an issuer may issue: rejection from a stream, tables, rank/unrank and cycle walking, with exhaustive round-trip tests and their costs at the excluded-set sizes of the issuing rules. |
 | [Joint codebook capacity from conflict graphs: a preregistered plan](2026-12-12-conflict-graph-plan.md) | A plan, not a measurement: conflict relations between IDs, reduced spaces, bounds, hypotheses and controls for kamiazya/rakkan#39, with small exploratory exact counts (the whole-chip conflicts of member 0 at `r ≤ 2` are almost a perfect matching). |
 | [How many IDs the structural criteria remove](2026-12-12-structural-counts.md) | Exact counts over all 2³² IDs of the IDs that a whole-chip shift reads as another ID and of those with smoothness at least 88, for the three current formats and members 0, 11 and 38: each count, their overlap (none), and the partner pairs, preregistered with negative controls. |
+| [Joint codebook capacity from conflict graphs: results for H1 to H4](2026-12-13-conflict-graph-results.md) | The preregistered hypotheses H1 to H4 of the conflict-graph plan, over all 2³² IDs: exact `α` per component at `r ≤ 2` (all 256 members) and `r ≤ 4` (members 0, 11 and 38), and a checked independent set at `r ≤ 6`. H1 holds; H2 and H3 fail on component size with turns and mirrors; H5 to H8 not run. |
 
 ## Reproducing a report with the current harness
 

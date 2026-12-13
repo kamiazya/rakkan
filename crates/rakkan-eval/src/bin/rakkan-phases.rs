@@ -55,6 +55,21 @@
 //!                                             shifted copy stays far from such a code, and
 //!                                             the cyclic codes of the 7 × 9 torus (length
 //!                                             63) (`docs/contributing/results/2026-12-05-shift-invariant-formats.md`)
+//!   rakkan-phases conflicts MAX_R MAPS MEMBERS OUT [--threads N] [--spot N] [--smooth]
+//!                                             conflict graphs between IDs at whole-chip maps
+//!                                             (MAPS `shifts`, `all` or both, comma-separated;
+//!                                             MEMBERS a list or a range `A..B`), all 2³² IDs:
+//!                                             components, exact `α` per component, bounds,
+//!                                             and the plan's checks; component classes go to
+//!                                             the directory OUT. `--spot N`: the completeness
+//!                                             spot check on N IDs; `--smooth`: also without
+//!                                             the IDs of smoothness at least 88
+//!   rakkan-phases stream-bounds MAX_R MAPS MEMBER [THREADS] [--budget SECONDS]
+//!                                             the same at a radius whose edges are not
+//!                                             stored: degrees, Caro–Wei, a matching, and an
+//!                                             independent set by leaf removal, checked
+//!   rakkan-phases conflict-controls [THREADS] the negative controls NC1 and NC2 of the plan
+//!                                             (`docs/contributing/results/2026-12-12-conflict-graph-plan.md`)
 //!
 //! **The model.** At chip size `c` the detector reads `(8c)²` phases. Phase `(dx, dy)`, taken
 //! relative to the embedding, splits into a sub-chip offset `(qx, qy) = (dx mod c, dy mod c)`
@@ -1550,6 +1565,875 @@ fn invariant(threads: usize) {
 }
 
 
+// Conflict graphs between IDs at whole-chip maps, over all 2³² IDs without visiting them:
+// `rakkan-phases conflicts`, `stream-bounds` and `conflict-controls`, the research commands of
+// `docs/contributing/results/2026-12-12-conflict-graph-plan.md` (section 7.6). `x` and `y`
+// conflict at radius `r` through a map `σ` when `d(σ(m(x)), m(y)) ≤ r`, `m(x) = p(x) ⊕ g`.
+
+/// A whole-chip map prepared for the enumeration of conflicts under one key: the solutions
+/// `x` of `A_σ x = c ⊕ s_lin(e)` (as in [`moved_reads`]) and, linearly, the ID `y` that the
+/// moved read `σ(m(x)) ⊕ g ⊕ e` is the packet of.
+struct ConflictMap<'a> {
+    mv: &'a Moved,
+    /// Every combination of the kernel of `A_σ`, and the ID bits of `σ ℓ(k)` for each.
+    kernel: Vec<u32>,
+    kernel_y: Vec<u32>,
+    /// The ID bits of `σ ℓ(x)`, by the bytes of `x`.
+    by_byte: [[u32; 256]; 4],
+    /// `s_lin((I ⊕ σ)(p(0) ⊕ g))` and the ID bits of `σ(p(0) ⊕ g) ⊕ g`.
+    c: u32,
+    k: u32,
+    /// The index of `σ⁻¹` in the same list.
+    inverse: usize,
+}
+
+fn conflict_maps<'a>(maps: &[&'a Moved], g: u64) -> Vec<ConflictMap<'a>> {
+    let p0 = packet(0);
+    let ell = |x: u32| packet(x) ^ p0;
+    let idbits = |w: u64| (w >> 16) as u32;
+    let index: HashMap<Perm, usize> = maps.iter().enumerate().map(|(i, m)| (m.perm, i)).collect();
+    maps.iter()
+        .map(|&mv| {
+            let col: Vec<u32> = (0..32).map(|j| idbits(apply(&mv.perm, ell(1 << j)))).collect();
+            let lin = |x: u32| (0..32).filter(|j| x >> j & 1 == 1).fold(0, |a, j| a ^ col[j]);
+            let kernel = combinations(&mv.span.kernel);
+            let kernel_y = kernel.iter().map(|&k| lin(k)).collect();
+            let by_byte = core::array::from_fn(|b| core::array::from_fn(|v| lin((v as u32) << (8 * b))));
+            let m0 = p0 ^ g;
+            let mut inv = [0usize; 64];
+            for k in 0..64 {
+                inv[mv.perm[k]] = k;
+            }
+            // usize::MAX: the set is not closed under inverses (negative control NC2).
+            let inverse = index.get(&inv).copied().unwrap_or(usize::MAX);
+            ConflictMap { mv, kernel, kernel_y, by_byte, c: syn_lin(apply(&mv.perm, m0) ^ m0, Code::Parity), k: idbits(apply(&mv.perm, m0) ^ g), inverse }
+        })
+        .collect()
+}
+
+/// The maps of `set` (`shifts`: the 63 cyclic shifts; `all`: the 511 maps) among `maps`.
+fn map_set<'a>(maps: &'a [Moved], set: &str) -> Vec<&'a Moved> {
+    match set {
+        "shifts" => maps.iter().filter(|m| m.sym == 0).collect(),
+        "all" => maps.iter().collect(),
+        _ => panic!("MAPS: shifts or all"),
+    }
+}
+
+/// Calls `f(pattern, its linear syndrome)` for every pattern of weight `w` whose first set
+/// position is `first` (for `w = 0`: the zero pattern, when `first` is 0).
+fn each_pattern(cols: &[u32; 64], w: usize, first: usize, f: &mut impl FnMut(u64, u32)) {
+    fn rec(cols: &[u32; 64], from: usize, left: usize, e: u64, s: u32, f: &mut impl FnMut(u64, u32)) {
+        if left == 0 {
+            return f(e, s);
+        }
+        for k in from..=64 - left {
+            rec(cols, k + 1, left - 1, e | 1 << (63 - k), s ^ cols[k], f);
+        }
+    }
+    if w == 0 {
+        if first == 0 {
+            f(0, 0);
+        }
+    } else if first + w <= 64 {
+        rec(cols, first + 1, w - 1, 1 << (63 - first), cols[first], f);
+    }
+}
+
+/// Every solution `(x, y)` of the maps `sel` (indices into `cm`) at the pattern weights
+/// `weights`, on `threads` threads: `f(state, map, x, y, e)` with `y` the ID read (`y = x`
+/// for an own read). Each thread starts from `init()`; the states are returned.
+fn enumerate<S: Send>(
+    cm: &[ConflictMap],
+    sel: &[usize],
+    weights: &[usize],
+    threads: usize,
+    init: impl Fn() -> S + Sync,
+    f: impl Fn(&mut S, usize, u32, u32, u64) + Sync,
+) -> Vec<S> {
+    let cols: [u32; 64] = core::array::from_fn(|k| syn_lin(1 << (63 - k), Code::Parity));
+    let tasks: Vec<(usize, usize, usize)> =
+        sel.iter().flat_map(|&m| weights.iter().flat_map(move |&w| (0..if w == 0 { 1 } else { 64 }).map(move |first| (m, w, first)))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..threads.max(1))
+            .map(|_| {
+                sc.spawn(|| {
+                    let mut st = init();
+                    while let Some(&(m, w, first)) = tasks.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let c = &cm[m];
+                        each_pattern(&cols, w, first, &mut |e, se| {
+                            if let Some(x0) = c.mv.span.solve(c.c ^ se) {
+                                let y0 = c.by_byte.iter().enumerate().fold(c.k ^ (e >> 16) as u32, |a, (b, t)| a ^ t[(x0 >> (8 * b) & 255) as usize]);
+                                for (&kx, &ky) in c.kernel.iter().zip(&c.kernel_y) {
+                                    f(&mut st, m, x0 ^ kx, y0 ^ ky, e);
+                                }
+                            }
+                        });
+                    }
+                    st
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+/// The moved read of `x` through `cm`'s map under mask `g` with pattern `e`, computed
+/// directly: it must be the packet of `y`.
+fn check_read(c: &ConflictMap, g: u64, x: u32, y: u32, e: u64) {
+    let read = apply(&c.mv.perm, packet(x) ^ g) ^ g ^ e;
+    assert!(syndrome(read, Code::Parity) == 0 && (read >> 16) as u32 == y, "the algebra of conflicts: x {x} y {y} e {e:#x}");
+}
+
+/// The undirected edge `{x, y}` as one number, the smaller ID high.
+fn edge_key(x: u32, y: u32) -> u64 {
+    (x.min(y) as u64) << 32 | x.max(y) as u64
+}
+
+/// One bit per ID, not shared (512 MiB, allocated lazily).
+struct Bits(Vec<u64>);
+
+impl Bits {
+    fn new() -> Bits {
+        Bits(vec![0; 1 << 26])
+    }
+    fn get(&self, x: u32) -> bool {
+        self.0[(x >> 6) as usize] >> (x & 63) & 1 == 1
+    }
+    fn set(&mut self, x: u32) {
+        self.0[(x >> 6) as usize] |= 1 << (x & 63);
+    }
+}
+
+/// An exact maximum independent set of a graph of at most 64 vertices (`adj[v]`: the
+/// neighbours of `v` as bits) within `cand`: branch and bound, taking a vertex of degree 0 or
+/// 1 in `cand` without branching (some maximum set contains it).
+fn max_independent(adj: &[u64], cand: u64) -> u64 {
+    fn rec(adj: &[u64], mut cand: u64, mut taken: u64, best: &mut u64) {
+        loop {
+            if cand == 0 {
+                if taken.count_ones() > best.count_ones() {
+                    *best = taken;
+                }
+                return;
+            }
+            if taken.count_ones() + cand.count_ones() <= best.count_ones() {
+                return;
+            }
+            let mut low = None;
+            let mut high = (0u32, 0usize);
+            let mut c = cand;
+            while c != 0 {
+                let v = c.trailing_zeros() as usize;
+                c &= c - 1;
+                let d = (adj[v] & cand).count_ones();
+                if d <= 1 {
+                    low = Some(v);
+                    break;
+                }
+                if d > high.0 {
+                    high = (d, v);
+                }
+            }
+            match low {
+                Some(v) => {
+                    taken |= 1 << v;
+                    cand &= !(adj[v] | 1 << v);
+                }
+                None => {
+                    let v = high.1;
+                    rec(adj, cand & !(adj[v] | 1 << v), taken | 1 << v, best);
+                    cand &= !(1 << v);
+                }
+            }
+        }
+    }
+    let mut best = 0;
+    rec(adj, cand, 0, &mut best);
+    best
+}
+
+/// The canonical form of a graph of `k ≤ 8` vertices: the least upper-triangle adjacency
+/// word over all relabellings.
+fn canonical(k: usize, edges: &[(usize, usize)]) -> u64 {
+    let pair = |a: usize, b: usize| {
+        let (a, b) = (a.min(b), a.max(b));
+        b * (b - 1) / 2 + a
+    };
+    let mut perm: Vec<usize> = (0..k).collect();
+    // Heap's algorithm over the k! relabellings.
+    let mut c = vec![0usize; k];
+    let mut i = 0;
+    let eval = |p: &[usize]| edges.iter().fold(0u64, |a, &(u, v)| a | 1 << pair(p[u], p[v]));
+    let mut best = eval(&perm);
+    while i < k {
+        if c[i] < i {
+            if i % 2 == 0 {
+                perm.swap(0, i);
+            } else {
+                perm.swap(c[i], i);
+            }
+            best = best.min(eval(&perm));
+            c[i] += 1;
+            i = 0;
+        } else {
+            c[i] = 0;
+            i += 1;
+        }
+    }
+    best
+}
+
+/// The edges of a component between its local vertex numbers.
+type LocalEdges = Vec<(usize, usize)>;
+
+/// The structure of a conflict graph given by its sorted, distinct edges.
+#[derive(Default, PartialEq, Debug)]
+struct Analysis {
+    non_isolated: u64,
+    edges: u64,
+    /// Component size: number of components.
+    sizes: BTreeMap<usize, u64>,
+    /// `N − α`: the IDs that a maximum independent set leaves out, all of them non-isolated.
+    deficiency: u64,
+    /// A greedy maximal matching in edge order (`N − ν` is an upper bound on `α`).
+    matching: u64,
+    /// Components of at most 8 IDs by canonical form: (size, form) → (count, `α`, edges);
+    /// larger ones one by one.
+    classes: BTreeMap<(usize, u64), (u64, u32, LocalEdges)>,
+    large: Vec<(usize, u32, LocalEdges)>,
+    /// The IDs a maximum independent set leaves out (when asked for).
+    removed: Vec<u32>,
+    /// The IDs of the largest components of at least 4 IDs (three at most).
+    largest: Vec<Vec<u32>>,
+}
+
+fn analyse(edges: &[u64], keep_removed: bool) -> Analysis {
+    let mut a = Analysis { edges: edges.len() as u64, ..Analysis::default() };
+    let (mut once, mut twice) = (Bits::new(), Bits::new());
+    for &e in edges {
+        for v in [(e >> 32) as u32, e as u32] {
+            if once.get(v) {
+                twice.set(v);
+            } else {
+                once.set(v);
+            }
+        }
+    }
+    // A component that is a single edge has both ends of degree 1; every other edge goes to
+    // the rest, which is split into components.
+    let mut rest = Vec::new();
+    let mut pairs = 0u64;
+    for &e in edges {
+        if twice.get((e >> 32) as u32) || twice.get(e as u32) {
+            rest.push(e);
+        } else {
+            pairs += 1;
+            if keep_removed {
+                a.removed.push(e as u32);
+            }
+        }
+    }
+    drop((once, twice));
+    let mut verts: Vec<u32> = rest.iter().flat_map(|&e| [(e >> 32) as u32, e as u32]).collect();
+    verts.sort_unstable();
+    verts.dedup();
+    a.non_isolated = 2 * pairs + verts.len() as u64;
+    a.matching = pairs;
+    a.deficiency = pairs;
+    if pairs > 0 {
+        a.sizes.insert(2, pairs);
+    }
+    let idx = |v: u32| verts.binary_search(&v).unwrap() as u32;
+    let mut parent: Vec<u32> = (0..verts.len() as u32).collect();
+    fn root(p: &mut [u32], mut i: u32) -> u32 {
+        while p[i as usize] != i {
+            p[i as usize] = p[p[i as usize] as usize];
+            i = p[i as usize];
+        }
+        i
+    }
+    let mut matched = vec![false; verts.len()];
+    for &e in &rest {
+        let (i, j) = (idx((e >> 32) as u32), idx(e as u32));
+        if !matched[i as usize] && !matched[j as usize] {
+            matched[i as usize] = true;
+            matched[j as usize] = true;
+            a.matching += 1;
+        }
+        let (i, j) = (root(&mut parent, i), root(&mut parent, j));
+        parent[i as usize] = j;
+    }
+    drop(matched);
+    let mut by_root: Vec<(u32, u32)> = (0..rest.len()).map(|i| (root(&mut parent, idx((rest[i] >> 32) as u32)), i as u32)).collect();
+    drop(parent);
+    by_root.sort_unstable();
+    for group in by_root.chunk_by(|a, b| a.0 == b.0) {
+        let group: Vec<u64> = group.iter().map(|&(_, i)| rest[i as usize]).collect();
+        let mut ids: Vec<u32> = group.iter().flat_map(|&e| [(e >> 32) as u32, e as u32]).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let k = ids.len();
+        let local: Vec<(usize, usize)> = group.iter().map(|&e| (ids.binary_search(&((e >> 32) as u32)).unwrap(), ids.binary_search(&(e as u32)).unwrap())).collect();
+        *a.sizes.entry(k).or_insert(0) += 1;
+        if k >= 4 {
+            a.largest.push(ids.clone());
+            a.largest.sort_by_key(|c| std::cmp::Reverse(c.len()));
+            a.largest.truncate(3);
+        }
+        assert!(k <= 64, "a component of {k} IDs: beyond the exact solver of this tool");
+        let mut adj = vec![0u64; k];
+        for &(u, v) in &local {
+            adj[u] |= 1 << v;
+            adj[v] |= 1 << u;
+        }
+        let best = max_independent(&adj, if k == 64 { u64::MAX } else { (1 << k) - 1 });
+        let alpha = best.count_ones();
+        a.deficiency += (k as u32 - alpha) as u64;
+        if keep_removed {
+            a.removed.extend((0..k).filter(|&v| best >> v & 1 == 0).map(|v| ids[v]));
+        }
+        if k <= 8 {
+            let entry = a.classes.entry((k, canonical(k, &local))).or_insert((0, alpha, local));
+            assert_eq!(entry.1, alpha, "isomorphic components with different α");
+            entry.0 += 1;
+        } else {
+            a.large.push((k, alpha, local));
+        }
+    }
+    a
+}
+
+/// `{x, y}` → `{h(x), h(y)}` for a bijection `h` of the IDs, in place, sorted again
+/// (negative control NC5).
+fn relabel(edges: &mut [u64]) {
+    let h = |x: u32| (x ^ 0x5bd1_e995).wrapping_mul(0x2c1b_3c6d).rotate_left(13) ^ 0x7215_0009;
+    edges.iter_mut().for_each(|e| *e = edge_key(h((*e >> 32) as u32), h(*e as u32)));
+    edges.sort_unstable();
+}
+
+fn sizes_text(sizes: &BTreeMap<usize, u64>) -> String {
+    sizes.iter().map(|(k, n)| format!("{k}: {n}")).collect::<Vec<_>>().join(", ")
+}
+
+/// The floor of `log₂(2³² − d)`.
+fn bits_of(d: u64) -> u32 {
+    63 - ((1u64 << 32) - d).leading_zeros()
+}
+
+/// The classes of components (for the solvers outside this tool): one line per canonical
+/// class of at most 8 IDs and per larger component, with its count, `α` and edges.
+fn write_classes(path: &std::path::Path, a: &Analysis) {
+    use std::io::Write;
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("OUT"));
+    if let Some(&n) = a.sizes.get(&2) {
+        writeln!(f, "k 2 count {n} alpha 1 edges 0-1").unwrap();
+    }
+    for ((k, _), (n, alpha, local)) in &a.classes {
+        writeln!(f, "k {k} count {n} alpha {alpha} edges {}", local.iter().map(|(u, v)| format!("{u}-{v}")).collect::<Vec<_>>().join(" ")).unwrap();
+    }
+    for (k, alpha, local) in &a.large {
+        writeln!(f, "k {k} count 1 alpha {alpha} edges {}", local.iter().map(|(u, v)| format!("{u}-{v}")).collect::<Vec<_>>().join(" ")).unwrap();
+    }
+}
+
+/// The edges of one member and map set at radius `max_r`, through one map of each inverse
+/// pair (an edge found through `σ` from `x` is found through `σ⁻¹` from `y`; a self-inverse
+/// map keeps the arcs with `x < y`), every solution checked by its read word. Odd patterns
+/// are enumerated as well and must have no solution (NC4); their count is returned.
+fn edges_one_per_pair(cm: &[ConflictMap], g: u64, max_r: usize, threads: usize) -> (Vec<u64>, u64) {
+    assert!(cm.iter().all(|c| c.inverse != usize::MAX), "the map set is closed under inverses");
+    let sel: Vec<usize> = (0..cm.len()).filter(|&i| cm[i].inverse >= i).collect();
+    let odd: Vec<usize> = (1..=max_r).step_by(2).collect();
+    let even: Vec<usize> = (0..=max_r).step_by(2).collect();
+    let odd_hits: u64 = enumerate(cm, &sel, &odd, threads, || 0u64, |n, _, _, _, _| *n += 1).iter().sum();
+    let keep = |m: usize, x: u32, y: u32| x != y && (cm[m].inverse != m || x < y);
+    let total: usize = enumerate(cm, &sel, &even, threads, || 0usize, |n, m, x, y, _| *n += usize::from(keep(m, x, y))).iter().sum();
+    let out = std::sync::Mutex::new(Vec::with_capacity(total));
+    enumerate(
+        cm,
+        &sel,
+        &even,
+        threads,
+        Vec::new,
+        |buf: &mut Vec<u64>, m, x, y, e| {
+            check_read(&cm[m], g, x, y, e);
+            if keep(m, x, y) {
+                buf.push(edge_key(x, y));
+                if buf.len() >= 1 << 20 {
+                    out.lock().unwrap().append(buf);
+                }
+            }
+        },
+    )
+    .into_iter()
+    .for_each(|mut b| out.lock().unwrap().append(&mut b));
+    let mut out = out.into_inner().unwrap();
+    out.sort_unstable();
+    out.dedup();
+    (out, odd_hits)
+}
+
+struct Options {
+    threads: usize,
+    spot: usize,
+    smooth: bool,
+}
+
+/// `rakkan-phases conflicts MAX_R MAPS MEMBERS OUT`: for each member and map set, the
+/// conflict graph at every radius up to `MAX_R` (at `MAX_R ≤ 2`) or at `MAX_R` alone: its
+/// components, exact `α` per component, bounds, and the checks of the plan's section 7.4.
+fn conflicts(max_r: usize, sets: &[String], members: &[usize], out: &std::path::Path, o: &Options) {
+    std::fs::create_dir_all(out).expect("OUT");
+    let all = moved_maps(Code::Parity);
+    println!("# Conflict graphs at whole-chip maps, all 2³² IDs, `r ≤ {max_r}`\n");
+    println!("Edges `{{x, y}}`: some map `σ` of the set has `d(σ(m(x)), m(y)) ≤ r`, `y ≠ x`. `N − α` from exact `α` per component. Open: `N − |non-isolated|`. Bounds: `N − |E|` (lower), `N − ν` with a greedy maximal matching `ν` (upper).\n");
+    println!("| Member | Maps | `r ≤` | Hits | Non-isolated | Edges | Own-read IDs | Components (size: count) | `N − α` | `(N − α)` / non-isolated | `N − \\|E\\|`, `N − ν` | `b` open, registry | Checks |");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let mut notes = Vec::new();
+    // For NC3 (section 7.3): member 0's maximum independent set and the edges of members 0
+    // and 11 with the maps they are found through, at the largest radius ≤ 2, shifts.
+    type Nc3 = (Vec<u64>, HashMap<u64, BTreeSet<usize>>, Vec<u32>);
+    let mut nc3: HashMap<usize, Nc3> = HashMap::new();
+    for set in sets {
+        let maps = map_set(&all, set);
+        for &n in members {
+            let start = Instant::now();
+            let g = mask(member(n));
+            let cm = conflict_maps(&maps, g);
+            let mut rows: Vec<(usize, Vec<u64>, u64, u64)> = Vec::new(); // (r, edges, hits, own IDs)
+            let mut checks = Vec::new();
+            if max_r <= 2 {
+                // Every map: the arcs with their weights, to check the symmetry.
+                let sel: Vec<usize> = (0..cm.len()).collect();
+                let weights: Vec<usize> = (0..=max_r).collect();
+                let parts = enumerate(&cm, &sel, &weights, o.threads, || (Vec::new(), 0u64), |st: &mut (Vec<(u32, u32, u16, u8)>, u64), m, x, y, e| {
+                    check_read(&cm[m], g, x, y, e);
+                    st.1 += 1;
+                    st.0.push((x, y, m as u16, e.count_ones() as u8));
+                });
+                let hits_total: u64 = parts.iter().map(|p| p.1).sum();
+                let arcs: Vec<(u32, u32, u16, u8)> = parts.into_iter().flat_map(|p| p.0).collect();
+                assert!(arcs.iter().all(|a| a.3 % 2 == 0), "NC4: a solution at an odd pattern");
+                checks.push("NC4 odd 0".to_string());
+                // Symmetry: the least weight of x → y equals that of y → x.
+                let mut least: HashMap<(u32, u32), u8> = HashMap::new();
+                for &(x, y, _, w) in arcs.iter().filter(|a| a.0 != a.1) {
+                    let v = least.entry((x, y)).or_insert(w);
+                    *v = (*v).min(w);
+                }
+                let symmetric = least.iter().all(|(&(x, y), &w)| least.get(&(y, x)) == Some(&w));
+                assert!(symmetric, "member {n} {set}: an arc without its reverse");
+                checks.push("symmetric".into());
+                for r in 0..=max_r {
+                    let mut e: Vec<u64> = least.iter().filter(|&(_, &w)| w as usize <= r).map(|(&(x, y), _)| edge_key(x, y)).collect();
+                    e.sort_unstable();
+                    e.dedup();
+                    let hits = arcs.iter().filter(|a| a.3 as usize <= r).count() as u64;
+                    let own = arcs.iter().filter(|a| a.3 as usize <= r && a.0 == a.1).map(|a| a.0).collect::<BTreeSet<_>>().len() as u64;
+                    rows.push((r, e, hits, own));
+                }
+                assert_eq!(hits_total, arcs.len() as u64);
+                // The enumeration used at larger radii gives the same edges.
+                let (pair_edges, odd) = edges_one_per_pair(&cm, g, max_r, o.threads);
+                assert_eq!(odd, 0, "NC4");
+                assert_eq!(pair_edges, rows[max_r].1, "member {n} {set}: one map per inverse pair against every map");
+                checks.push("one map per inverse pair: same edges".into());
+                if set == "shifts" && (n == 0 || n == 11) {
+                    let mut via: HashMap<u64, BTreeSet<usize>> = HashMap::new();
+                    for &(x, y, m, _) in arcs.iter().filter(|a| a.0 != a.1) {
+                        via.entry(edge_key(x, y)).or_default().insert(cm[m as usize].mv.span.rank());
+                    }
+                    nc3.insert(n, (rows[max_r].1.clone(), via, Vec::new()));
+                }
+            } else {
+                let (e, odd) = edges_one_per_pair(&cm, g, max_r, o.threads);
+                assert_eq!(odd, 0, "NC4");
+                checks.push("NC4 odd 0".into());
+                rows.push((max_r, e, 0, 0));
+            }
+            let smooth_ids = o.smooth.then(|| smooth_all(g, Code::Parity, 88, o.threads).1);
+            for (r, mut e, hits, own) in rows {
+                let a = analyse(&e, set == "shifts" && n == 0 && r == max_r && max_r <= 2);
+                assert!(a.matching <= a.deficiency && a.deficiency <= a.edges, "N − |E| ≤ α ≤ N − ν");
+                let mut c = checks.clone();
+                if r == max_r && o.spot > 0 {
+                    c.push(spot_check(&cm, g, &e, r, o.spot));
+                }
+                if let Some(v) = nc3.get_mut(&n) {
+                    if set == "shifts" && r == max_r && n == 0 {
+                        v.2 = a.removed.clone();
+                    }
+                }
+                write_classes(&out.join(format!("classes-m{n}-{set}-r{r}.txt")), &a);
+                for c in &a.largest {
+                    notes.push(format!("- Member {n}, {set}, `r ≤ {r}`: a component of {} IDs: {}.", c.len(), c.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")));
+                }
+                if let Some(listed) = &smooth_ids {
+                    let smooth: std::collections::HashSet<u32> = listed.iter().copied().collect();
+                    let kept: Vec<u64> = e.iter().copied().filter(|&k| !smooth.contains(&((k >> 32) as u32)) && !smooth.contains(&(k as u32))).collect();
+                    let s = analyse(&kept, false);
+                    let mut ends: Vec<u32> = e.iter().flat_map(|&k| [(k >> 32) as u32, k as u32]).collect();
+                    ends.sort_unstable();
+                    ends.dedup();
+                    let both = listed.iter().filter(|x| ends.binary_search(x).is_ok()).count() as u64;
+                    notes.push(format!(
+                        "- Member {n}, {set}, `r ≤ {r}`, smoothness ≥ 88 removed ({} IDs, {both} of them non-isolated): registry `cap = α(G − smooth) = N − {}`, open `cap = N − {}`.",
+                        listed.len(),
+                        listed.len() as u64 + s.deficiency,
+                        a.non_isolated + listed.len() as u64 - both
+                    ));
+                }
+                // NC5: the same graph under a bijection of the IDs (in place: the edges are
+                // not needed afterwards).
+                relabel(&mut e);
+                let b = analyse(&e, false);
+                drop(e);
+                assert!(b.sizes == a.sizes && b.deficiency == a.deficiency && b.non_isolated == a.non_isolated && b.edges == a.edges, "NC5: relabelling changed the components or α");
+                c.push("NC5 unchanged".into());
+                println!(
+                    "| {n} | {set} ({}) | {r} | {} | {} | {} | {} | {} | {} | {:.4} | `N − {}`, `N − {}` | {}, {} | {} |",
+                    maps.len(),
+                    if max_r <= 2 { hits.to_string() } else { "—".into() },
+                    a.non_isolated,
+                    a.edges,
+                    if max_r <= 2 { own.to_string() } else { "—".into() },
+                    sizes_text(&a.sizes),
+                    a.deficiency,
+                    if a.non_isolated > 0 { a.deficiency as f64 / a.non_isolated as f64 } else { f64::NAN },
+                    a.edges,
+                    a.matching,
+                    bits_of(a.non_isolated),
+                    bits_of(a.deficiency),
+                    c.join("; ")
+                );
+            }
+            eprintln!("member {n} {set} r ≤ {max_r}: {:.1} s", start.elapsed().as_secs_f64());
+        }
+    }
+    if let (Some(m0), Some(m11)) = (nc3.get(&0), nc3.get(&11)) {
+        // NC3 (i): member 0's maximum independent set under member 11's key.
+        let removed: std::collections::HashSet<u32> = m0.2.iter().copied().collect();
+        let inside = m11.0.iter().filter(|&&k| !removed.contains(&((k >> 32) as u32)) && !removed.contains(&(k as u32))).count();
+        notes.push(format!(
+            "- NC3 (i): member 0's maximum independent set (all IDs but {}) holds {inside} of member 11's {} edges ({:.4}).",
+            removed.len(),
+            m11.0.len(),
+            inside as f64 / m11.0.len() as f64
+        ));
+        // NC3 (ii): the overlap of the edge sets, by the rank of the maps an edge of member 0
+        // is found through.
+        let e11: std::collections::HashSet<u64> = m11.0.iter().copied().collect();
+        let shared = m0.0.iter().filter(|k| e11.contains(k)).count();
+        notes.push(format!("- NC3 (ii): `|E₀ ∩ E₁₁| / |E₀|` = {shared} / {} = {:.4}.", m0.0.len(), shared as f64 / m0.0.len() as f64));
+        let mut by_rank: BTreeMap<usize, (u64, u64)> = BTreeMap::new();
+        for k in &m0.0 {
+            for &rank in &m0.1[k] {
+                let v = by_rank.entry(rank).or_insert((0, 0));
+                v.0 += 1;
+                v.1 += u64::from(e11.contains(k));
+            }
+        }
+        notes.push(format!("  By the rank of `A_σ` (rank: shared / edges of member 0 found through such a map): {}.", by_rank.iter().map(|(r, (a, b))| format!("{r}: {b} / {a}")).collect::<Vec<_>>().join(", ")));
+    }
+    if !notes.is_empty() {
+        println!("\n{}", notes.join("\n"));
+    }
+}
+
+/// The completeness spot check of the plan's section 7.4: for `count` IDs of the stream
+/// `0x7215_0008`, every map's moved read is decoded by the [`rakkan_detect::Decoder`] at
+/// radius `r`; every other ID it names must be an edge.
+fn spot_check(cm: &[ConflictMap], g: u64, edges: &[u64], r: usize, count: usize) -> String {
+    let decoder = rakkan_detect::Decoder::new(Code::Parity, r as u32);
+    let z = [1.0; 64];
+    let ids: Vec<u32> = stream(0x7215_0008).take(count).collect();
+    let res = par_map(&ids, 4, |x| {
+        let (mut hits, mut missing) = (0u64, 0u64);
+        for c in cm {
+            let w = apply(&c.mv.perm, packet(x) ^ g) ^ g;
+            match decoder.decode(w, &z) {
+                Some((p, _)) if (p >> 16) as u32 != x => {
+                    hits += 1;
+                    missing += u64::from(edges.binary_search(&edge_key(x, (p >> 16) as u32)).is_err());
+                }
+                _ => {}
+            }
+        }
+        (hits, missing)
+    });
+    let (hits, missing) = res.iter().fold((0, 0), |a, r| (a.0 + r.0, a.1 + r.1));
+    assert_eq!(missing, 0, "spot check: a decoded conflict missing from the edges");
+    format!("spot check {count} IDs: {hits} decoded other IDs, {missing} missing")
+}
+
+/// One bit per ID, shared between threads (512 MiB).
+struct AtomicBits(Vec<AtomicU64>);
+
+impl AtomicBits {
+    fn new() -> AtomicBits {
+        AtomicBits((0..1usize << 26).map(|_| AtomicU64::new(0)).collect())
+    }
+    fn get(&self, x: u32) -> bool {
+        self.0[(x >> 6) as usize].load(Ordering::Relaxed) >> (x & 63) & 1 == 1
+    }
+    /// Sets the bit and returns whether it was set before.
+    fn set(&self, x: u32) -> bool {
+        self.0[(x >> 6) as usize].fetch_or(1 << (x & 63), Ordering::Relaxed) >> (x & 63) & 1 == 1
+    }
+    fn unset(&self, x: u32) {
+        self.0[(x >> 6) as usize].fetch_and(!(1 << (x & 63)), Ordering::Relaxed);
+    }
+    fn count(&self) -> u64 {
+        self.0.iter().map(|w| w.load(Ordering::Relaxed).count_ones() as u64).sum()
+    }
+    fn clear(&self) {
+        self.0.iter().for_each(|w| w.store(0, Ordering::Relaxed));
+    }
+}
+
+/// `rakkan-phases stream-bounds MAX_R MAPS MEMBER`: bounds on `α` at a radius whose edges are
+/// not stored, by passes over the enumeration (section 5.2 of the plan). Pass 1 counts the
+/// degrees (with multiplicity: an edge found through two maps counts twice, so each degree is
+/// an upper bound) for Caro–Wei and the open mode. Then
+/// rounds of leaf removal (Karp–Sipser): a pass counts the degrees among the IDs still in
+/// play, the IDs of degree 0 join the set, and a second pass takes every ID of degree 1 into
+/// the set and removes its neighbour (of an edge whose ends both have degree 1, the smaller
+/// ID is taken); each removed ID and its leaf form a matching, for `N − ν`. Rounds stop when
+/// none is taken, when no ID is left, or before the time
+/// budget would run out; then every ID still in play joins the set except the larger end of
+/// each edge among them. A last pass through every map of the set (not one per inverse pair)
+/// checks each read word directly and that no edge has both ends in the set.
+fn stream_bounds(max_r: usize, set: &str, n: usize, threads: usize, budget: f64) {
+    let start = Instant::now();
+    let all = moved_maps(Code::Parity);
+    let maps = map_set(&all, set);
+    let g = mask(member(n));
+    let cm = conflict_maps(&maps, g);
+    assert!(cm.iter().all(|c| c.inverse != usize::MAX));
+    let sel: Vec<usize> = (0..cm.len()).filter(|&i| cm[i].inverse >= i).collect();
+    let even: Vec<usize> = (0..=max_r).step_by(2).collect();
+    let odd: Vec<usize> = (1..=max_r).step_by(2).collect();
+    let keep = |m: usize, x: u32, y: u32| x != y && (cm[m].inverse != m || x < y);
+    let n_ids = 1u64 << 32;
+    let log2 = |v: u64| (v as f64).log2();
+    println!("# Streaming bounds: member {n}, {set} ({} maps, {} enumerated, one per inverse pair), `r ≤ {max_r}`\n", maps.len(), sel.len());
+    let deg: Vec<std::sync::atomic::AtomicU8> = (0..n_ids).map(|_| std::sync::atomic::AtomicU8::new(0)).collect();
+    let (alive, in_set, mark_a, mark_b) = (AtomicBits::new(), AtomicBits::new(), AtomicBits::new(), AtomicBits::new());
+    let bump = |x: u32| {
+        let _ = deg[x as usize].fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1));
+    };
+    let lap = |what: &str, t: Instant| {
+        let s = t.elapsed().as_secs_f64();
+        eprintln!("{what}: {s:.0} s (total {:.0} s)", start.elapsed().as_secs_f64());
+        s
+    };
+
+    // Pass 1: degrees with multiplicity, and the odd patterns.
+    let t = Instant::now();
+    let odd_hits: u64 = enumerate(&cm, &sel, &odd, threads, || 0u64, |c, _, _, _, _| *c += 1).iter().sum();
+    assert_eq!(odd_hits, 0, "NC4: a solution at an odd pattern");
+    let arcs: u64 = enumerate(&cm, &sel, &even, threads, || 0u64, |c, m, x, y, _| {
+        if keep(m, x, y) {
+            *c += 1;
+            bump(x);
+            bump(y);
+        }
+    })
+    .iter()
+    .sum();
+    let pass = lap("pass 1", t);
+    let mut hist = [0u64; 256];
+    let mut caro_wei = 0f64;
+    for d in &deg {
+        let d = d.load(Ordering::Relaxed);
+        hist[d as usize] += 1;
+    }
+    for (d, &c) in hist.iter().enumerate() {
+        caro_wei += c as f64 / (1 + d) as f64;
+    }
+    let non_isolated = n_ids - hist[0];
+    let degree_sum: u64 = hist.iter().enumerate().map(|(d, &c)| d as u64 * c).sum();
+    println!("- Pass 1: {arcs} edges found (with multiplicity), odd patterns: {odd_hits} solutions (NC4).");
+    println!("- Non-isolated IDs: {non_isolated}. Open mode `cap = N − {non_isolated}` = {} = 2^{:.3}.", n_ids - non_isolated, log2(n_ids - non_isolated));
+    println!(
+        "- Degrees with multiplicity (upper bounds on the degrees): mean {:.4}, largest {}, {} IDs at the cap 255. Histogram (degree: IDs): {}.",
+        degree_sum as f64 / n_ids as f64,
+        (0..256).rev().find(|&d| hist[d] > 0).unwrap(),
+        hist[255],
+        hist.iter().enumerate().filter(|(_, &c)| c > 0).map(|(d, c)| format!("{d}: {c}")).collect::<Vec<_>>().join(", ")
+    );
+    println!("- Caro–Wei `Σ 1/(1 + d)` with these degrees (lower bound on `α`): {caro_wei:.0} = 2^{:.4}. Turán `N / (1 + d̄)`: 2^{:.4}.", caro_wei.log2(), (n_ids as f64 / (1.0 + degree_sum as f64 / n_ids as f64)).log2());
+
+    // Rounds of leaf removal.
+    for x in 0..n_ids {
+        if deg[x as usize].load(Ordering::Relaxed) == 0 {
+            in_set.set(x as u32);
+        } else {
+            alive.set(x as u32);
+        }
+    }
+    println!("\n| Round | Isolated taken | Leaves taken | Neighbours removed | In the set | Still in play |\n|---|---|---|---|---|---|");
+    let mut round = 0;
+    let mut first = true;
+    let mut stopped = "no ID left";
+    // Each ID removed in a round is the only neighbour of a leaf taken in that round, and a
+    // leaf has one neighbour: the pairs form a matching, whose size bounds `α` from above.
+    let mut matching = 0u64;
+    loop {
+        let t = Instant::now();
+        let mut isolated = 0;
+        if !first {
+            // Degrees among the IDs in play.
+            deg.iter().for_each(|d| d.store(0, Ordering::Relaxed));
+            enumerate(&cm, &sel, &even, threads, || (), |_, m, x, y, _| {
+                if keep(m, x, y) && alive.get(x) && alive.get(y) {
+                    bump(x);
+                    bump(y);
+                }
+            });
+            for x in 0..n_ids {
+                let x = x as u32;
+                if alive.get(x) && deg[x as usize].load(Ordering::Relaxed) == 0 {
+                    alive.unset(x);
+                    in_set.set(x);
+                    isolated += 1;
+                }
+            }
+        }
+        let degree_pass = t.elapsed().as_secs_f64();
+        first = false;
+        round += 1;
+        mark_a.clear();
+        mark_b.clear();
+        // mark_a: taken; mark_b: removed.
+        enumerate(&cm, &sel, &even, threads, || (), |_, m, x, y, _| {
+            if keep(m, x, y) && alive.get(x) && alive.get(y) {
+                let (dx, dy) = (deg[x as usize].load(Ordering::Relaxed), deg[y as usize].load(Ordering::Relaxed));
+                if dx == 1 && dy == 1 {
+                    mark_a.set(x.min(y));
+                    mark_b.set(x.max(y));
+                } else if dx == 1 {
+                    mark_a.set(x);
+                    mark_b.set(y);
+                } else if dy == 1 {
+                    mark_a.set(y);
+                    mark_b.set(x);
+                }
+            }
+        });
+        let (mut taken, mut removed) = (0u64, 0u64);
+        for w in 0..1usize << 26 {
+            let (a, b) = (mark_a.0[w].load(Ordering::Relaxed), mark_b.0[w].load(Ordering::Relaxed));
+            assert_eq!(a & b, 0, "an ID both taken and removed");
+            taken += a.count_ones() as u64;
+            removed += b.count_ones() as u64;
+            in_set.0[w].fetch_or(a, Ordering::Relaxed);
+            alive.0[w].fetch_and(!(a | b), Ordering::Relaxed);
+        }
+        matching += removed;
+        let left = alive.count();
+        let secs = t.elapsed().as_secs_f64();
+        println!("| {round} | {isolated} | {taken} | {removed} | {} | {left} |", in_set.count());
+        eprintln!("round {round}: degree pass {degree_pass:.0} s, round {secs:.0} s, total {:.0} s", start.elapsed().as_secs_f64());
+        if left == 0 {
+            break;
+        }
+        if taken == 0 && isolated == 0 {
+            stopped = "no leaf left";
+            break;
+        }
+        // Two passes per round, then the clean-up and the check (about three passes).
+        if start.elapsed().as_secs_f64() + secs.max(2.0 * pass) + 4.0 * pass > budget {
+            stopped = "time budget";
+            break;
+        }
+    }
+    drop(deg);
+    let left = alive.count();
+    // Clean-up: the IDs still in play, without the larger end of each edge among them.
+    mark_a.clear();
+    if left > 0 {
+        enumerate(&cm, &sel, &even, threads, || (), |_, m, x, y, _| {
+            if keep(m, x, y) && alive.get(x) && alive.get(y) {
+                mark_a.set(x.max(y));
+            }
+        });
+    }
+    let mut cleanup = 0u64;
+    for w in 0..1usize << 26 {
+        let add = alive.0[w].load(Ordering::Relaxed) & !mark_a.0[w].load(Ordering::Relaxed);
+        cleanup += add.count_ones() as u64;
+        in_set.0[w].fetch_or(add, Ordering::Relaxed);
+    }
+    let size = in_set.count();
+    println!("\nRounds stopped: {stopped}. {left} IDs still in play; {cleanup} of them joined the set in the clean-up.");
+
+    // The check: every map, every read word computed directly, no edge inside the set.
+    let t = Instant::now();
+    let all_maps: Vec<usize> = (0..cm.len()).collect();
+    let check = enumerate(&cm, &all_maps, &even, threads, || (0u64, 0u64), |c: &mut (u64, u64), m, x, y, e| {
+        check_read(&cm[m], g, x, y, e);
+        if x != y {
+            c.0 += 1;
+            c.1 += u64::from(in_set.get(x) && in_set.get(y));
+        }
+    });
+    let (arcs_all, inside) = check.iter().fold((0, 0), |a, c| (a.0 + c.0, a.1 + c.1));
+    lap("check", t);
+    assert_eq!(inside, 0, "an edge inside the independent set");
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    for w in &in_set.0 {
+        h.update(w.load(Ordering::Relaxed).to_le_bytes());
+    }
+    let digest: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    println!("- Check: {arcs_all} arcs through all {} maps, each read word computed directly; arcs with both ends in the set: {inside}.", maps.len());
+    println!("- Independent set, checked: {size} IDs = 2^{:.4} ({:.4} N); `{}` 2³¹. Set bitmap SHA-256 (bit `x mod 64` of little-endian word `x / 64`): `{digest}`.", log2(size), size as f64 / n_ids as f64, if size > 1 << 31 { ">" } else { "≤" });
+    println!("- Matching from the leaf removal (each removed ID with the leaf that removed it; edges checked by their read word above): ν = {matching}, so `α ≤ N − ν`.");
+    println!("- Registry mode: `α ∈ [{size}, N − {matching}]` = [2^{:.4}, 2^{:.4}]; open mode `cap = N − {non_isolated}`.", log2(size), log2(n_ids - matching));
+    eprintln!("total {:.0} s on {threads} threads", start.elapsed().as_secs_f64());
+}
+
+/// `rakkan-phases conflict-controls`: the negative controls NC1 and NC2 of the plan's section
+/// 7.3 for member 0.
+fn conflict_controls(threads: usize) {
+    let all = moved_maps(Code::Parity);
+    let shifts = map_set(&all, "shifts");
+    println!("# Negative controls NC1 and NC2: member 0\n");
+    // NC1: the key ignored, `d(σ(p(x)), p(y))`: the enumeration with mask 0.
+    for (name, g) in [("the key of member 0 (the relation)", mask(member(0))), ("no key (NC1: `d(σ(p(x)), p(y))`)", 0)] {
+        let cm = conflict_maps(&shifts, g);
+        let sel: Vec<usize> = (0..cm.len()).collect();
+        let set = AtomicBits::new();
+        enumerate(&cm, &sel, &[0], threads, || (), |_, _, x, y, _| {
+            if x != y {
+                set.set(x);
+            }
+        });
+        println!("- 63 shifts, `r = 0`, {name}: {} non-isolated IDs.", set.count());
+    }
+    // NC2: the shifts with dx ∈ {1, 2, 3}, not closed under inverses.
+    let part: Vec<&Moved> = shifts.iter().copied().filter(|m| (1..=3).contains(&m.dx)).collect();
+    let cm = conflict_maps(&part, mask(member(0)));
+    let sel: Vec<usize> = (0..cm.len()).collect();
+    for r in [0usize, 2] {
+        let weights: Vec<usize> = (0..=r).collect();
+        let arcs: BTreeSet<(u32, u32)> = enumerate(&cm, &sel, &weights, threads, Vec::new, |v: &mut Vec<(u32, u32)>, _, x, y, _| {
+            if x != y {
+                v.push((x, y));
+            }
+        })
+        .into_iter()
+        .flatten()
+        .collect();
+        let pairs: BTreeSet<u64> = arcs.iter().map(|&(x, y)| edge_key(x, y)).collect();
+        let both = pairs.iter().filter(|&&k| arcs.contains(&((k >> 32) as u32, k as u32)) && arcs.contains(&(k as u32, (k >> 32) as u32))).count();
+        println!("- NC2, {} shifts with `dx ∈ {{1, 2, 3}}`, `r ≤ {r}`: {} arcs, {} pairs, {both} reciprocated, {} not reciprocated.", part.len(), arcs.len(), pairs.len(), pairs.len() - both);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let num = |i: usize| -> Option<u64> { args.get(i).map(|s| s.strip_prefix("0x").map_or_else(|| s.parse(), |h| u64::from_str_radix(h, 16)).expect("a number")) };
@@ -1568,6 +2452,21 @@ fn main() {
             shifts(num(1).map_or(2, |r| r as usize), threads(2), &members)
         }
         Some("invariant") => invariant(threads(1)),
+        Some("conflicts") => {
+            let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].parse().expect("a number"));
+            let o = Options { threads: flag("--threads").unwrap_or(4), spot: flag("--spot").unwrap_or(0), smooth: args.iter().any(|a| a == "--smooth") };
+            let sets: Vec<String> = args.get(2).expect("MAPS").split(',').map(String::from).collect();
+            let members: Vec<usize> = match args.get(3).expect("MEMBERS").split_once("..") {
+                Some((a, b)) => (a.parse().expect("MEMBERS")..=b.parse().expect("MEMBERS")).collect(),
+                None => args[3].split(',').map(|n| n.parse().expect("MEMBERS: numbers")).collect(),
+            };
+            conflicts(num(1).expect("MAX_R") as usize, &sets, &members, std::path::Path::new(args.get(4).expect("OUT")), &o)
+        }
+        Some("stream-bounds") => {
+            let budget = args.iter().position(|a| a == "--budget").map_or(3.5 * 3600.0, |i| args[i + 1].parse().expect("--budget SECONDS"));
+            stream_bounds(num(1).expect("MAX_R") as usize, args.get(2).expect("MAPS"), num(3).expect("MEMBER") as usize, threads(4), budget)
+        }
+        Some("conflict-controls") => conflict_controls(threads(1)),
         Some("shift-sample") => shift_sample(num(1).expect("N") as usize, num(2).map_or(0x7215_0005, |s| s as u32), threads(3)),
         Some("stream") => {
             let keep = match args.get(3).map(String::as_str) {
@@ -1594,7 +2493,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: rakkan-phases sample N [SEED] [THREADS] | exact | smooth | id ID | stream EVAL_SEED COUNT avoid|risky|all [THETA] [THREADS] | issue L|M|H EVAL_SEED COUNT T THETA|none [THREADS] | structural [MEMBERS] [THREADS] | shifts [MAX_R] [THREADS] [MEMBERS] | shift-sample N [SEED] [THREADS] | invariant [THREADS]"
+                "usage: rakkan-phases sample N [SEED] [THREADS] | exact | smooth | id ID | stream EVAL_SEED COUNT avoid|risky|all [THETA] [THREADS] | issue L|M|H EVAL_SEED COUNT T THETA|none [THREADS] | structural [MEMBERS] [THREADS] | shifts [MAX_R] [THREADS] [MEMBERS] | shift-sample N [SEED] [THREADS] | invariant [THREADS] | conflicts MAX_R MAPS MEMBERS OUT [--threads N] [--spot N] [--smooth] | stream-bounds MAX_R MAPS MEMBER [THREADS] [--budget SECONDS] | conflict-controls [THREADS]"
             );
             std::process::exit(2);
         }
@@ -1789,6 +2688,96 @@ mod tests {
             });
         }
         assert!(checked > 63 * 2000, "{checked}");
+    }
+
+    /// The enumeration of the conflict commands against [`moved_reads`]: for two members and
+    /// maps of several ranks with and without a turn or mirror, the same solutions `(x, e)` at
+    /// `r ≤ 2`, and the ID that the fast linear form names is that of the read word.
+    #[test]
+    fn conflict_enumeration_agrees_with_moved_reads() {
+        let all = moved_maps(Code::Parity);
+        let lay = layers(Code::Parity, 2);
+        let picked: Vec<&Moved> = all.iter().filter(|m| m.span.rank() >= 29).step_by(37).collect();
+        assert!(picked.iter().any(|m| m.sym == 0) && picked.iter().any(|m| m.sym != 0));
+        for n in [0usize, 11] {
+            let g = mask(member(n));
+            for mv in &picked {
+                let cm = conflict_maps(&[*mv], g);
+                let fast: BTreeSet<(u32, u32, u64)> = enumerate(&cm, &[0], &[0, 1, 2], 2, Vec::new, |v: &mut Vec<(u32, u32, u64)>, _, x, y, e| v.push((x, y, e))).into_iter().flatten().collect();
+                let mut slow = BTreeSet::new();
+                for layer in &lay {
+                    moved_reads(Code::Parity, g, &[mv], layer, |_, x, e, _| {
+                        let read = apply(&mv.perm, packet(x) ^ g) ^ g ^ e;
+                        slow.insert((x, (read >> 16) as u32, e));
+                    });
+                }
+                assert_eq!(fast, slow, "member {n} map ({}, {}, {})", mv.sym, mv.dx, mv.dy);
+                for &(x, y, e) in &fast {
+                    check_read(&cm[0], g, x, y, e);
+                }
+            }
+        }
+    }
+
+    /// The exact maximum independent set against every subset, on random graphs of up to 12
+    /// vertices; the canonical form is unchanged by relabelling and tells a path of three
+    /// from a triangle.
+    #[test]
+    fn max_independent_and_canonical_forms_by_brute_force() {
+        let mut state = 0x7215_0013u64;
+        for _ in 0..300 {
+            let k = 1 + next(&mut state) as usize % 12;
+            let density = next(&mut state) % 100;
+            let mut adj = vec![0u64; k];
+            let mut edges = Vec::new();
+            for u in 0..k {
+                for v in u + 1..k {
+                    if next(&mut state) % 100 < density {
+                        adj[u] |= 1 << v;
+                        adj[v] |= 1 << u;
+                        edges.push((u, v));
+                    }
+                }
+            }
+            let best = max_independent(&adj, (1 << k) - 1);
+            assert!((0..k).all(|v| best >> v & 1 == 0 || adj[v] & best == 0), "independent");
+            let brute = (0u64..1 << k).filter(|&s| (0..k).all(|v| s >> v & 1 == 0 || adj[v] & s == 0)).map(|s| s.count_ones()).max().unwrap();
+            assert_eq!(best.count_ones(), brute);
+            if k <= 7 {
+                let mut p: Vec<usize> = (0..k).collect();
+                for i in (1..k).rev() {
+                    p.swap(i, next(&mut state) as usize % (i + 1));
+                }
+                let moved: Vec<(usize, usize)> = edges.iter().map(|&(u, v)| (p[u], p[v])).collect();
+                assert_eq!(canonical(k, &edges), canonical(k, &moved));
+            }
+        }
+        assert_ne!(canonical(3, &[(0, 1), (1, 2)]), canonical(3, &[(0, 1), (1, 2), (0, 2)]));
+        assert_eq!(canonical(3, &[(0, 1), (1, 2)]), canonical(3, &[(0, 2), (2, 1)]));
+    }
+
+    /// The analysis of a graph built by hand: two pairs, a path of three, a triangle and a
+    /// star of five, with IDs spread over the whole range.
+    #[test]
+    fn analysis_of_a_graph_by_hand() {
+        let big = |i: u32| i.wrapping_mul(0x9E37_79B9);
+        let pairs = [(1, 2), (3, 4), (10, 11), (11, 12), (20, 21), (21, 22), (20, 22), (30, 31), (30, 32), (30, 33), (30, 34)];
+        let mut edges: Vec<u64> = pairs.iter().map(|&(x, y)| edge_key(big(x), big(y))).collect();
+        edges.sort_unstable();
+        let a = analyse(&edges, true);
+        assert_eq!(a.non_isolated, 4 + 3 + 3 + 5);
+        assert_eq!(a.edges, 11);
+        assert_eq!(a.sizes, BTreeMap::from([(2, 2), (3, 2), (5, 1)]));
+        // α: 1 + 1 + 2 + 1 + 4.
+        assert_eq!(a.deficiency, 15 - 9);
+        assert_eq!(a.removed.len(), 6);
+        let removed: BTreeSet<u32> = a.removed.iter().copied().collect();
+        assert!(pairs.iter().all(|&(x, y)| removed.contains(&big(x)) || removed.contains(&big(y))), "the rest is independent");
+        assert_eq!(a.classes.len(), 3);
+        let mut moved = edges.clone();
+        relabel(&mut moved);
+        assert_eq!(analyse(&moved, false).sizes, a.sizes);
+        assert!(a.matching <= a.deficiency);
     }
 
     #[test]
