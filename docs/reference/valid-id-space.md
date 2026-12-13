@@ -172,10 +172,11 @@ The first concrete profile. It **describes the evidence that exists today** for 
 
 ### 3.2 A confirmatory profile: `poc-levels-L-syn@1`
 
-Fixed in a preregistered plan before its data existed ([plan](../contributing/results/2026-12-13-false-pass-confirmation-plan.md), section 2) and decided by its run ([results](../contributing/results/2026-12-13-false-pass-confirmation.md)). It is `poc-levels-L@1` with two changes:
+Fixed in a preregistered plan before its data existed ([plan](../contributing/results/2026-12-13-false-pass-confirmation-plan.md), section 2) and decided by its run ([results](../contributing/results/2026-12-13-false-pass-confirmation.md)). It is `poc-levels-L@1` with three changes:
 
 - **Image population `D'`.** 600 synthetic images of `rakkan-eval --synthetic 600 --image-seed 5eeda1`, 512 × 512, read as a random sample of the harness's synthetic generator. No real image.
 - **Thresholds.** `ε_FA = ε_FW = U(600) = 1 − 0.05^(1/600) ≈ 4.98 · 10⁻³`, set before the data.
+- **Evidence `ℓ`.** `c_cs`, `c_sm`: exact counts (F-157). `c_FA` and `FW`: the pooled zero-event bound on `D'` (`n = 600`, by image), one statement for every ID and for `A` at once, preregistered, so **confirmatory**.
 
 **What it gives.** 0 of the 600 images had a passing hypothesis in any of their 9,600 unmarked trials, and every control passed. So `c_FA` passes for every ID of `A ∖ F` and `FW(A) ≤ U(600)`, measured at 95 % and confirmatory; `E = A ∖ F`, `|E| = 2³² − 177,589`, `cap` in `[2³² − 177,589, 2³² − 177,589]` (lower end measured, upper end counted), `b = 31`.
 

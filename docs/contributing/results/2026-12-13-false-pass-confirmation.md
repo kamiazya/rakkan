@@ -6,10 +6,10 @@ The plan was merged as commit `882a4a7` before any image of the study was genera
 
 ## Runs
 
-Built and run at commit `882a4a7527215c7c3c6c07a8f11e053b21dfd650` with `cargo +1.97.1 build --release --locked -p rakkan-eval`. Binary SHA-256 `63d32e4073e0ab33c6013ae49e772b9281cb2ca45a927119a1562436bd656da1`, `Cargo.lock` SHA-256 `67846c4a218c0fc49cd50fa64c245a5d3330f56aed408caaa13aff010c3bbce6`. The five runs of the plan's section 9 ran one after another under the machine's lock for heavy jobs, each with a 4-hour time limit and an 8 GiB address-space limit; all finished within the limits, and none was rerun.
+Profile `poc-levels-L-syn@1`, spec version `vids-0.1`; preregistered on 2026-12-13 (the plan's merge), with no tuning split. Built and run at commit `882a4a7527215c7c3c6c07a8f11e053b21dfd650`, whose generated code is `evident-kernels` pinned to takakazu commit `3aeb137c54cd5750ea2e9e3dfa6cc069ea0db27e` (`PROVENANCE.md`), with `cargo +1.97.1 build --release --locked -p rakkan-eval`. Binary SHA-256 `63d32e4073e0ab33c6013ae49e772b9281cb2ca45a927119a1562436bd656da1`, `Cargo.lock` SHA-256 `67846c4a218c0fc49cd50fa64c245a5d3330f56aed408caaa13aff010c3bbce6`. The five runs of the plan's section 9 ran one after another as one job holding a slot of the machine's shared lock for heavy jobs (a file-lock wrapper outside the repository), each run with a 4-hour time limit (`timeout 4h`) and an 8 GiB virtual-memory limit (`ulimit -v`, which bounds address space rather than resident memory); all finished within the limits, and none was rerun.
 
 ```sh
-E=target/release/rakkan-eval
+E=target/release/rakkan-eval   # O: an output folder outside the repository
 $E --synthetic 600 --image-seed 5eeda1 --level L --p-value --threads 4 --out $O/syn
 $E --synthetic 600 --image-seed 5eeda1 --level L --flips --p-value --threads 4 --out $O/syn-flips
 $E --periodic 600 --image-seed 5eeda2 --level L --p-value --threads 4 --out $O/per
@@ -61,13 +61,13 @@ An event is an unmarked trial with `passing` at least 1 or a non-empty `passing_
 ### Controls
 
 - **PC1** (the detector reads marks in this run): C3 holds.
-- **NC2** (swapped labels): with every marked trial of `syn` counted as unmarked and the reverse, the second counter found an event on 600 of 600 images (1,800 event trials). The event count of C1 sees passes.
+- **NC2** (swapped labels): with every marked trial of `syn` counted as unmarked and the reverse (the labels are swapped in memory as the counter reads `trials.jsonl`; the file is not changed), the second counter found an event on 600 of 600 images (1,800 event trials). The event count of C1 sees passes.
 - **NC1** (wrong key, a sanity check without power for C1): 0 detections. The run read with the profile's key, not with the embedding key.
 - **Agreement** (plan, 7.2): the first counter is the `summary.md` that `rakkan-eval` writes. For each of the five runs it reports `0/n` false positives in every condition of its unmarked table and "No hypothesis passed on any unmarked trial"; for the marked trials its `none` rows give 600/600 (`syn`, `syn-flips`), 564/600 (`per`, `per-flips`) and 0/100 (`nc1`) detected with the right ID, and 0 wrong IDs. The second counter gives the same numbers. No difference.
 
 ### Independent baseline: the fair-coin expectation
 
-The unmarked trials of `syn` had 574,552 decodable hypotheses (of at most 64 × 9,000); at `t = 0` each passes a fair coin with probability `2⁻³²`, so the expected number of passing hypotheses is `574,552 · 2⁻³² ≈ 1.34 · 10⁻⁴` (`per`: 576,000, `≈ 1.34 · 10⁻⁴`). Observed: 0 in both. 22 unmarked trials of `syn` (3 of them in `syn-flips`, the same pixels as condition `none`) had no decodable hypothesis and read `unknown`; they count as trials without an event, as the plan's event definition implies.
+The unmarked trials of `syn` had 574,552 decodable hypotheses (of at most 64 × 9,000) and those of `syn-flips` 38,197, 612,749 for the main set; at `t = 0` each passes a fair coin with probability `2⁻³²`, so the expected number of passing hypotheses is `612,749 · 2⁻³² ≈ 1.43 · 10⁻⁴` (`1.34 · 10⁻⁴` without the flip trials, which repeat the pixels of condition `none`). The stress set: 576,000 and 38,400, `≈ 1.43 · 10⁻⁴`. Observed: 0 in both. 22 unmarked trials of `syn` (3 of them at condition `none`) and, separately, 3 unmarked trials of `syn-flips` (the same pixels as those 3) had no decodable hypothesis and read `unknown`: 25 of the main set's 9,600. They count as trials without an event, as the plan's event definition implies.
 
 ### Descriptive
 
@@ -89,11 +89,14 @@ It says nothing about reading (no `MISS` or sub-chip `WI` criterion), real image
 
 - **`--threads 4`** was added to every command. It sets the number of worker threads; the default is the available parallelism, which is 4 on the machine used, so it changes nothing there. The counts do not depend on the order in which images are processed.
 - **Output folder.** The runs wrote to a folder outside the repository instead of `runs/fpc/`, so that no raw output is committed (as for every report in this folder).
+- **Resource limits as applied.** The plan's 8 GiB of memory was applied as an 8 GiB virtual-memory limit, which is stricter than a resident-memory limit; the plan's 4 cores are the machine's 4 cores and `--threads 4`.
 - **Seen before the run** (disclosed in the plan): the plan's review generated and read images 0 and 1 of seeds `0x5eeda1` and `0x5eeda3`. They stay in the sets.
 
 No other departure. No image was dropped, no threshold changed, and the counts were read only after all five runs had finished.
 
 ## Appendix: the second counter
+
+Abridged from the script that was run: the run's version also printed the listed events (none) and the trial totals, and had an unused option for a shuffle seed. The counting rules are the same; this abridged version gives the same numbers on every run.
 
 ```python
 # Second counter for the preregistered false-pass confirmation plan (section 6).
