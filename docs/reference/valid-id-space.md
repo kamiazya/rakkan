@@ -146,7 +146,7 @@ The read rate is `1 − WI − MISS`. An **issuance collision**, the same ID giv
 
 ### 3.1 A named profile: `poc-levels-L@1`
 
-The first concrete profile. It **describes the evidence that exists today** for level `L`; it is not a policy for any use. Its thresholds equal the bounds that the existing records give, so that the records decide the statuses. They are not recommended values. A profile for a use sets its own (F-151).
+The first concrete profile. It **describes the evidence that exists today** for level `L`; it is not a policy for any use. Its thresholds are set equal to the bounds that the existing records give, so that the records decide the statuses. They were chosen after the data, from the same records, and are not recommended values; no check depends on them, and they must not be loosened to make a check pass. A profile for a use sets its own before its evidence (F-151).
 
 | Field | Value |
 |---|---|
@@ -155,17 +155,17 @@ The first concrete profile. It **describes the evidence that exists today** for 
 | Key model | fixed key: family member 0, the seed of the namespace `rakkan-poc` |
 | Embedding | profile `L`: amplitude 1, no masking |
 | Detector and search budget | policy `L` (`wiener`, `t = 0`, no synchronization, at most 64 hypotheses), no scale search, `τ = 0`, no post-decode rejection, one format, **open** mode |
-| Image population `D` | the 40 real and 100 synthetic images of the level runs ([levels](../contributing/results/2026-12-01-levels.md), whose images are those of its two source records), read as a random sample of themselves. The real images were chosen by hand; `D` is not a target distribution |
-| Transformations `Q` | the conditions of the level runs for `L`, unweighted; the unit of counting is the image (F-103) |
-| Per-ID criteria | `c_cs`: no whole-chip shift reads `m(x)` as another packet (counted, F-092). `c_sm`: smoothness of `p(x) ⊕ g` below 88 (counted, F-097). `c_FA`: `FA(x) ≤ ε_FA = 2.1 · 10⁻²` (measured). `WI`, `AMB` at sub-chip phases and `MISS` are **not** criteria of this profile |
-| Set risks | open mode, `FW(S) ≤ ε_FW = 2.1 · 10⁻²`. No set `WI` criterion |
+| Image population `D` | the 40 real images of `datasets/wallpaper-pd-cc0/manifest.tsv` (each with its `png_sha256`) and the 100 synthetic images of `rakkan-eval --synthetic 100`, as used by the level runs ([levels](../contributing/results/2026-12-01-levels.md)), at their own sizes (at least 512 × 512, [specification](specification.md) §8), read as a random sample of themselves. The real images were chosen by hand; `D` is not a target distribution |
+| Transformations `Q` | the 15 standard conditions of `rakkan-eval --level L` (none, two crops, two resizes as is and two restored, JPEG 95, 85, 75 and 50 in 4:2:0 and 4:4:4, encoded by the `image` crate 0.25.10 of `Cargo.lock`) and the one unchanged trial per image of `--level L --flips`, unweighted; the unit of counting is the image (F-103) |
+| Per-ID criteria | `c_cs`: no whole-chip shift reads `m(x)` as another packet (counted, F-092). `c_sm`: smoothness of `p(x) ⊕ g` below 88 (counted, F-097). `c_FA`: `FA(x) ≤ ε_FA = U = 1 − 0.05^(1/140) ≈ 0.02118` (measured). `WI`, `AMB` at sub-chip phases and `MISS` are **not** criteria of this profile |
+| Set risks | open mode, `FW(S) ≤ ε_FW = U` (the same value). No set `WI` criterion |
 | Visibility | unspecified (PSNR is measured, about 53 dB; no floor) |
 | Runtime | unspecified |
-| Evidence `ℓ` | `c_cs`, `c_sm`: exact count over all 2³² IDs. `c_FA` and `FW`: the pooled one-sided 95 % zero-event bound of section 3, counted by image (`n = 140`), one statement for every ID and for `A` at once, so no multiplicity correction. All of it is **exploratory**: none of these records was preregistered for this profile |
+| Evidence `ℓ` | `c_cs`, `c_sm`: exact count over all 2³² IDs. `c_FA` and `FW`: the pooled one-sided 95 % zero-event bound of section 3, counted by image (`n = 140`), one statement for every ID and for `A` at once, so no multiplicity correction. No tuning and evaluation split: the thresholds come from the same records. All of it is **exploratory**: none of these records was preregistered for this profile |
 
 **What it gives.**
-- `F` = the 177,589 IDs that fail `c_cs` or `c_sm` (counted; the two sets are disjoint).
-- `c_FA` passes for every other ID by the single pooled statement, and `FW(S) ≤ FW(A) ≤ U` for every `S`. So `E = A ∖ F`, `|E| = 2³² − 177,589`, and `S = E` is jointly valid at `ℓ`.
+- `F` = the 177,589 IDs that fail `c_cs` or `c_sm` (counted; the two sets are disjoint, and the union is counted directly in F-157).
+- `c_FA` passes for every other ID by the single pooled statement, and `FW(S) ≤ FW(A) ≤ U` for every `S`. So `E = A ∖ F`, `|E| = 2³² − 177,589`, and `S = E` is jointly valid at `ℓ`: `cap_E = |E|`.
 - `cap` lies in `[2³² − 177,589, 2³² − 177,589]`: the lower end is measured (95 %, exploratory), the upper end counted (`cap ≤ |NF|`). The ends coincide, but the lower end is not a count, so this is reported as an interval, not as an exact capacity. `b = 31`.
 
 **What it does not say.** Nothing about reading: without a `MISS` or sub-chip `WI` criterion, an ID in `E` may read badly or be misread at a sub-chip phase. Nothing for any image population, transformation, key or level other than the ones above. A stricter `ε_FA` makes `c_FA` `unknown` for every ID (`E = ∅`; section 4, "Baseline").
