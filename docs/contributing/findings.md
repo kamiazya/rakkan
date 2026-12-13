@@ -453,6 +453,14 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 - **Preconditions.** the stage chooses its candidates from the image and from material independent of the ID's key; no fallback to the full search (the decided default, F-153); counted certain-collision IDs excluded from issue. A public component can be found by an attacker and removed or forged more easily; the bound holds only while the component is not steered by the attacker toward a wrong candidate (then reads are lost, and wrong IDs only through `X_cert`). **Revisit if:** a detector-only stage is found that loses few reads (F-141 and F-142, measured, do not on every set).
 - **Adoption reason.** decided 2026-12-05 (not yet built): a key-free mark component (public pattern or second key) may be added; the default is "nothing found by the first stage means not detected" (no fallback); certain-collision IDs are excluded from issue; details and the remaining open points in F-153. Before that decision: not adopted, because the current mark offers nothing key-free beyond its lattice.
 
+### F-158 No false pass at level `L` on new images, preregistered
+- **Statement.** At level `L` with the key of `rakkan-poc`, 600 synthetic images generated after a preregistered plan had no passing hypothesis in any of their 9,600 unmarked trials (the 15 standard conditions and the unchanged flip trial), so the per-image false-pass rate on that population is at most `U(600) = 1 − 0.05^(1/600) ≈ 4.98 · 10⁻³` (one-sided 95 %) for every ID at once.
+- **Status** measured (600 images, 0 events, one-sided 95 % bound 4.98 · 10⁻³; confirmatory: threshold, population and decision rules fixed before the data; positive, swapped-label and wrong-key controls passed; two counters agreed) · **Adoption** n/a · **Lean** —
+- **Example.** Expected passing hypotheses under fair coins about 1.43 · 10⁻⁴; observed 0. 600 periodic images (descriptive stress set): 0 as well.
+- **Evidence.** `docs/contributing/results/2026-12-13-false-pass-confirmation.md` (plan: `docs/contributing/results/2026-12-13-false-pass-confirmation-plan.md`); the profile `poc-levels-L-syn@1` of `docs/reference/valid-id-space.md` §3.2.
+- **Preconditions.** the synthetic generator at image seed `0x5eeda1`, 512 × 512, level `L`, family member 0, the 15 standard conditions; no real images, other keys, levels or transformations. **Revisit if:** the level `L` detector, the generator or the conditions change, or a use needs a smaller `ε`.
+- **Adoption reason.** n/a (a measurement; it fixes the evidence of a descriptive profile, not a policy).
+
 ## 4. Keys and families
 
 ### F-046 Chips are linear in the seed

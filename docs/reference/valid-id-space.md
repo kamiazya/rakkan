@@ -170,6 +170,18 @@ The first concrete profile. It **describes the evidence that exists today** for 
 
 **What it does not say.** Nothing about reading: without a `MISS` or sub-chip `WI` criterion, an ID in `E` may read badly or be misread at a sub-chip phase. Nothing for any image population, transformation, key or level other than the ones above. A stricter `ε_FA` makes `c_FA` `unknown` for every ID (`E = ∅`; section 4, "Baseline").
 
+### 3.2 A confirmatory profile: `poc-levels-L-syn@1`
+
+Fixed in a preregistered plan before its data existed ([plan](../contributing/results/2026-12-13-false-pass-confirmation-plan.md), section 2) and decided by its run ([results](../contributing/results/2026-12-13-false-pass-confirmation.md)). It is `poc-levels-L@1` with three changes:
+
+- **Image population `D'`.** 600 synthetic images of `rakkan-eval --synthetic 600 --image-seed 5eeda1`, 512 × 512, read as a random sample of the harness's synthetic generator. No real image.
+- **Thresholds.** `ε_FA = ε_FW = U(600) = 1 − 0.05^(1/600) ≈ 4.98 · 10⁻³`, set before the data.
+- **Evidence `ℓ`.** `c_cs`, `c_sm`: exact counts (F-157). `c_FA` and `FW`: the pooled zero-event bound on `D'` (`n = 600`, by image), one statement for every ID and for `A` at once, preregistered, so **confirmatory**.
+
+**What it gives.** 0 of the 600 images had a passing hypothesis in any of their 9,600 unmarked trials, and every control passed. So `c_FA` passes for every ID of `A ∖ F` and `FW(A) ≤ U(600)`, measured at 95 % and confirmatory; `E = A ∖ F`, `|E| = 2³² − 177,589`, `cap` in `[2³² − 177,589, 2³² − 177,589]` (lower end measured, upper end counted), `b = 31`.
+
+**What it does not say.** The same limits as `poc-levels-L@1` (no read criterion), and nothing for real images, which are not in `D'`.
+
 ## 4. Joint validity and capacity
 
 **Set risks.** For an issued set `S ⊆ A`, in two acceptance modes.
@@ -338,14 +350,15 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 | C3: the 102 split into 51 pairs | counted (F-157) |
 | The role of the application's lookup in open mode | assumed |
 | `poc-levels-L@1`: `\|E\| = 2³² − 177,589`, `cap` in `[2³² − 177,589, 2³² − 177,589]`, `b = 31` | counted (`F`) and measured (`c_FA`, `FW`; 95 %, exploratory), on that profile's `D` and `Q` only |
+| `poc-levels-L-syn@1`: `\|E\| = 2³² − 177,589`, `cap` in `[2³² − 177,589, 2³² − 177,589]`, `b = 31` | counted (`F`) and measured (`c_FA`, `FW`; 95 %, **confirmatory**), on that profile's `D'` and `Q` only |
 
 ## 9. Not yet covered
 
-This draft does not complete kamiazya/rakkan#36. Still needed:
+The acceptance criteria of kamiazya/rakkan#36 are covered by sections 2–8: the sets and their unknowns, the per-ID and set risks, the profile fields, joint validity and capacity bounds including the empty set and fixed widths, versioning, the counterexamples of section 5, and a preregistered confirmatory test with an independent baseline and negative controls (section 3.2). The items below are what is still open around this document; none changes a definition here, and each names where it continues:
 
-- **Primary sources.** Section 10 gives a one-line derivation or a source for each fact. Kleene (1952) §64, Clopper and Pearson (1934) and Shannon (1956) are cited but were not opened; nothing rests on them. The orbit version of the Hamming-type bound has no source or derivation yet (kamiazya/rakkan#11).
-- **Confirmatory evidence.** Apart from the structural counts (F-157), which were preregistered and run, no test of this document has been run as preregistered. A plan for the false-pass statement of section 3.1 is fixed in [Confirming the false-pass statement of `poc-levels-L` on new images](../contributing/results/2026-12-13-false-pass-confirmation-plan.md): a new profile with its threshold set before the data, new images, independent baselines and negative controls. Until it runs, the pooled bound `U` of section 3 reuses an exploratory record and no status here moves beyond its current kind.
-- **A profile for a use.** `poc-levels-L@1` (section 3.1) describes the existing evidence and has no `MISS` or sub-chip `WI` criterion. A profile whose thresholds come from a use, with read criteria, is still needed before a capacity can be reported for that use (kamiazya/rakkan#37).
+- **Primary sources.** Every mathematical fact used has a one-line derivation in section 10 or an opened primary source at its exact place (Hamming 1950). The three citations marked "not seen" there (Kleene 1952, Clopper and Pearson 1934, Shannon 1956) are attributions only; no statement rests on them, and opening them would not change any result. The orbit version of the Hamming-type bound has no source or derivation yet; no conclusion of this document relies on it. It is needed before the joint capacity bounds of kamiazya/rakkan#39 can use it, and its natural home is kamiazya/rakkan#11 (two-dimensional self-synchronizing codes and orbit distances).
+- **Confirmatory evidence beyond section 3.2.** Two tests of this document were preregistered and run: the structural counts (F-157) and the false-pass statement on new synthetic images (section 3.2). Still not confirmatory: `poc-levels-L@1` itself (exploratory records), any statement about real images, other keys, levels or transformations, and every read criterion. A profile for a use (next item) needs its own preregistered test.
+- **A profile for a use.** `poc-levels-L@1` and `poc-levels-L-syn@1` (sections 3.1 and 3.2) describe evidence and have no `MISS` or sub-chip `WI` criterion. The thresholds, `D` and `Q` for a use are kamiazya/rakkan#18 (section 7); a measurement of reads with such criteria, and its own preregistered test, are part of kamiazya/rakkan#37.
 
 ## 10. Sources of the mathematical facts used
 
