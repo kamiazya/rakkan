@@ -44,3 +44,121 @@ If the hits are spread over distinct IDs (each `h_i` at most 1 or 2), `s / √n`
 - other IDs or seeds: this is the same sample, analysed with a different unit;
 - reading on images, the average over uniform keys, and an exact count at the sub-chip phases;
 - any change of format, default or issuing rule.
+
+## Results
+
+The runs were made on 2026-12-13 at commit `6179318`, in three parts: members 0–99 (3,295 s), 100–199 (3,641 s) and 200–255 (2,037 s), each on 3 threads.
+
+### Controls
+
+Both controls hold in every part:
+
+- **Same sample.** Every member's six rows equal the third stage's rows, byte for byte.
+- **Hit counts.** The number of listed hits for each member equals its `k_m`. Over all members the lists hold 775 hits (291, 292 and 192 per part), the third stage's `K`.
+
+### H2′ with the ID as the unit
+
+| Quantity | Value |
+|---|---|
+| `n` (IDs) | 10,000 |
+| `μ̂` | 3.03 · 10⁻⁴ |
+| `s` | 1.09 · 10⁻³ |
+| `s / √n` | 1.09 · 10⁻⁵ |
+| 95 % interval | [2.81 · 10⁻⁴, 3.24 · 10⁻⁴] |
+| Fair-coin reference | 4.65 · 10⁻⁴ |
+
+**H2′ holds.** The upper end, `3.24 · 10⁻⁴`, is below `4.65 · 10⁻⁴`. The interval is almost the Wilson interval of the third stage (`[2.82 · 10⁻⁴, 3.25 · 10⁻⁴]`), because the hits are spread over distinct IDs:
+
+| `h_i` (members at which the ID hits) | IDs |
+|---|---|
+| 0 | 9,253 |
+| 1 | 721 |
+| 2 | 24 |
+| 3 | 2 |
+
+747 distinct IDs hit. The largest `h_i` is 3, reached by two IDs: `1424782025` (members 81, 129, 160) and `3091629559` (members 100, 123, 237). The 26 IDs with `h_i ≥ 2` are in the appendix.
+
+So H2 of the third stage holds with the ID as the unit: under the model of `rakkan-phases`, the fraction of (member, ID) pairs with a sub-chip phase whose whole word is within 2 bits of another packet is below the fair-coin value. As that file's correction says, the fair-coin value is a reference for comparison, not a bound derived for this model.
+
+### Departures from the preregistration
+
+1. The preregistration asks for "the largest `h_i` and its ID". Two IDs share the largest value, so both are given.
+
+No other departures.
+
+### What is measured, derived and not covered
+
+- **Measured** (a sample, under the model): `h_i` for each of the 10⁴ IDs over the 256 members, and the quantities above.
+- **Derived:** the normal 95 % interval, treating the IDs as independent draws.
+- **Not covered:** as in the preregistration.
+
+## Reproduce
+
+```sh
+cargo +1.97.1 build --release --locked -p rakkan-eval --bin rakkan-phases
+ulimit -v 8388608; export MALLOC_ARENA_MAX=2
+P=target/release/rakkan-phases
+$P shift-sample 10000 0x72150037 3 "$(seq -s, 0 99)" hits > P1.md      # 3,295 s on 3 threads
+$P shift-sample 10000 0x72150037 3 "$(seq -s, 100 199)" hits > P2.md   # 3,641 s
+$P shift-sample 10000 0x72150037 3 "$(seq -s, 200 255)" hits > P3.md   # 2,037 s
+for p in P1 P2 P3; do sed -n '/^## Hits/,$p' $p.md | grep -E '^\| [0-9]' \
+  | awk -F'|' '{gsub(/ /,""); print $2, $3}'; done > pairs.txt          # member ID, one line per hit
+awk -f an.awk pairs.txt
+```
+
+`an.awk`:
+
+```awk
+# input: "member id" lines, one per hit; n IDs, M members
+{ h[$2]++ ; K++ }
+END {
+  n = 10000; M = 256
+  for (i in h) { d++; x = h[i]/M; sx += x; sxx += x*x; hist[h[i]]++; if (h[i] > mx) { mx = h[i]; mid = i } }
+  mu = sx/n; s2 = (sxx - n*mu*mu)/(n-1); se = sqrt(s2/n)
+  lo = mu - 1.96*se; if (lo < 0) lo = 0; hi = mu + 1.96*se
+  printf "K %d  distinct %d  mu %.4e  s %.4e  se %.4e  CI [%.4e, %.4e]  H2' %s\n", K, d, mu, sqrt(s2), se, lo, hi, (hi < 4.65e-4 ? "holds" : "fails")
+  printf "max h %d at ID %s\n", mx, mid
+  printf "hist (h: IDs): 0: %d", n - d; for (k = 1; k <= mx; k++) if (k in hist) printf "  %d: %d", k, hist[k]; print ""
+}
+```
+
+Its output:
+
+```
+K 775  distinct 747  mu 3.0273e-04  s 1.0875e-03  se 1.0875e-05  CI [2.8142e-04, 3.2405e-04]  H2' holds
+max h 3 at ID 1424782025
+hist (h: IDs): 0: 9253  1: 721  2: 24  3: 2
+```
+
+SHA-256 of the outputs: `P1.md` `e3704bcf33136d29…`, `P2.md` `5005b2a3812f8e66…`, `P3.md` `778a7c8ab0e70a46…`, `pairs.txt` `5700c9b38b683219…`.
+
+## Appendix: IDs that hit at two or more members
+
+| ID | `h_i` | Members |
+|---|---|---|
+| `1424782025` | 3 | 81, 129, 160 |
+| `3091629559` | 3 | 100, 123, 237 |
+| `275009352` | 2 | 208, 232 |
+| `299006707` | 2 | 48, 205 |
+| `389742064` | 2 | 41, 112 |
+| `399550246` | 2 | 22, 191 |
+| `440587325` | 2 | 40, 151 |
+| `476939655` | 2 | 91, 231 |
+| `565777950` | 2 | 76, 217 |
+| `1031826152` | 2 | 119, 171 |
+| `1049370113` | 2 | 23, 122 |
+| `1071951490` | 2 | 132, 213 |
+| `1204854667` | 2 | 49, 193 |
+| `1290760011` | 2 | 62, 79 |
+| `1416923140` | 2 | 50, 216 |
+| `1428591502` | 2 | 9, 111 |
+| `1868434442` | 2 | 142, 201 |
+| `2055067077` | 2 | 61, 70 |
+| `2193010011` | 2 | 75, 155 |
+| `2276440001` | 2 | 23, 40 |
+| `2904124613` | 2 | 122, 164 |
+| `3160184225` | 2 | 135, 159 |
+| `3238955973` | 2 | 65, 248 |
+| `3338918343` | 2 | 3, 10 |
+| `3706921492` | 2 | 203, 242 |
+| `4005417073` | 2 | 153, 183 |
