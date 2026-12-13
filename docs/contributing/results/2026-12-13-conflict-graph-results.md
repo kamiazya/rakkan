@@ -46,7 +46,7 @@ Both must equal the Rust branch-and-bound value. If they do, the script sums cou
 - **Limits.** Every job ran under an 8 GiB address-space limit (equivalent to `ulimit -v 8388608`) with `MALLOC_ARENA_MAX=2`. The Rust jobs used 4 threads. Wall time and peak resident memory were recorded by a small wrapper around each job.
 - **No shared lock.** This machine has no shared lock script for heavy runs. The same was true of the machine of the [structural counts](2026-12-12-structural-counts.md), Departures item 4. No other heavy job ran during the timed Rust jobs. Only short Python checks of a few seconds ran next to some of them.
 - **Versions.** rustc 1.97.1. Python 3.13.18 with NumPy 2.5.3.
-- **Source.** `main` at `9ea356f` plus the uncommitted change of this report. `Cargo.lock` SHA-256 `67846c4a218c0fc49cd50fa64c245a5d3330f56aed408caaa13aff010c3bbce6`.
+- **Source.** `main` at `9ea356f` plus the uncommitted change of this report, which is the code of commit `6c09dc4`; the later `main` merged into this branch changes only documents. `Cargo.lock` SHA-256 `67846c4a218c0fc49cd50fa64c245a5d3330f56aed408caaa13aff010c3bbce6`.
 
 ## 2. Results by hypothesis
 
@@ -291,6 +291,8 @@ python3 -I compare.py full-r2.txt r2-m3.md
 | class files, concatenated in name order (`cat $(LC_ALL=C ls -1 DIR/classes-*.txt) \| sha256sum`) | `r2-shifts` `665ab24f12e0ceed026cd276eaa2e7e8a9d20e0df0b15c7509e9ebee9fa94f66`; `r2-m3` `20619c28fe7db9d228c79486b4e238b2a261b0dee25bdf9795ac7d1d4dccb336`; `r4` `477d3fe1207a168f8491671fd54ce9977f269d34303780d34d62220493366514` | — | — |
 | `full-r2.txt`, without its `time` lines (`grep -v ' time '`) | `51f890beab09723ce7673a2dfba842447adbff9f0b64515a61e6e570344f81f6` | 811 s | 1.14 GiB |
 | `r2-shifts-solve.txt` | `4d7218ab8701e161e1971637f35e0cee948713052b5ff1b1e7ad90b3d048c34e` | — | — |
+| `r2-m3-solve.txt` (H3; all 18 class files agree) | `d369e71235126483b7451a8a8900f45fdb39b758840e3a731439c00da6e3bdfc` | — | — |
+| `r4-solve.txt` (H2; run from `runs/cg` as `solve.py r4/classes-*.txt`, so its file names carry the `r4/` prefix; all 6 class files agree) | `c3fb2abebd1e11a9ffbea42ba52a4483f1a8c32c5e5a15d89ac430ec99408cff` | 5 s | 0.04 GiB |
 
 **Repeated runs.**
 - After the last functional change to the code, `r2-shifts`, `r2-m3`, `r4` and `controls` were run again. Their outputs and class files were byte-identical to the digests above.
