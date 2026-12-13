@@ -114,6 +114,8 @@ With the ID as the unit, each ID contributes the fraction of the 256 keys at whi
 
 Settling H2 needs the hits per ID across the 256 keys, so that the interval can be computed with the ID as the unit. That is left to a later run.
 
+That run is [sub-chip phases over the seed family, with the ID as the unit](2026-12-13-subchip-per-id.md): the hits spread over 747 distinct IDs, none at more than 3 members, and the interval with the ID as the unit is `[2.81 · 10⁻⁴, 3.24 · 10⁻⁴]`, so H2 holds.
+
 ### What is measured, derived and not covered
 
 - **Measured** (samples, under the model): every fraction above, with Wilson 95 % intervals.
