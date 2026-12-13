@@ -43,10 +43,10 @@
 //!                                             MEMBERS (default 0,11,38) at `r ≤ MAX_R`
 //!                                             (default 2), both packet codes; at MAX_R ≤ 2
 //!                                             also every family member (parity code) (`docs/contributing/results/2026-12-05-shift-codes.md`)
-//!   rakkan-phases shift-sample N [SEED] [THREADS]
+//!   rakkan-phases shift-sample N [SEED] [THREADS] [MEMBERS]
 //!                                             the same at all 1,023 phases of `c = 4` (the
 //!                                             model below), for N IDs drawn from SEED and
-//!                                             members 0, 11 and 38: the whole model word, and
+//!                                             MEMBERS (default 0,11,38): the whole model word, and
 //!                                             the strong positions alone, within `r ≤ 2`
 //!   rakkan-phases invariant [THREADS]         codes invariant under the tile's shifts: why
 //!                                             the horizontal shifts of the packet code have
@@ -946,7 +946,7 @@ fn sample_flags(g: u64, id: u32, ball: &HashMap<u32, u64>, cols: &[u32; 64]) -> 
     flags
 }
 
-fn shift_sample(n: usize, seed: u32, threads: usize) {
+fn shift_sample(n: usize, seed: u32, threads: usize, members: &[usize]) {
     let cols = columns();
     let ball: HashMap<u32, u64> = layers(Code::Parity, 2).into_iter().flatten().map(|(e, s)| (s, e)).collect();
     assert_eq!(ball.len(), 2081, "patterns of weight ≤ 2 have distinct syndromes");
@@ -955,7 +955,7 @@ fn shift_sample(n: usize, seed: u32, threads: usize) {
     let fair = |r: usize, phases: f64| phases * [1.0, 65.0, 2081.0][r] / 4_294_967_296.0;
     println!("Fraction of IDs with such a phase, 95 % interval in brackets. Fair coins: a uniform word at each phase. Whole-chip phases: 63, sub-chip: 960.\n");
     println!("| Member | Phases | Word | r ≤ 0 | r ≤ 1 | r ≤ 2 |\n|---|---|---|---|---|---|");
-    for m in [0usize, 11, 38] {
+    for &m in members {
         let g = mask(member(m));
         let start = Instant::now();
         let flags = par_map(&ids, threads, |id| sample_flags(g, id, &ball, &cols));
@@ -1568,7 +1568,10 @@ fn main() {
             shifts(num(1).map_or(2, |r| r as usize), threads(2), &members)
         }
         Some("invariant") => invariant(threads(1)),
-        Some("shift-sample") => shift_sample(num(1).expect("N") as usize, num(2).map_or(0x7215_0005, |s| s as u32), threads(3)),
+        Some("shift-sample") => {
+            let members: Vec<usize> = args.get(4).map_or(vec![0, 11, 38], |m| m.split(',').map(|n| n.parse().expect("MEMBERS: numbers")).collect());
+            shift_sample(num(1).expect("N") as usize, num(2).map_or(0x7215_0005, |s| s as u32), threads(3), &members)
+        }
         Some("stream") => {
             let keep = match args.get(3).map(String::as_str) {
                 Some("risky") => Some(true),
@@ -1594,7 +1597,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: rakkan-phases sample N [SEED] [THREADS] | exact | smooth | id ID | stream EVAL_SEED COUNT avoid|risky|all [THETA] [THREADS] | issue L|M|H EVAL_SEED COUNT T THETA|none [THREADS] | structural [MEMBERS] [THREADS] | shifts [MAX_R] [THREADS] [MEMBERS] | shift-sample N [SEED] [THREADS] | invariant [THREADS]"
+                "usage: rakkan-phases sample N [SEED] [THREADS] | exact | smooth | id ID | stream EVAL_SEED COUNT avoid|risky|all [THETA] [THREADS] | issue L|M|H EVAL_SEED COUNT T THETA|none [THREADS] | structural [MEMBERS] [THREADS] | shifts [MAX_R] [THREADS] [MEMBERS] | shift-sample N [SEED] [THREADS] [MEMBERS] | invariant [THREADS]"
             );
             std::process::exit(2);
         }
