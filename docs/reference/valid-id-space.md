@@ -144,6 +144,32 @@ The read rate is `1 − WI − MISS`. An **issuance collision**, the same ID giv
 | `MISS(x)` | not measured per ID |
 | `D`, `Q` as target distributions, thresholds, the family-wise budget | unspecified |
 
+### 3.1 A named profile: `poc-levels-L@1`
+
+The first concrete profile. It **describes the evidence that exists today** for level `L`; it is not a policy for any use. Its thresholds are set equal to the bounds that the existing records give, so that the records decide the statuses. They were chosen after the data, from the same records, and are not recommended values; no check depends on them, and they must not be loosened to make a check pass. A profile for a use sets its own before its evidence (F-151).
+
+| Field | Value |
+|---|---|
+| Identity | `poc-levels-L@1`: name `poc-levels-L`, version 1, spec version `vids-0.1` |
+| Format | `rakkan-poc/parity/c1-blue`, family number 0 ([formats](formats.md)) |
+| Key model | fixed key: family member 0, the seed of the namespace `rakkan-poc` |
+| Embedding | profile `L`: amplitude 1, no masking |
+| Detector and search budget | policy `L` (`wiener`, `t = 0`, no synchronization, at most 64 hypotheses), no scale search, `τ = 0`, no post-decode rejection, one format, **open** mode |
+| Image population `D` | the 40 real images of `datasets/wallpaper-pd-cc0/manifest.tsv` (each with its `png_sha256`) and the 100 synthetic images of `rakkan-eval --synthetic 100`, as used by the level runs ([levels](../contributing/results/2026-12-01-levels.md)), at 512 × 512 (the real images as prepared by `rakkan-prepare`, `datasets/wallpaper-pd-cc0/README.md`), read as a random sample of themselves. The real images were chosen by hand; `D` is not a target distribution |
+| Transformations `Q` | the 15 standard conditions of `rakkan-eval --level L` (none, two crops, two resizes as is and two restored, JPEG 95, 85, 75 and 50 in 4:2:0 and 4:4:4; JPEG encoded by `jpeg-encoder` 0.7.1 and decoded by `image` 0.25.10 (zune-jpeg 0.5.15), resizes by `image` 0.25.10 with `FilterType::Triangle`, as named in `crates/rakkan-eval/src/main.rs` and pinned in `Cargo.lock`) and the one unchanged trial per image of `--level L --flips`, unweighted; the unit of counting is the image (F-103) |
+| Per-ID criteria | `c_cs`: no whole-chip shift reads `m(x)` as another packet (counted, F-092). `c_sm`: smoothness of `p(x) ⊕ g` below 88 (counted, F-097). `c_FA`: `FA(x) ≤ ε_FA = U = 1 − 0.05^(1/140) ≈ 0.02117` (measured). `WI`, `AMB` at sub-chip phases and `MISS` are **not** criteria of this profile |
+| Set risks | open mode, `FW(S) ≤ ε_FW = U` (the same value). No set `WI` criterion |
+| Visibility | unspecified (PSNR is measured, about 53 dB; no floor) |
+| Runtime | unspecified |
+| Evidence `ℓ` | `c_cs`, `c_sm`: exact count over all 2³² IDs. `c_FA` and `FW`: the pooled one-sided 95 % zero-event bound of section 3, counted by image (`n = 140`), one statement for every ID and for `A` at once, so no multiplicity correction. No tuning and evaluation split: the thresholds come from the same records. All of it is **exploratory**: none of these records was preregistered for this profile |
+
+**What it gives.**
+- `F` = the 177,589 IDs that fail `c_cs` or `c_sm` (counted; the two sets are disjoint, and the union is counted directly in F-157).
+- `c_FA` passes for every other ID by the single pooled statement, and `FW(S) ≤ FW(A) ≤ U` for every `S`. So `E = A ∖ F`, `|E| = 2³² − 177,589`, and `S = E` is jointly valid at `ℓ`: `cap_E = |E|`.
+- `cap` lies in `[2³² − 177,589, 2³² − 177,589]`: the lower end is measured (95 %, exploratory), the upper end counted (`cap ≤ |NF|`). The ends coincide, but the lower end is not a count, so this is reported as an interval, not as an exact capacity. `b = 31`.
+
+**What it does not say.** Nothing about reading: without a `MISS` or sub-chip `WI` criterion, an ID in `E` may read badly or be misread at a sub-chip phase. Nothing for any image population, transformation, key or level other than the ones above. A stricter `ε_FA` makes `c_FA` `unknown` for every ID (`E = ∅`; section 4, "Baseline").
+
 ## 4. Joint validity and capacity
 
 **Set risks.** For an issued set `S ⊆ A`, in two acceptance modes.
@@ -311,6 +337,7 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 | C3: the registry-mode reads; closure of the 102 under partners | derived |
 | C3: the 102 split into 51 pairs | counted (F-157) |
 | The role of the application's lookup in open mode | assumed |
+| `poc-levels-L@1`: `\|E\| = 2³² − 177,589`, `cap` in `[2³² − 177,589, 2³² − 177,589]`, `b = 31` | counted (`F`) and measured (`c_FA`, `FW`; 95 %, exploratory), on that profile's `D` and `Q` only |
 
 ## 9. Not yet covered
 
@@ -318,4 +345,4 @@ This draft does not complete kamiazya/rakkan#36. Still needed:
 
 - **Primary sources.** The three-valued conjunction (strong Kleene logic), the Bonferroni and union-bound arguments, and the coding bounds named in section 4 (independence number, Hamming-type bounds under orbits) are used here without a cited primary source. Each needs its source, with the exact section, before the definitions are relied on.
 - **Confirmatory evidence.** No test of this document was preregistered. Confirmatory tests, independent baselines and negative controls are needed before any status here moves beyond its current kind; the pooled bound `U` of section 3 reuses an exploratory record.
-- **A named profile.** No concrete profile `name@1` is defined. At least one, with every field of section 3 filled (including thresholds, `D`, `Q` and `ℓ`), is needed before `cap` or `cap_E` can be reported for a current format (kamiazya/rakkan#37).
+- **A profile for a use.** `poc-levels-L@1` (section 3.1) describes the existing evidence and has no `MISS` or sub-chip `WI` criterion. A profile whose thresholds come from a use, with read criteria, is still needed before a capacity can be reported for that use (kamiazya/rakkan#37).
