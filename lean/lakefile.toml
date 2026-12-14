@@ -1,0 +1,41 @@
+# The Lean models and generators of rakkan's generated computations, copied from takakazu
+# (see README.md). They depend one way on takakazu's evidentc library, pinned to a commit and
+# fetched into .lake/packages; evidentc brings evident-std, which IntegerPrng imports.
+name = "rakkan-evident"
+defaultTargets = [
+  "IntegerPrng", "ChipWord", "TilePattern", "Crc16",
+  "gen-integer-prng", "gen-chip-word", "gen-tile-pattern", "gen-crc16",
+]
+
+[[require]]
+name = "evidentc"
+git = "https://github.com/kamiazya/takakazu"
+rev = "d4100d6863233e17c46a83a9a8a409f09d2988c4"
+
+[[lean_lib]]
+name = "IntegerPrng"
+
+[[lean_lib]]
+name = "ChipWord"
+
+[[lean_lib]]
+name = "TilePattern"
+
+[[lean_lib]]
+name = "Crc16"
+
+[[lean_exe]]
+name = "gen-integer-prng"
+root = "Generate.IntegerPrng"
+
+[[lean_exe]]
+name = "gen-chip-word"
+root = "Generate.ChipWord"
+
+[[lean_exe]]
+name = "gen-tile-pattern"
+root = "Generate.TilePattern"
+
+[[lean_exe]]
+name = "gen-crc16"
+root = "Generate.Crc16"
