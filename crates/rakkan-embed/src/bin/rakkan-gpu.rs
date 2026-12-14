@@ -22,7 +22,7 @@
 // Usage: rakkan-gpu [SHADER_DIR]
 //
 // SHADER_DIR (default: shaders/ of this crate) holds `embed.wesl` and `embed_masked.wesl`.
-// Each is linked with the wesl compiler through `evident_kernels::shaders::PACKAGE`, and the
+// Each is linked with the wesl compiler through `rakkan_kernels::shaders::PACKAGE`, and the
 // linked WGSL is passed to wgpu. The image sets are fixed and built here (see `cases` and
 // `masked_cases`).
 //
@@ -34,7 +34,7 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
-use evident_kernels::random::xorshift32::xorshift32_step;
+use rakkan_kernels::random::xorshift32::xorshift32_step;
 use rakkan_embed::{embed, embed_coded, embed_masked, Masking};
 use rakkan_format::{pattern_words, Channel, Code, Key, Level, Pattern};
 use wgpu::util::DeviceExt;
@@ -324,7 +324,7 @@ fn run_gpu(device: &wgpu::Device, queue: &wgpu::Queue, pipeline: &wgpu::ComputeP
 fn pipeline(device: &wgpu::Device, shaders: &Path, name: &str) -> wgpu::ComputePipeline {
     let entry = shaders.join(name);
     let mut options = wesl::CompileOptions::default();
-    options.dependencies = vec![&evident_kernels::shaders::PACKAGE];
+    options.dependencies = vec![&rakkan_kernels::shaders::PACKAGE];
     let wgsl = wesl::Compiler::new(options)
         .compile(&entry)
         .unwrap_or_else(|e| fail(format!("{}: wesl failed to link:\n{e}", entry.display())))

@@ -317,15 +317,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
-name = "evident-kernels"
-version = "0.0.1"
-source = "git+https://github.com/kamiazya/takakazu?rev=d4100d6863233e17c46a83a9a8a409f09d2988c4#d4100d6863233e17c46a83a9a8a409f09d2988c4"
-dependencies = [
- "wesl",
- "wesl-core",
-]
-
-[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -924,10 +915,10 @@ dependencies = [
 name = "rakkan-embed"
 version = "0.0.0-preview"
 dependencies = [
- "evident-kernels",
  "pollster",
  "rakkan-detect",
  "rakkan-format",
+ "rakkan-kernels",
  "wesl",
  "wgpu",
 ]
@@ -936,12 +927,12 @@ dependencies = [
 name = "rakkan-eval"
 version = "0.0.0-preview"
 dependencies = [
- "evident-kernels",
  "image",
  "jpeg-encoder",
  "rakkan-detect",
  "rakkan-embed",
  "rakkan-format",
+ "rakkan-kernels",
  "sha2",
 ]
 
@@ -949,8 +940,17 @@ dependencies = [
 name = "rakkan-format"
 version = "0.0.0-preview"
 dependencies = [
- "evident-kernels",
+ "rakkan-kernels",
  "sha2",
+]
+
+[[package]]
+name = "rakkan-kernels"
+version = "0.0.0-preview"
+dependencies = [
+ "naga",
+ "wesl",
+ "wesl-core",
 ]
 
 [[package]]

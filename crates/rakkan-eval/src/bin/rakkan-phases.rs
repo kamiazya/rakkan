@@ -111,7 +111,7 @@
 
 mod gf2;
 
-use evident_kernels::random::xorshift32::xorshift32_step;
+use rakkan_kernels::random::xorshift32::xorshift32_step;
 use gf2::{aliases, apply, columns, combinations, expand, id_span, mask, nearest_packet, perms, phase_risk, Basis, Perm, Span};
 use rakkan_detect::{smoothness, syndrome};
 use rakkan_format::{packet_coded, Code, TILE};
