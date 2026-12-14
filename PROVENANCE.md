@@ -44,6 +44,10 @@ SHA-256 of the generated files at the pinned commit:
 
 Every generated Rust and WESL file, and every manifest above, is unchanged from the previous pin (`7b452cb`): the twelve SHA-256 values are the same. The only change between the two commits is in the Lean sources of the generator (a lemma now taken from Lean core instead of a local copy). Compared with the pin before that (`5c73adf`), only the manifests differ: the wording of evidence (among it the Mesa and LLVM versions of the recorded lavapipe run) and, in `tile_pattern.json`, claims split by target (`_rust` and `_wesl`) and the proven claim `pixel_host_reference_loop`.
 
+## Lean models in `lean/`
+
+The Lean models and generators of the four kernels above are copied into `lean/` from takakazu commit `d4100d6863233e17c46a83a9a8a409f09d2988c4`, the commit the crate is pinned to: `experiments/integer-prng` (`IntegerPrng*`), `experiments/chip-word` (`ChipWord*`), `experiments/tile-pattern` (`TilePattern*`) and `experiments/crc16` (`Crc16*`), each with its `Axioms.lean` (now `lean/Axioms/<Model>.lean`) and its generator `Main.lean` (now `lean/Generate/<Model>.lean`). The files are unchanged; only these two paths moved. They are the source for a future in-repo crate; today rakkan still uses the Rust crate. `lean/check.sh`, run by the CI job `lean`, builds the proofs against takakazu's `evidentc` at the same commit, checks the axioms of their main theorems with the lists and rules of the source experiments, and compares the regenerated Rust modules, host helper, WESL modules and test vectors with the crate's files at the pinned commit (the manifests, `link_entry.wesl` and `tests.rs` are written by takakazu's crate assembly and are not compared). See `lean/README.md`.
+
 ## GPU embedding
 
 `crates/rakkan-embed/shaders/embed.wesl` is the embedding of `rakkan_embed::embed_coded` as a compute shader (with code 1 and the parameters of level `L`, the default `rakkan_embed::embed`; with code 0, `embed_with`). It is linked with the `wesl` compiler (`=0.6.0`) against the WESL package `evident_kernels::shaders::PACKAGE` of the same pinned commit and run with wgpu (`=30.0.2`, Vulkan backend).
