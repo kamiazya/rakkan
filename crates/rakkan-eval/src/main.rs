@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
-use evident_kernels::random::xorshift32::xorshift32_step;
+use rakkan_kernels::random::xorshift32::xorshift32_step;
 
 // PSNR and SSIM, shared with the research tool `rakkan-tiles`.
 mod quality;

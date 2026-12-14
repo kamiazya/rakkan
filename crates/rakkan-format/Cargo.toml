@@ -8,4 +8,4 @@ publish.workspace = true
 
 [dependencies]
 sha2 = "0.11"
-evident-kernels.workspace = true
+rakkan-kernels.workspace = true

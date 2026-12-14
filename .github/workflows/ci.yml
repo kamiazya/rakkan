@@ -2,8 +2,9 @@ name: ci
 
 # Build and tests (with the examples of the README and the docs), the output of the default
 # against its reference digests, the GPU embedding against the CPU on Mesa lavapipe, the Lean
-# models in lean/ (proofs, axioms, and their generated files against evident-kernels), the
-# REUSE check, and the licenses, sources and advisories of the dependencies.
+# models in lean/ (proofs, axioms, and their generated files against crates/rakkan-kernels
+# and takakazu's evident-kernels), the REUSE check, and the licenses, sources and advisories
+# of the dependencies.
 # The job `ci` fails unless every other job succeeded; it is the required status check.
 # No path filter, so that the required check always reports.
 on:
@@ -129,7 +130,8 @@ jobs:
         run: bash crates/rakkan-embed/run.sh
 
   # The proofs and axioms of the Lean models in lean/, and their generated files compared
-  # with the evident-kernels crate at the commit that Cargo.toml pins (lean/check.sh).
+  # with the committed crates/rakkan-kernels and with takakazu's evident-kernels crate at the
+  # commit that lean/ pins (lean/check.sh).
   lean:
     name: lean (proofs, axioms, generated files)
     runs-on: ubuntu-24.04

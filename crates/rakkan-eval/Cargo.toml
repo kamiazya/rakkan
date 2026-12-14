@@ -10,7 +10,7 @@ publish.workspace = true
 rakkan-format = { path = "../rakkan-format" }
 rakkan-detect = { path = "../rakkan-detect" }
 rakkan-embed = { path = "../rakkan-embed" }
-evident-kernels.workspace = true
+rakkan-kernels.workspace = true
 sha2 = "0.11"
 # Decoding (PNG, JPEG), PNG encoding and resampling.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

@@ -6,7 +6,7 @@ use rakkan_embed::{
     dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, embed_with, local_variance, masked_amplitude,
     texture_amplitudes, Masking,
 };
-use evident_kernels::image::tile_pattern::tile_pattern_masked_word;
+use rakkan_kernels::image::tile_pattern::tile_pattern_masked_word;
 use rakkan_format::{pattern_words, position, signs_coded, Channel, Code, Key, Pattern};
 
 /// SplitMix64, used only to draw test cases (independent of the code under test).

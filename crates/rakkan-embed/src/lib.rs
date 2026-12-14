@@ -23,7 +23,7 @@ pub mod docs_doctests {
     pub struct ReadDownscaledImages;
 }
 
-use evident_kernels::image::tile_pattern::tile_pattern_masked_pixel;
+use rakkan_kernels::image::tile_pattern::tile_pattern_masked_pixel;
 use rakkan_format::{
     pattern_words, position, signs, signs_coded, Channel, Code, Key, Level, Pattern,
 };

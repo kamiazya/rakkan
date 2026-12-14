@@ -1,0 +1,27 @@
+# The kernels that rakkan uses, generated from the Lean models in lean/ (see README.md and
+# PROVENANCE.md at the repository root). This manifest and the glue files listed in README.md
+# are written by hand; the other files are written by lean/generate-crate.sh, and the CI job
+# `lean` (lean/check.sh) fails when they differ from what the generators print.
+[package]
+name = "rakkan-kernels"
+version = "0.0.0-preview"
+description = "Kernels of the rakkan PoC watermark generated from Lean models, as Rust modules and as the WESL package rakkan_kernels"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# The MSRV of the wesl and wesl-core crates.
+rust-version = "1.97.1"
+
+[dependencies]
+# The types of the WESL package (StaticPackage), the version that wesl 0.6.0 uses.
+wesl-core = "=0.1.0"
+
+[dev-dependencies]
+# The tests link each WESL module with wesl and validate the result with naga; naga is the
+# version that wgpu 30.0.2 (rakkan-embed, feature gpu) uses.
+wesl = "=0.6.0"
+naga = { version = "=30.0.2", features = ["wgsl-in"] }
+
+[build-dependencies]
+# Packages src/shaders in build.rs.
+wesl = { version = "=0.6.0", features = ["package"] }
