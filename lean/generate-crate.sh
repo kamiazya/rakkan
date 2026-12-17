@@ -24,10 +24,10 @@ trap 'rm -rf "$tmp"' EXIT
 # the evidentc package that holds it, which must be at the revision pinned in check.sh, as
 # check.sh checks. A process over the bound stops this script before any file of the crate
 # is written.
-bound() { sed -n "s/^$1=\([0-9a-f][0-9a-f]*\)$/\1/p" "$here/check.sh"; }
+bound() { sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" "$here/check.sh"; }
 rss_kib=$(bound rss_kib)
 vm_kib=$(bound vm_kib)
-rev=$(bound rev)
+rev=$(sed -n 's/^rev=\([0-9a-f]\{40\}\)$/\1/p' "$here/check.sh")
 [ -n "$rss_kib" ] && [ -n "$vm_kib" ] || { echo "no memory bound in $here/check.sh" >&2; exit 1; }
 [ -n "$rev" ] || { echo "no pinned revision in $here/check.sh" >&2; exit 1; }
 export MALLOC_ARENA_MAX=2
