@@ -19,15 +19,21 @@ Lake into `.lake/packages`.
 
 `regenerate.sh` runs the generators with the commands of takakazu's crate assembly at that
 commit and writes the 15 files that come from these models (the Rust modules, the host helper,
-the WESL modules and the test vectors). `generate-crate.sh` builds the proofs and writes those
-files into `crates/rakkan-kernels`; commit the result. The other files of that crate
+the WESL modules and the test vectors). The unit test module at the end of three of the Rust
+modules is not printed by a generator; `regenerate.sh` reads it from the committed file, and
+reads nothing from takakazu but the `evidentc` library that the generators build against.
+`generate-crate.sh` builds the proofs and writes those files into `crates/rakkan-kernels`;
+commit the result. The other files of that crate
 (`Cargo.toml`, `build.rs`, `src/lib.rs`, the domain modules, `src/test_support.rs`, and each
 model's `tests.rs` and `link_entry.wesl`) are written by hand.
 
 `check.sh` (CI job `lean`) builds the proofs, checks the axioms of the main theorems with the
-same lists and rules as the source experiments, regenerates the 15 files and compares them
-with the files of takakazu's crate `evident-kernels` at that commit and with the committed
-files of `crates/rakkan-kernels`; any difference fails it. Neither the takakazu crate's
+same lists and rules as the source experiments (with takakazu's `scripts/check-axioms.py` at
+that commit, and, for the proven claims of the IntegerPrng manifest, with `claim_axioms.py`
+and its negative controls), regenerates the 15 files, compares their SHA-256 with
+`evident-kernels.sha256` (recorded from the same files of takakazu's crate `evident-kernels`
+at that commit) and compares the files with the committed files of `crates/rakkan-kernels`;
+any difference fails it. Neither the takakazu crate's
 manifests, `link_entry.wesl` and `tests.rs` files nor the hand-written files of
 `crates/rakkan-kernels` are compared.
 
