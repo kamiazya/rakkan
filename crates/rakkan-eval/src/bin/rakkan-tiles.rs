@@ -6446,7 +6446,10 @@ mod tests {
 
     /// `rect_points` with `L = [x, 0, 0, 1]` (`det L = x` exactly) and radius `2e-9`: the
     /// point (1, 0) when the determinant passes the check near its edge, nothing when it is
-    /// rejected. A NaN determinant is rejected.
+    /// rejected. A NaN determinant is rejected, but no input can tell whether the check or the
+    /// loops reject it: the index bounds `(radius · |row| / NaN) as i64` are 0 (a NaN casts
+    /// to 0), and the only index pair left, (0, 0), is skipped. So a check without the NaN
+    /// test returns the same empty list.
     #[test]
     fn rect_points_rejects_a_nan_or_tiny_determinant() {
         let points = |x: f64| rect_points([x, 0.0, 0.0, 1.0], 2e-9);
@@ -6519,7 +6522,10 @@ mod tests {
 
     /// The first check of `rect_refine`: the shorter vector's length `x` must be above 0.5
     /// (a NaN length is rejected). At the edge both sides give `None` (a vector this short
-    /// fails the later checks too), so the accepted side is shown by a whole lattice.
+    /// fails the later checks too), so the accepted side is shown by a whole lattice. No input
+    /// can tell whether this check rejects a NaN length: the length is NaN only when the
+    /// vector is, then the multiples `1..=(rad / NaN) as i64` are none (a NaN casts to 0), the
+    /// weight is 0 and the weight check returns `None` before the vector is used.
     #[test]
     fn rect_refine_rejects_a_nan_or_short_step() {
         let r = rect_lattice(1.0, 1.0);
@@ -6543,7 +6549,9 @@ mod tests {
 
     /// The second check: the weight `Σ w k²` of the shorter vector's peaks must be positive.
     /// NaN and −∞ peaks weigh 0; a +∞ peak passes it and makes the vector NaN, which then
-    /// finds no peaks; the smallest positive peak is accepted.
+    /// finds no peaks; the smallest positive peak is accepted. The weight is never NaN, so the
+    /// check's NaN test cannot be reached: each term is `max(v, 0) · k²` with `k ≥ 1`, in
+    /// `[0, ∞]` (`NaN.max(0) = 0`, and no `∞ · 0`), and a sum of such terms has no `∞ − ∞`.
     #[test]
     fn rect_refine_rejects_a_nan_or_zero_weight() {
         for a in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -0.0] {
@@ -6604,5 +6612,45 @@ mod tests {
                 "peak {b:e}"
             );
         }
+    }
+
+    /// A NaN determinant on the last pass of the third check, where nothing after it would
+    /// reject it (the collinearity and length checks are false for NaN): a fit that let it
+    /// through would return the NaN basis. In the test above the NaN comes on the first pass
+    /// and the next one finds no points, so it is also `None` without the check. Here, from
+    /// `L = [8, 0, 0, 12]` with radius 18 (one radius of the whole lattice, two passes), the
+    /// autocorrelation is 1 at (8, 0), (16, 0) and (−8, 11), (0, 11), (8, 11), `w` at (8, 10)
+    /// and 0 elsewhere. The first pass looks for the point (1, 1) at (8, 12), whose 3 × 3
+    /// misses (8, 10), and fits `L ≈ [8, 0, 0, 11]`; the second looks for it at (8, 11) and
+    /// finds `w`. For `w = +∞` every entry of the normal matrix is infinite and its
+    /// determinant `∞ · ∞ − ∞ · ∞` is NaN, which is rejected. For `w = 0` the fit is kept.
+    #[test]
+    fn rect_refine_rejects_a_nan_determinant_on_the_last_pass() {
+        let fit = |w: f64| {
+            let lag = 24i64;
+            let side = 2 * lag + 1;
+            let mut values = vec![0.0; (side * side) as usize];
+            let mut put =
+                |x: i64, y: i64, v: f64| values[((y + lag) * side + x + lag) as usize] = v;
+            put(8, 0, 1.0);
+            put(16, 0, 1.0);
+            for x in [-8, 0, 8] {
+                put(x, 11, 1.0);
+            }
+            put(8, 10, w);
+            let r = Autocorrelation {
+                max_lag: lag as usize,
+                values,
+            };
+            rect_refine(&r, [8.0, 0.0, 0.0, 12.0], 18.0)
+        };
+        let l = fit(0.0).expect("kept without the infinite peak");
+        assert!(
+            l.iter()
+                .zip([8.0, 0.0, 0.0, 11.0])
+                .all(|(x, y)| (x - y).abs() < 1e-9),
+            "{l:?}"
+        );
+        assert_eq!(fit(f64::INFINITY), None);
     }
 }

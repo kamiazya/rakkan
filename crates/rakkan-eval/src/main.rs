@@ -1001,6 +1001,8 @@ impl Geo {
                 let (jx, jy) = ((ix + 1).min(w as usize - 1), (iy + 1).min(h as usize - 1));
                 let (fx, fy) = (sx - ix as f64, sy - iy as f64);
                 let p = out.get_pixel_mut(x, y);
+                // `c` is the channel both of the four source pixels and of the output pixel.
+                #[allow(clippy::needless_range_loop)]
                 for c in 0..3 {
                     let top = px(ix, iy, c) * (1.0 - fx) + px(jx, iy, c) * fx;
                     let bottom = px(ix, jy, c) * (1.0 - fx) + px(jx, jy, c) * fx;
@@ -3832,6 +3834,8 @@ mod tests {
         let half = Geo::similar(0, 50).apply(&img);
         assert_eq!(half.dimensions(), (32, 32));
         for (x, y, p) in half.enumerate_pixels() {
+            // `ch` is the channel both of the four source pixels and of the output pixel.
+            #[allow(clippy::needless_range_loop)]
             for ch in 0..3 {
                 let sum: u32 = [(0, 0), (1, 0), (0, 1), (1, 1)]
                     .iter()
