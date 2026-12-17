@@ -6,7 +6,7 @@ use rakkan_embed::{
     dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, embed_with,
     local_variance, masked_amplitude, texture_amplitudes, Masking,
 };
-use rakkan_format::{pattern_words, position, signs_coded, Channel, Code, Key, Pattern};
+use rakkan_format::{pattern_words, position, signs_coded, Channel, Code, Key, Pattern, TILE};
 use rakkan_kernels::image::tile_pattern::tile_pattern_masked_word;
 
 /// SplitMix64, used only to draw test cases (independent of the code under test).
@@ -547,6 +547,70 @@ fn per_pixel_amplitudes_that_are_constant_give_the_uniform_embedding() {
                         channel.name()
                     );
                 }
+            }
+        }
+    }
+}
+
+/// The hand-written add and clamp of [`embed_amplitudes`] (`s_k · A` added in `i16`, clamped
+/// to `0..=255`, with `s` from `signs_coded` and `k` from `position`) equals the generated
+/// `tile_pattern_masked_pixel` that [`embed_coded`] runs, for every byte value, every
+/// amplitude 0 to 255 and both signs, exhaustively. The image is 256 × 8 pixels, pixel `(x, y)`
+/// is `(x, 255 − x, x)`, so every value is in every channel on all 8 rows of tile column
+/// `x mod 8`; the keys and IDs below give both signs in every tile column.
+#[test]
+fn per_pixel_add_and_clamp_equals_the_generated_pixel_function_exhaustively() {
+    let (w, h) = (256, 8);
+    let img: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            let x = (i % w) as u8;
+            [x, 255 - x, x]
+        })
+        .collect();
+    let cases = [
+        (Key::poc(), 0x1234_5678, Code::Parity),
+        (Key::poc(), 0, Code::Plain),
+        (
+            Key::from_seed(NonZeroU32::new(0xFFFF_FFFF).unwrap()),
+            u32::MAX,
+            Code::Parity,
+        ),
+    ];
+    let mut signs_by_column = [[false; 2]; TILE];
+    for (key, id, code) in &cases {
+        for (k, &s) in signs_coded(key, *id, *code).iter().enumerate() {
+            signs_by_column[k % TILE][(s > 0) as usize] = true;
+        }
+    }
+    assert_eq!(
+        signs_by_column, [[true; 2]; TILE],
+        "both signs in every tile column"
+    );
+    for (key, id, code) in &cases {
+        for channel in [Channel::Blue, Channel::Luma] {
+            let pattern = Pattern { chip: 1, channel };
+            for a in 0..=255u8 {
+                let mut hand = img.clone();
+                embed_amplitudes(
+                    key,
+                    *id,
+                    *code,
+                    &vec![a; w * h],
+                    pattern,
+                    &mut hand,
+                    w,
+                    h,
+                    3,
+                );
+                let mut generated = img.clone();
+                embed_coded(key, *id, *code, a, pattern, &mut generated, w, h, 3);
+                assert_eq!(
+                    hand,
+                    generated,
+                    "seed {:#x} id {id:#x} {code:?} {} A {a}",
+                    key.seed,
+                    channel.name()
+                );
             }
         }
     }

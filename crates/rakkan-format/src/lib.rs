@@ -392,6 +392,32 @@ mod tests {
         }
     }
 
+    /// The generated CRC equals the oracle at the boundaries: every 16-bit magic with the IDs
+    /// 0, 1, `2³¹ − 1`, `2³¹`, `2³² − 2` and `2³² − 1`, and every ID with one bit set or one
+    /// bit clear with the magics 0, [`MAGIC`] and `0xFFFF`.
+    #[test]
+    fn generated_crc_matches_oracle_at_the_boundaries() {
+        let check = |magic: u16, id: u32| {
+            let (m, i) = (magic.to_be_bytes(), id.to_be_bytes());
+            assert_eq!(
+                payload_crc(magic, id),
+                crc16_ccitt_false(&[m[0], m[1], i[0], i[1], i[2], i[3]]),
+                "magic {magic:#06x} id {id:#010x}"
+            );
+        };
+        for magic in 0..=u16::MAX {
+            for id in [0, 1, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFE, 0xFFFF_FFFF] {
+                check(magic, id);
+            }
+        }
+        for magic in [0, MAGIC, 0xFFFF] {
+            for i in 0..32 {
+                check(magic, 1 << i);
+                check(magic, !(1 << i));
+            }
+        }
+    }
+
     #[test]
     fn crc_payload_vectors() {
         for (id, crc) in [
