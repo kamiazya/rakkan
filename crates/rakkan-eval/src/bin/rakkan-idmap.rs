@@ -35,7 +35,10 @@ impl Table {
         assert!((1..=32).contains(&bits));
         excluded.sort_unstable();
         excluded.dedup();
-        assert!(excluded.last().is_none_or(|&e| u64::from(e) < 1 << bits), "excluded ID outside the universe");
+        assert!(
+            excluded.last().is_none_or(|&e| u64::from(e) < 1 << bits),
+            "excluded ID outside the universe"
+        );
         Table { bits, excluded }
     }
 
@@ -93,8 +96,20 @@ struct Perm {
 
 impl Perm {
     fn new(bits: u32, key: u32) -> Perm {
-        let shifts = if bits == 32 { (13, 17, 5) } else { (bits.div_ceil(3).max(1), (bits / 2).max(1), (bits / 5).max(1)) };
-        Perm { bits, key: key & mask_of(bits), shifts }
+        let shifts = if bits == 32 {
+            (13, 17, 5)
+        } else {
+            (
+                bits.div_ceil(3).max(1),
+                (bits / 2).max(1),
+                (bits / 5).max(1),
+            )
+        };
+        Perm {
+            bits,
+            key: key & mask_of(bits),
+            shifts,
+        }
     }
 
     fn forward(&self, mut x: u32) -> u32 {
@@ -219,7 +234,9 @@ fn ns(started: Instant, ops: u64) -> f64 {
 }
 
 fn main() {
-    let repeats: usize = std::env::args().nth(1).map_or(3, |a| a.parse().expect("REPEATS"));
+    let repeats: usize = std::env::args()
+        .nth(1)
+        .map_or(3, |a| a.parse().expect("REPEATS"));
     const OPS: u64 = 1_000_000;
     let two32 = (1u64 << 32) as f64;
     // Sizes of the excluded sets in `2026-12-04-smooth-packets.md`: at L the 102 IDs alone and
@@ -250,7 +267,10 @@ fn main() {
             let back: u64 = ps.iter().map(|&p| t.rank(p).unwrap()).sum();
             let rank_ns = ns(started, OPS);
             assert_eq!(back, ls.iter().sum::<u64>());
-            let steps: u64 = ps.iter().map(|&p| u64::from(walk(&t, p, |x| perm.forward(x)).1)).sum();
+            let steps: u64 = ps
+                .iter()
+                .map(|&p| u64::from(walk(&t, p, |x| perm.forward(x)).1))
+                .sum();
             let started = Instant::now();
             let qs: Vec<u32> = ls.iter().map(|&l| encode(&t, &perm, l).unwrap()).collect();
             let enc_ns = ns(started, OPS);
@@ -301,7 +321,9 @@ mod tests {
     }
 
     fn oracle(t: &Table) -> Vec<u32> {
-        (0..=t.mask()).filter(|p| t.excluded.binary_search(p).is_err()).collect()
+        (0..=t.mask())
+            .filter(|p| t.excluded.binary_search(p).is_err())
+            .collect()
     }
 
     #[test]
@@ -310,7 +332,13 @@ mod tests {
             let adm = oracle(&t);
             assert_eq!(adm.len() as u64, t.size());
             for (l, &p) in adm.iter().enumerate() {
-                assert_eq!(t.unrank(l as u64), Some(p), "unrank, bits {} excluded {}", t.bits, t.excluded.len());
+                assert_eq!(
+                    t.unrank(l as u64),
+                    Some(p),
+                    "unrank, bits {} excluded {}",
+                    t.bits,
+                    t.excluded.len()
+                );
                 assert_eq!(t.rank(p), Some(l as u64));
             }
             for p in 0..=t.mask() {
@@ -350,7 +378,9 @@ mod tests {
         for t in small_tables() {
             let perm = Perm::new(t.bits, 0x38);
             let adm = oracle(&t);
-            let mut image: Vec<u32> = (0..t.size()).map(|l| encode(&t, &perm, l).unwrap()).collect();
+            let mut image: Vec<u32> = (0..t.size())
+                .map(|l| encode(&t, &perm, l).unwrap())
+                .collect();
             for (l, &q) in image.iter().enumerate() {
                 assert_eq!(decode(&t, &perm, q), Some(l as u64));
             }
@@ -368,7 +398,10 @@ mod tests {
         let t = Table::new(32, random_excluded(32, 100_000, 9));
         let perm = Perm::new(32, 0x2026_1212);
         let mut s = 11;
-        for l in [0, 1, t.size() - 1].into_iter().chain((0..100_000).map(|_| splitmix(&mut s) % t.size())) {
+        for l in [0, 1, t.size() - 1]
+            .into_iter()
+            .chain((0..100_000).map(|_| splitmix(&mut s) % t.size()))
+        {
             let p = t.unrank(l).unwrap();
             assert!(t.issuable(p));
             assert_eq!(t.rank(p), Some(l));

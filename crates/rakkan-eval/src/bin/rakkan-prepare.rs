@@ -18,11 +18,16 @@ fn main() {
         eprintln!("usage: rakkan-prepare IN OUT.png [SIZE]");
         std::process::exit(2);
     }
-    let size: u32 = args.get(2).map_or(512, |s| s.parse().expect("SIZE must be a positive integer"));
-    let img = image::open(&args[0]).unwrap_or_else(|e| panic!("{}: {e}", args[0])).to_rgb8();
+    let size: u32 = args
+        .get(2)
+        .map_or(512, |s| s.parse().expect("SIZE must be a positive integer"));
+    let img = image::open(&args[0])
+        .unwrap_or_else(|e| panic!("{}: {e}", args[0]))
+        .to_rgb8();
     let (w, h) = img.dimensions();
     let s = w.min(h);
     let square = imageops::crop_imm(&img, (w - s) / 2, (h - s) / 2, s, s).to_image();
     let out = imageops::resize(&square, size, size, FilterType::Lanczos3);
-    out.save_with_format(&args[1], ImageFormat::Png).unwrap_or_else(|e| panic!("{}: {e}", args[1]));
+    out.save_with_format(&args[1], ImageFormat::Png)
+        .unwrap_or_else(|e| panic!("{}: {e}", args[1]));
 }

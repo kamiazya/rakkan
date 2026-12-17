@@ -97,13 +97,18 @@ mod gf2;
 #[path = "../quality.rs"]
 mod quality;
 
-use gf2::{aliases, apply, columns, ell, expand, id_span, mask, nearest_packet, phase_passes, phase_risk, s, s_lin, Perm, Span};
+use gf2::{
+    aliases, apply, columns, ell, expand, id_span, mask, nearest_packet, phase_passes, phase_risk,
+    s, s_lin, Perm, Span,
+};
 use image::imageops::{self, FilterType};
 use image::{ImageFormat, RgbImage};
 use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
 use rakkan_detect::{
-    drop_sublattices, estimate, estimate_homography, lattices, prefilter, resample, same_map, syndrome, vote_bases, warp, warp_homography, Autocorrelation, Decision, Decoder, Detection,
-    Estimate, Homography, LevelDetector, Passing, Prefilter, Spectrum, Sync as SyncParams, CORE_MIN_SCALE, IDENTITY,
+    drop_sublattices, estimate, estimate_homography, lattices, prefilter, resample, same_map,
+    syndrome, vote_bases, warp, warp_homography, Autocorrelation, Decision, Decoder, Detection,
+    Estimate, Homography, LevelDetector, Passing, Prefilter, Spectrum, Sync as SyncParams,
+    CORE_MIN_SCALE, IDENTITY,
 };
 use rakkan_format::{packet_coded, signs_coded, Channel, Code, Key, Level};
 use std::collections::BTreeMap;
@@ -115,7 +120,16 @@ use std::time::Instant;
 /// The seed of `rakkan-poc`, number 0 of the seed family (`docs/reference/formats.md`).
 const POC: u32 = 0xd597_6a94;
 /// The generators of the seed family (`docs/reference/formats.md`, "Seed family and registry").
-const FAMILY: [u32; 8] = [0xd02c_b81c, 0xa2cc_6aeb, 0xddb2_b943, 0x146b_19c0, 0xed3d_59d5, 0x8652_d53e, 0xab81_3350, 0x9cae_6756];
+const FAMILY: [u32; 8] = [
+    0xd02c_b81c,
+    0xa2cc_6aeb,
+    0xddb2_b943,
+    0x146b_19c0,
+    0xed3d_59d5,
+    0x8652_d53e,
+    0xab81_3350,
+    0x9cae_6756,
+];
 /// Start of the xorshift32 stream of IDs; not the evaluation seed of any other report.
 const ID_SEED: u32 = 0x2026_1205;
 /// Family members counted exactly in `algebra`.
@@ -123,7 +137,9 @@ const MEMBERS: usize = 8;
 
 /// The seed of family number `n`.
 fn family(n: usize) -> u32 {
-    (0..8).filter(|k| n >> k & 1 == 1).fold(POC, |a, k| a ^ FAMILY[k])
+    (0..8)
+        .filter(|k| n >> k & 1 == 1)
+        .fold(POC, |a, k| a ^ FAMILY[k])
 }
 
 fn key(seed: u32) -> Key {
@@ -151,7 +167,15 @@ const fn sh(w: usize, h: usize) -> Shape {
 }
 
 /// Every shape with 64 positions whose sides are powers of two.
-const SHAPES: [Shape; 7] = [sh(8, 8), sh(4, 16), sh(16, 4), sh(2, 32), sh(32, 2), sh(1, 64), sh(64, 1)];
+const SHAPES: [Shape; 7] = [
+    sh(8, 8),
+    sh(4, 16),
+    sh(16, 4),
+    sh(2, 32),
+    sh(32, 2),
+    sh(1, 64),
+    sh(64, 1),
+];
 /// The shapes embedded and read in `images` and `sync`.
 const IMAGE_SHAPES: [Shape; 5] = [sh(8, 8), sh(4, 16), sh(16, 4), sh(2, 32), sh(1, 64)];
 
@@ -220,12 +244,16 @@ fn phases(r: Shape) -> impl Iterator<Item = (usize, usize)> {
 
 /// All maps from reader `r` to mark `k`: `(g, dx, dy, classes)`.
 fn maps(r: Shape, k: Shape) -> Vec<(usize, usize, usize, [u64; 64])> {
-    (0..8).flat_map(|g| phases(r).map(move |(dx, dy)| (g, dx, dy, classes(r, k, g, dx, dy)))).collect()
+    (0..8)
+        .flat_map(|g| phases(r).map(move |(dx, dy)| (g, dx, dy, classes(r, k, g, dx, dy))))
+        .collect()
 }
 
 /// The classes as a permutation, if every class is one position.
 fn as_perm(c: &[u64; 64]) -> Option<Perm> {
-    c.iter().all(|m| m.count_ones() == 1).then(|| core::array::from_fn(|p| c[p].trailing_zeros() as usize))
+    c.iter()
+        .all(|m| m.count_ones() == 1)
+        .then(|| core::array::from_fn(|p| c[p].trailing_zeros() as usize))
 }
 
 /// Groups of the image's turns: as embedded, turned keeping the axes, axes swapped.
@@ -237,7 +265,11 @@ fn group(g: usize) -> usize {
     }
 }
 
-const GROUPS: [&str; 3] = ["as embedded (64 phases)", "mirrored or turned by 180° (3 × 64)", "axes swapped: turned by 90° or transposed (4 × 64)"];
+const GROUPS: [&str; 3] = [
+    "as embedded (64 phases)",
+    "mirrored or turned by 180° (3 × 64)",
+    "axes swapped: turned by 90° or transposed (4 × 64)",
+];
 
 // ---------------------------------------------------------------------------------------
 // Algebra
@@ -271,10 +303,15 @@ impl System {
                 basis.sort_by_key(|r| std::cmp::Reverse(r.0));
             }
         }
-        System { rank: basis.len() as u32, kernel }
+        System {
+            rank: basis.len() as u32,
+            kernel,
+        }
     }
     fn consistent(&self, rhs: u128) -> bool {
-        self.kernel.iter().all(|&c| (c & rhs).count_ones().is_multiple_of(2))
+        self.kernel
+            .iter()
+            .all(|&c| (c & rhs).count_ones().is_multiple_of(2))
     }
 }
 
@@ -318,7 +355,10 @@ impl Unanimous {
                 root[x.max(y)] = x.min(y);
             }
         }
-        let pairs: Vec<(usize, usize)> = (0..64).map(|j| (j, find(&mut root, j))).filter(|&(j, r)| j != r).collect();
+        let pairs: Vec<(usize, usize)> = (0..64)
+            .map(|j| (j, find(&mut root, j)))
+            .filter(|&(j, r)| j != r)
+            .collect();
         let rep: Perm = core::array::from_fn(|p| c[p].trailing_zeros() as usize);
         let cols: Vec<u32> = (0..32).map(|i| s_lin(apply(&rep, ell(1 << i)))).collect();
         let mut rows: Vec<u32> = pairs.iter().map(|&(j, r)| a[j] ^ a[r]).collect();
@@ -338,7 +378,10 @@ impl Unanimous {
         let v = s(apply(&self.rep, base) ^ ga);
         let n = self.pairs.len();
         let targets = std::iter::once(0).chain(all_cols.iter().copied().filter(|_| t >= 1));
-        targets.filter(|&target| self.system.consistent(rhs | ((target ^ v) as u128) << n)).count() as u64 * (1u64 << (32 - self.system.rank))
+        targets
+            .filter(|&target| self.system.consistent(rhs | ((target ^ v) as u128) << n))
+            .count() as u64
+            * (1u64 << (32 - self.system.rank))
     }
 }
 
@@ -386,20 +429,43 @@ fn algebra(sample: usize, threads: usize) {
     let fam: Vec<u32> = (0..MEMBERS).map(family).collect();
     let started = Instant::now();
     println!("# Tile shapes: algebra\n");
-    println!("Shapes: {}. Family members 0–{} (`docs/reference/formats.md`).\n", SHAPES.iter().map(|s| s.name()).collect::<Vec<_>>().join(", "), MEMBERS - 1);
+    println!(
+        "Shapes: {}. Family members 0–{} (`docs/reference/formats.md`).\n",
+        SHAPES
+            .iter()
+            .map(|s| s.name())
+            .collect::<Vec<_>>()
+            .join(", "),
+        MEMBERS - 1
+    );
 
     // 1. Structure.
     println!("## What a reader's phases read\n");
     println!("Per ordered pair (reader R, mark K) and image group: the number of maps (turn and phase) whose read is a permutation of the tile, and the class size m of the others (each reader position averages m mark positions).\n");
-    println!("| Reader R | Mark K | {} |\n|---|---|---|---|---|", GROUPS.join(" | "));
+    println!(
+        "| Reader R | Mark K | {} |\n|---|---|---|---|---|",
+        GROUPS.join(" | ")
+    );
     for &r in &SHAPES {
         for &k in &SHAPES {
             let mut cells = [String::new(), String::new(), String::new()];
             for (gi, cell) in cells.iter_mut().enumerate() {
-                let ms: Vec<_> = maps(r, k).into_iter().filter(|m| group(m.0) == gi).collect();
+                let ms: Vec<_> = maps(r, k)
+                    .into_iter()
+                    .filter(|m| group(m.0) == gi)
+                    .collect();
                 let perms = ms.iter().filter(|m| as_perm(&m.3).is_some()).count();
-                let sizes: std::collections::BTreeSet<u32> = ms.iter().map(|m| m.3[0].count_ones()).collect();
-                *cell = format!("{perms} of {} permutations; m = {}", ms.len(), sizes.iter().map(u32::to_string).collect::<Vec<_>>().join(", "));
+                let sizes: std::collections::BTreeSet<u32> =
+                    ms.iter().map(|m| m.3[0].count_ones()).collect();
+                *cell = format!(
+                    "{perms} of {} permutations; m = {}",
+                    ms.len(),
+                    sizes
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
             }
             println!("| {} | {} | {} |", r.name(), k.name(), cells.join(" | "));
         }
@@ -409,7 +475,9 @@ fn algebra(sample: usize, threads: usize) {
     println!("\n## IDs accepted for certain: exact counts over all 2³² IDs\n");
     println!("For each ordered pair of family members (reader seed a, mark seed b) of 0–{}, the number of the mark's 2³² IDs that the reader accepts, summed over the maps of the group: where the read is a permutation, through `gf2::aliases` (every image); where it averages, only the IDs whose signs are equal within every class (`Unanimous`), which every image then reads alike. The aligned tile (R = K, as embedded, the phase of the embedding) is listed apart. Ranges over the {} pairs a ≠ b, and over the {} pairs a = b (for R = K, the format's own reader: IDs read as another ID of the format; maps that read the embedded ID itself are not counted).\n", MEMBERS - 1, MEMBERS * (MEMBERS - 1), MEMBERS);
     println!("| Reader R | Mark K | t | aligned tile, a ≠ b | {} | a = b: {} |\n|---|---|---|---|---|---|---|---|---|---|", GROUPS.map(|g| format!("{g}, a ≠ b")).join(" | "), GROUPS.join(" | "));
-    let pairs: Vec<(usize, usize)> = (0..MEMBERS).flat_map(|i| (0..MEMBERS).map(move |j| (i, j))).collect();
+    let pairs: Vec<(usize, usize)> = (0..MEMBERS)
+        .flat_map(|i| (0..MEMBERS).map(move |j| (i, j)))
+        .collect();
     for &r in &SHAPES {
         for &k in &SHAPES {
             let ms = maps(r, k);
@@ -437,8 +505,14 @@ fn algebra(sample: usize, threads: usize) {
                                     // embedded ID itself (a mirror of a 2-wide tile is a shift)
                                     // reads right; only other IDs are counted.
                                     Ok((span, p)) => {
-                                        let own = if i == j && r == k { own_reads(p, ga, t, &a) } else { 0 };
-                                        ((aliases(span, p, ga, gb, t, &cols).len() as u64) << (32 - span.rank())) - own
+                                        let own = if i == j && r == k {
+                                            own_reads(p, ga, t, &a)
+                                        } else {
+                                            0
+                                        };
+                                        ((aliases(span, p, ga, gb, t, &cols).len() as u64)
+                                            << (32 - span.rank()))
+                                            - own
                                     }
                                     Err(u) => u.count(ga, gb, t, &cols),
                                 };
@@ -466,33 +540,62 @@ fn algebra(sample: usize, threads: usize) {
                 };
                 let cross = |x: usize| pairs[x].0 != pairs[x].1;
                 let same = |x: usize| pairs[x].0 == pairs[x].1;
-                let aligned = if r == k { range(&cross, &|x| res[x].1[t]) } else { "—".into() };
-                let cg: Vec<String> = (0..3).map(|gi| range(&cross, &|x| res[x].0[t][gi])).collect();
-                let sg: Vec<String> = (0..3).map(|gi| range(&same, &|x| res[x].0[t][gi])).collect();
-                println!("| {} | {} | {t} | {aligned} | {} | {} |", r.name(), k.name(), cg.join(" | "), sg.join(" | "));
+                let aligned = if r == k {
+                    range(&cross, &|x| res[x].1[t])
+                } else {
+                    "—".into()
+                };
+                let cg: Vec<String> = (0..3)
+                    .map(|gi| range(&cross, &|x| res[x].0[t][gi]))
+                    .collect();
+                let sg: Vec<String> = (0..3)
+                    .map(|gi| range(&same, &|x| res[x].0[t][gi]))
+                    .collect();
+                println!(
+                    "| {} | {} | {t} | {aligned} | {} | {} |",
+                    r.name(),
+                    k.name(),
+                    cg.join(" | "),
+                    sg.join(" | ")
+                );
             }
         }
     }
     eprintln!("exact counts: {:.0} s", started.elapsed().as_secs_f64());
 
     // 2b. Phases half a chip off the grid of chips (c ≥ 2).
-    println!("\n## Phases half a chip off: IDs read alike on every image, exact over all 2³² IDs\n");
+    println!(
+        "\n## Phases half a chip off: IDs read alike on every image, exact over all 2³² IDs\n"
+    );
     println!("At a phase half a chip off in x, a reader chip covers two neighbouring chips of the grid in equal parts, so reader position p averages the union of its classes at the whole-chip phases dx and dx + 1 (in y, dy and dy + 1; in both, the four). Counted as above for unanimous classes (`Unanimous`), summed over all 512 maps (turns and whole-chip phases). Pairs of different members a ≠ b, and a = b for R ≠ K; the format's own reader (R = K, a = b) is left out, as its reads there are mostly right.\n");
     println!("| Reader R | Mark K | t | half in x, a ≠ b | half in y, a ≠ b | half in both, a ≠ b | a = b, R ≠ K: x / y / both |\n|---|---|---|---|---|---|---|");
     for &r in &SHAPES {
         for &k in &SHAPES {
             let ms = maps(r, k);
-            let union = |c0: &[u64; 64], c1: [u64; 64]| -> [u64; 64] { core::array::from_fn(|p| c0[p] | c1[p]) };
+            let union = |c0: &[u64; 64], c1: [u64; 64]| -> [u64; 64] {
+                core::array::from_fn(|p| c0[p] | c1[p])
+            };
             let prepared: Vec<[Unanimous; 3]> = ms
                 .iter()
                 .map(|(g, dx, dy, c)| {
                     let x = union(c, classes(r, k, *g, dx + 1, *dy));
                     let y = union(c, classes(r, k, *g, *dx, dy + 1));
-                    let both = union(&union(&x, classes(r, k, *g, *dx, dy + 1)), classes(r, k, *g, dx + 1, dy + 1));
-                    [Unanimous::new(&x, &a), Unanimous::new(&y, &a), Unanimous::new(&both, &a)]
+                    let both = union(
+                        &union(&x, classes(r, k, *g, *dx, dy + 1)),
+                        classes(r, k, *g, dx + 1, dy + 1),
+                    );
+                    [
+                        Unanimous::new(&x, &a),
+                        Unanimous::new(&y, &a),
+                        Unanimous::new(&both, &a),
+                    ]
                 })
                 .collect();
-            let chosen: Vec<(usize, usize)> = pairs.iter().copied().filter(|&(i, j)| i != j || r != k).collect();
+            let chosen: Vec<(usize, usize)> = pairs
+                .iter()
+                .copied()
+                .filter(|&(i, j)| i != j || r != k)
+                .collect();
             let work = |chunk: &[(usize, usize)]| -> Vec<[[u64; 3]; 2]> {
                 chunk
                     .iter()
@@ -513,15 +616,32 @@ fn algebra(sample: usize, threads: usize) {
             let res = par_chunks(&chosen, threads, work);
             for t in 0..2 {
                 let range = |same: bool, h: usize| {
-                    let v: Vec<u64> = (0..chosen.len()).filter(|&x| (chosen[x].0 == chosen[x].1) == same).map(|x| res[x][t][h]).collect();
+                    let v: Vec<u64> = (0..chosen.len())
+                        .filter(|&x| (chosen[x].0 == chosen[x].1) == same)
+                        .map(|x| res[x][t][h])
+                        .collect();
                     match (v.iter().min(), v.iter().max()) {
                         (Some(lo), Some(hi)) if lo == hi => lo.to_string(),
                         (Some(lo), Some(hi)) => format!("{lo}–{hi}"),
                         _ => "—".into(),
                     }
                 };
-                let same = if r == k { "—".to_string() } else { (0..3).map(|h| range(true, h)).collect::<Vec<_>>().join(" / ") };
-                println!("| {} | {} | {t} | {} | {} | {} | {same} |", r.name(), k.name(), range(false, 0), range(false, 1), range(false, 2));
+                let same = if r == k {
+                    "—".to_string()
+                } else {
+                    (0..3)
+                        .map(|h| range(true, h))
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                };
+                println!(
+                    "| {} | {} | {t} | {} | {} | {} | {same} |",
+                    r.name(),
+                    k.name(),
+                    range(false, 0),
+                    range(false, 1),
+                    range(false, 2)
+                );
             }
         }
     }
@@ -530,7 +650,12 @@ fn algebra(sample: usize, threads: usize) {
     // 3. The model over a sample of IDs.
     println!("\n## Expected passes per trial under the strong/weak model ({sample} IDs)\n");
     println!("Mark seed b = member 1, reader seed a = member 0 (different seeds) or 1 (the same seed). For each sampled ID of the mark, the sum over the maps of the group of the expected number of packets the reader accepts (positions whose class sums to 0 read fair coins; `gf2::phase_passes`), averaged over the IDs; the largest per-ID sum; and the maps (summed over the IDs) whose whole model word, weak positions at the sign of the tile-mean term, is within t of a packet. For R = K and a = b, passes with the embedded ID are left out (`gf2::phase_risk`). Fair-coin value for comparison: N_t · 2⁻³² per map, 64 maps per group as embedded.\n");
-    println!("| Reader R | Mark K | a | t | {} |\n|---|---|---|---|---|---|---|", GROUPS.map(|g| format!("{g}: mean / largest / whole words")).join(" | "));
+    println!(
+        "| Reader R | Mark K | a | t | {} |\n|---|---|---|---|---|---|---|",
+        GROUPS
+            .map(|g| format!("{g}: mean / largest / whole words"))
+            .join(" | ")
+    );
     let mut x = ID_SEED;
     let ids: Vec<u32> = (0..sample).map(|_| xorshift(&mut x)).collect();
     let gb = mask(family(1));
@@ -552,11 +677,17 @@ fn algebra(sample: usize, threads: usize) {
                                 let (w, weak) = read_word(ga, wb, c);
                                 // For the format's own reader, passes with the embedded ID are
                                 // right reads and are left out.
-                                let own = (r == k && seed_a == 1).then(|| packet_coded(id, Code::Parity));
+                                let own =
+                                    (r == k && seed_a == 1).then(|| packet_coded(id, Code::Parity));
                                 for t in 0..2u32 {
                                     let o = &mut out[t as usize][group(*g)];
-                                    o.0 += own.map_or_else(|| phase_passes(w, weak, t, &cols), |p| phase_risk(w, weak, p, t, &cols));
-                                    o.1 += u64::from(nearest_packet(w, t, &cols).is_some_and(|p| Some(p) != own));
+                                    o.0 += own.map_or_else(
+                                        || phase_passes(w, weak, t, &cols),
+                                        |p| phase_risk(w, weak, p, t, &cols),
+                                    );
+                                    o.1 += u64::from(
+                                        nearest_packet(w, t, &cols).is_some_and(|p| Some(p) != own),
+                                    );
                                 }
                             }
                             out
@@ -567,13 +698,19 @@ fn algebra(sample: usize, threads: usize) {
                 for t in 0..2 {
                     let cells: Vec<String> = (0..3)
                         .map(|gi| {
-                            let mean = res.iter().map(|o| o[t][gi].0).sum::<f64>() / ids.len() as f64;
+                            let mean =
+                                res.iter().map(|o| o[t][gi].0).sum::<f64>() / ids.len() as f64;
                             let max = res.iter().map(|o| o[t][gi].0).fold(0.0, f64::max);
                             let whole: u64 = res.iter().map(|o| o[t][gi].1).sum();
                             format!("{mean:.2e} / {max:.2e} / {whole}")
                         })
                         .collect();
-                    println!("| {} | {} | {seed_a} | {t} | {} |", r.name(), k.name(), cells.join(" | "));
+                    println!(
+                        "| {} | {} | {seed_a} | {t} | {} |",
+                        r.name(),
+                        k.name(),
+                        cells.join(" | ")
+                    );
                 }
             }
         }
@@ -581,7 +718,11 @@ fn algebra(sample: usize, threads: usize) {
     eprintln!("total: {:.0} s", started.elapsed().as_secs_f64());
 }
 
-fn par_chunks<I: Sync, T: Send>(items: &[I], threads: usize, f: impl Fn(&[I]) -> Vec<T> + Sync) -> Vec<T> {
+fn par_chunks<I: Sync, T: Send>(
+    items: &[I],
+    threads: usize,
+    f: impl Fn(&[I]) -> Vec<T> + Sync,
+) -> Vec<T> {
     let chunk = items.len().div_ceil(threads.max(1)).max(1);
     std::thread::scope(|sc| {
         let hs: Vec<_> = items.chunks(chunk).map(|c| sc.spawn(|| f(c))).collect();
@@ -593,7 +734,15 @@ fn par_chunks<I: Sync, T: Send>(items: &[I], threads: usize, f: impl Fn(&[I]) ->
 // Embedding and detection with a tile of any shape
 
 /// `rakkan_embed::embed_level` with the tile of `shape`.
-fn embed(key: &Key, id: u32, shape: Shape, level: Level, pixels: &mut [u8], width: usize, height: usize) {
+fn embed(
+    key: &Key,
+    id: u32,
+    shape: Shape,
+    level: Level,
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+) {
     let chip = level.pattern().chip;
     let colours = match level.pattern().channel {
         Channel::Blue => 2..3,
@@ -625,7 +774,14 @@ enum Window {
 
 /// `rakkan_detect::prefilter` with `Prefilter::Wiener` over the window `[x − wx / 2, x + wx / 2)
 /// × [y − wy / 2, y + wy / 2)` of [`Window`], cut at the border.
-fn wiener(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, window: Window) -> Vec<f64> {
+fn wiener(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    shape: Shape,
+    window: Window,
+) -> Vec<f64> {
     let stride = width + 1;
     let mut s1 = vec![0f64; stride * (height + 1)];
     let mut s2 = vec![0f64; stride * (height + 1)];
@@ -639,7 +795,9 @@ fn wiener(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, 
             s2[(y + 1) * stride + x + 1] = s2[y * stride + x + 1] + r2;
         }
     }
-    let box_sum = |s: &[f64], x0: usize, y0: usize, x1: usize, y1: usize| s[y1 * stride + x1] - s[y0 * stride + x1] - s[y1 * stride + x0] + s[y0 * stride + x0];
+    let box_sum = |s: &[f64], x0: usize, y0: usize, x1: usize, y1: usize| {
+        s[y1 * stride + x1] - s[y0 * stride + x1] - s[y1 * stride + x0] + s[y0 * stride + x0]
+    };
     let (hx, hy) = match window {
         Window::Tiles => (shape.w.max(8) * chip / 2, shape.h.max(8) * chip / 2),
         Window::Square => (4 * chip, 4 * chip),
@@ -670,7 +828,13 @@ struct PhaseSums {
 
 /// The sums of every phase of a tile of `shape` (the key does not enter; every reader of the
 /// shape and every orientation that keeps it uses them).
-fn phase_sums(values: &[f64], width: usize, height: usize, chip: usize, shape: Shape) -> Vec<PhaseSums> {
+fn phase_sums(
+    values: &[f64],
+    width: usize,
+    height: usize,
+    chip: usize,
+    shape: Shape,
+) -> Vec<PhaseSums> {
     let block = (chip * chip) as f64;
     let mut out = Vec::new();
     let mut sums = Vec::new();
@@ -693,7 +857,13 @@ fn phase_sums(values: &[f64], width: usize, height: usize, chip: usize, shape: S
                 for px in 0..shape.w {
                     let nx = gw.saturating_sub(px) / shape.w;
                     let ny = gh.saturating_sub(py) / shape.h;
-                    let mut p = PhaseSums { dx: qx + chip * px, dy: qy + chip * py, n: nx * ny, sum: [0.0; 64], sq: [0.0; 64] };
+                    let mut p = PhaseSums {
+                        dx: qx + chip * px,
+                        dy: qy + chip * py,
+                        n: nx * ny,
+                        sum: [0.0; 64],
+                        sq: [0.0; 64],
+                    };
                     let mut tile = [0f64; 64];
                     for ty in 0..ny {
                         for tx in 0..nx {
@@ -747,7 +917,15 @@ fn orientation(g: usize, s: Shape) -> Perm {
 /// Decodes every phase of `sums` for `key` with bit `k` read at position `perm[k]`, and
 /// appends the hypotheses to `d` (as `search_tile_phases` of `rakkan-detect` with a
 /// decoder); the orientation of each passing hypothesis is pushed to `orients`.
-fn read(sums: &[PhaseSums], key: &Key, perm: &Perm, g: usize, decoder: &Decoder, d: &mut Detection, orients: &mut Vec<usize>) {
+fn read(
+    sums: &[PhaseSums],
+    key: &Key,
+    perm: &Perm,
+    g: usize,
+    decoder: &Decoder,
+    d: &mut Detection,
+    orients: &mut Vec<usize>,
+) {
     let mut hs = Vec::new();
     hyps(sums, perm, g, &mut hs);
     read_hyps(&hs, mask(key.seed.get()), decoder, d, orients);
@@ -776,7 +954,14 @@ fn hyps(sums: &[PhaseSums], perm: &Perm, g: usize, out: &mut Vec<Hyp>) {
             continue;
         }
         let nf = p.n as f64;
-        let mut h = Hyp { dx: p.dx, dy: p.dy, g, neg: 0, pos: 0, z: [0.0; 64] };
+        let mut h = Hyp {
+            dx: p.dx,
+            dy: p.dy,
+            g,
+            neg: 0,
+            pos: 0,
+            z: [0.0; 64],
+        };
         let ok = (0..64).all(|k| {
             let j = perm[k];
             let mean = p.sum[j] / nf;
@@ -811,8 +996,19 @@ fn read_hyps(hs: &[Hyp], g: u64, decoder: &Decoder, d: &mut Detection, orients: 
             d.magic_only += 1;
         }
         if let Some((codeword, flipped)) = decoder.decode(bits, &h.z) {
-            let z_min = (0..64).filter(|k| flipped >> (63 - k) & 1 == 0).map(|k| h.z[k]).fold(f64::INFINITY, f64::min);
-            d.passing.push(Passing { dx: h.dx, dy: h.dy, id: (codeword >> 16) as u32, z_min, scale: 1.0, corrected: flipped.count_ones(), map: IDENTITY });
+            let z_min = (0..64)
+                .filter(|k| flipped >> (63 - k) & 1 == 0)
+                .map(|k| h.z[k])
+                .fold(f64::INFINITY, f64::min);
+            d.passing.push(Passing {
+                dx: h.dx,
+                dy: h.dy,
+                id: (codeword >> 16) as u32,
+                z_min,
+                scale: 1.0,
+                corrected: flipped.count_ones(),
+                map: IDENTITY,
+            });
             orients.push(h.g);
         }
     }
@@ -881,7 +1077,15 @@ fn stretch(s: Shape) -> (f64, f64) {
 /// `(A', g')` is `(S⁻¹ A' S₀, S₀ g')`. For 8 × 8 nothing is resampled, so the maps are the
 /// library's. With `frame`, each map is then put in the tile's own frame ([`tile_frame`]).
 /// The key and the ID are not looked at.
-fn sync_maps(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, sync: &SyncParams, frame: bool) -> (Vec<[f64; 4]>, Option<Homography>) {
+fn sync_maps(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    shape: Shape,
+    sync: &SyncParams,
+    frame: bool,
+) -> (Vec<[f64; 4]>, Option<Homography>) {
     sync_maps_with(plane, width, height, chip, shape, sync, frame, false)
 }
 
@@ -889,9 +1093,21 @@ fn sync_maps(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shap
 /// is (in the tile's frame by construction) and only the homography comes from the stretched
 /// plane (put in the tile's frame if `frame`).
 #[allow(clippy::too_many_arguments)]
-fn sync_maps_with(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, sync: &SyncParams, frame: bool, direct: bool) -> (Vec<[f64; 4]>, Option<Homography>) {
+fn sync_maps_with(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    shape: Shape,
+    sync: &SyncParams,
+    frame: bool,
+    direct: bool,
+) -> (Vec<[f64; 4]>, Option<Homography>) {
     let (nx, ny) = stretch(shape);
-    let (sw, sh_) = (((width as f64 * nx).round() as usize).max(1), ((height as f64 * ny).round() as usize).max(1));
+    let (sw, sh_) = (
+        ((width as f64 * nx).round() as usize).max(1),
+        ((height as f64 * ny).round() as usize).max(1),
+    );
     let owned;
     let p = if (sw, sh_) == (width, height) {
         plane
@@ -903,7 +1119,14 @@ fn sync_maps_with(plane: &[u8], width: usize, height: usize, chip: usize, shape:
     let back = |m: [f64; 4]| from_stretched(m, (nx, ny), (ex, ey));
     let b0 = ((shape.w * chip) as f64, (shape.h * chip) as f64);
     let fix = |m: [f64; 4]| if frame { tile_frame(m, b0) } else { m };
-    let maps = if direct { rect_estimate(plane, width, height, chip, shape, sync) } else { estimate(p, sw, sh_, chip, sync).iter().map(|e| fix(back(e.map))).collect() };
+    let maps = if direct {
+        rect_estimate(plane, width, height, chip, shape, sync)
+    } else {
+        estimate(p, sw, sh_, chip, sync)
+            .iter()
+            .map(|e| fix(back(e.map)))
+            .collect()
+    };
     let hom = estimate_homography(p, sw, sh_, chip, sync).1.map(|h| {
         let a = back(h.a);
         let g = [h.g[0] * nx, h.g[1] * ny];
@@ -914,8 +1137,16 @@ fn sync_maps_with(plane: &[u8], width: usize, height: usize, chip: usize, shape:
         // `x ↦ H(V x)` with `V = A⁻¹ F`: Jacobian `F` at the centre, `g ↦ Vᵀ g`.
         let d = a[0] * a[3] - a[1] * a[2];
         let inv = [a[3] / d, -a[1] / d, -a[2] / d, a[0] / d];
-        let v = [inv[0] * f[0] + inv[1] * f[2], inv[0] * f[1] + inv[1] * f[3], inv[2] * f[0] + inv[3] * f[2], inv[2] * f[1] + inv[3] * f[3]];
-        Homography { a: f, g: [v[0] * g[0] + v[2] * g[1], v[1] * g[0] + v[3] * g[1]] }
+        let v = [
+            inv[0] * f[0] + inv[1] * f[2],
+            inv[0] * f[1] + inv[1] * f[3],
+            inv[2] * f[0] + inv[3] * f[2],
+            inv[2] * f[1] + inv[3] * f[3],
+        ];
+        Homography {
+            a: f,
+            g: [v[0] * g[0] + v[2] * g[1], v[1] * g[0] + v[3] * g[1]],
+        }
     });
     (maps, hom)
 }
@@ -926,7 +1157,12 @@ fn sync_maps_with(plane: &[u8], width: usize, height: usize, chip: usize, shape:
 /// With `S = S₀ = 8 D⁻¹`, `D = diag(w, h)`, this is `M = D M' D⁻¹`: `b'` is multiplied by
 /// `w / h` and `c'` by `h / w` (`docs/contributing/results/2026-12-05-rect-lattice.md`, section 1).
 fn from_stretched(m: [f64; 4], (nx, ny): (f64, f64), (ex, ey): (f64, f64)) -> [f64; 4] {
-    [m[0] * nx / ex, m[1] * ny / ex, m[2] * nx / ey, m[3] * ny / ey]
+    [
+        m[0] * nx / ex,
+        m[1] * ny / ex,
+        m[2] * nx / ey,
+        m[3] * ny / ey,
+    ]
 }
 
 /// The map `M` with its lattice `M · B₀ · Z²` (`B₀ = diag(b₀)`, the tile's sides in pixels)
@@ -960,7 +1196,10 @@ fn tile_frame(m: [f64; 4], b0: (f64, f64)) -> [f64; 4] {
                 continue;
             }
             let r = det.sqrt();
-            let dist = (c[0] / r - 1.0).powi(2) + (c[1] / r).powi(2) + (c[2] / r).powi(2) + (c[3] / r - 1.0).powi(2);
+            let dist = (c[0] / r - 1.0).powi(2)
+                + (c[1] / r).powi(2)
+                + (c[2] / r).powi(2)
+                + (c[3] / r - 1.0).powi(2);
             if best.is_none_or(|(_, d)| dist < d) {
                 best = Some((c, dist));
             }
@@ -970,8 +1209,16 @@ fn tile_frame(m: [f64; 4], b0: (f64, f64)) -> [f64; 4] {
     // The same lattice in another basis: the change of basis is an integer matrix; keep `m`
     // when it is the identity.
     let d = m[0] * m[3] - m[1] * m[2];
-    let w = [(m[3] * c[0] - m[1] * c[2]) / d, (m[3] * c[1] - m[1] * c[3]) / d, (m[0] * c[2] - m[2] * c[0]) / d, (m[0] * c[3] - m[2] * c[1]) / d];
-    if w.iter().zip([1.0, 0.0, 0.0, 1.0]).all(|(x, y)| (x - y).abs() < 1e-6) {
+    let w = [
+        (m[3] * c[0] - m[1] * c[2]) / d,
+        (m[3] * c[1] - m[1] * c[3]) / d,
+        (m[0] * c[2] - m[2] * c[0]) / d,
+        (m[0] * c[3] - m[2] * c[1]) / d,
+    ];
+    if w.iter()
+        .zip([1.0, 0.0, 0.0, 1.0])
+        .all(|(x, y)| (x - y).abs() < 1e-6)
+    {
         m
     } else {
         c
@@ -984,14 +1231,41 @@ fn tile_frame(m: [f64; 4], b0: (f64, f64)) -> [f64; 4] {
 /// record their map. Returns the phase sums of each searched plane (key-free, shared by the
 /// readers of the shape) with its map.
 #[allow(clippy::too_many_arguments)]
-fn sync_sums(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, window: Window, sync: &SyncParams, frame: bool) -> Vec<([f64; 4], Vec<PhaseSums>)> {
-    sums_under(plane, width, height, chip, shape, window, sync_maps(plane, width, height, chip, shape, sync, frame))
+fn sync_sums(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    shape: Shape,
+    window: Window,
+    sync: &SyncParams,
+    frame: bool,
+) -> Vec<([f64; 4], Vec<PhaseSums>)> {
+    sums_under(
+        plane,
+        width,
+        height,
+        chip,
+        shape,
+        window,
+        sync_maps(plane, width, height, chip, shape, sync, frame),
+    )
 }
 
 /// The phase sums of [`sync_sums`] under the given maps and homography.
 #[allow(clippy::too_many_arguments)]
-fn sums_under(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, window: Window, (maps, hom): (Vec<[f64; 4]>, Option<Homography>)) -> Vec<([f64; 4], Vec<PhaseSums>)> {
-    let sums = |p: &[u8], w: usize, h: usize| phase_sums(&wiener(p, w, h, chip, shape, window), w, h, chip, shape);
+fn sums_under(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    shape: Shape,
+    window: Window,
+    (maps, hom): (Vec<[f64; 4]>, Option<Homography>),
+) -> Vec<([f64; 4], Vec<PhaseSums>)> {
+    let sums = |p: &[u8], w: usize, h: usize| {
+        phase_sums(&wiener(p, w, h, chip, shape, window), w, h, chip, shape)
+    };
     let mut out = vec![(IDENTITY, sums(plane, width, height))];
     for m in maps {
         let (p, w, h) = warp(plane, width, height, m);
@@ -1007,11 +1281,24 @@ fn sums_under(plane: &[u8], width: usize, height: usize, chip: usize, shape: Sha
 
 /// Reads the sums of [`sync_sums`] for `key` with the tile as embedded, one detection per
 /// map absorbed in order (as the library pools them).
-fn sync_read(sums: &[([f64; 4], Vec<PhaseSums>)], key: &Key, shape: Shape, decoder: &Decoder) -> Detection {
+fn sync_read(
+    sums: &[([f64; 4], Vec<PhaseSums>)],
+    key: &Key,
+    shape: Shape,
+    decoder: &Decoder,
+) -> Detection {
     let mut d = Detection::empty();
     for (map, s) in sums {
         let mut one = Detection::empty();
-        read(s, key, &orientation(0, shape), 0, decoder, &mut one, &mut Vec::new());
+        read(
+            s,
+            key,
+            &orientation(0, shape),
+            0,
+            decoder,
+            &mut one,
+            &mut Vec::new(),
+        );
         d.absorb(one, |p| Passing { map: *map, ..p });
     }
     d
@@ -1052,14 +1339,20 @@ fn rect_points(l: [f64; 4], radius: f64) -> Vec<(f64, f64)> {
     if !(d.abs() > 1e-9) {
         return Vec::new();
     }
-    let (ri, rj) = ((radius * l[3].hypot(l[1]) / d.abs()) as i64, (radius * l[2].hypot(l[0]) / d.abs()) as i64);
+    let (ri, rj) = (
+        (radius * l[3].hypot(l[1]) / d.abs()) as i64,
+        (radius * l[2].hypot(l[0]) / d.abs()) as i64,
+    );
     let mut out = Vec::new();
     for j in 0..=rj {
         for i in -ri..=ri {
             if j == 0 && i <= 0 {
                 continue;
             }
-            let (x, y) = (l[0] * i as f64 + l[1] * j as f64, l[2] * i as f64 + l[3] * j as f64);
+            let (x, y) = (
+                l[0] * i as f64 + l[1] * j as f64,
+                l[2] * i as f64 + l[3] * j as f64,
+            );
             if x * x + y * y <= radius * radius {
                 out.push((i as f64, j as f64));
             }
@@ -1082,7 +1375,10 @@ fn interpolate(r: &Autocorrelation, x: f64, y: f64) -> Option<f64> {
 /// The library's score for the basis `L`: the mean of `r` at the lattice points within
 /// `radius` ([`rect_points`]).
 fn rect_score(r: &Autocorrelation, l: [f64; 4], radius: f64) -> f64 {
-    let v: Vec<f64> = rect_points(l, radius).iter().filter_map(|&(i, j)| interpolate(r, l[0] * i + l[1] * j, l[2] * i + l[3] * j)).collect();
+    let v: Vec<f64> = rect_points(l, radius)
+        .iter()
+        .filter_map(|&(i, j)| interpolate(r, l[0] * i + l[1] * j, l[2] * i + l[3] * j))
+        .collect();
     if v.is_empty() {
         f64::NEG_INFINITY
     } else {
@@ -1113,7 +1409,9 @@ fn rect_refine(r: &Autocorrelation, mut l: [f64; 4], radius: f64) -> Option<[f64
             let (mut sw, mut sx, mut sy) = (0f64, 0f64, 0f64);
             for k in 1..=(rad / len(a)) as i64 {
                 let k = k as f64;
-                let Some(((px, py), v)) = r.peak_near((k * a.0, k * a.1)) else { continue };
+                let Some(((px, py), v)) = r.peak_near((k * a.0, k * a.1)) else {
+                    continue;
+                };
                 let w = v.max(0.0);
                 sw += w * k * k;
                 sx += w * k * px;
@@ -1145,17 +1443,35 @@ fn rect_refine(r: &Autocorrelation, mut l: [f64; 4], radius: f64) -> Option<[f64
         for _ in 0..2 {
             let (mut snn, mut spn) = ([0f64; 4], [0f64; 4]);
             for (i, j) in rect_points(l, rad) {
-                let Some(((px, py), v)) = r.peak_near((l[0] * i + l[1] * j, l[2] * i + l[3] * j)) else { continue };
+                let Some(((px, py), v)) = r.peak_near((l[0] * i + l[1] * j, l[2] * i + l[3] * j))
+                else {
+                    continue;
+                };
                 let w = v.max(0.0);
-                snn = [snn[0] + w * i * i, snn[1] + w * i * j, snn[2] + w * j * i, snn[3] + w * j * j];
-                spn = [spn[0] + w * px * i, spn[1] + w * px * j, spn[2] + w * py * i, spn[3] + w * py * j];
+                snn = [
+                    snn[0] + w * i * i,
+                    snn[1] + w * i * j,
+                    snn[2] + w * j * i,
+                    snn[3] + w * j * j,
+                ];
+                spn = [
+                    spn[0] + w * px * i,
+                    spn[1] + w * px * j,
+                    spn[2] + w * py * i,
+                    spn[3] + w * py * j,
+                ];
             }
             let d = det2(snn);
             if !(d > 1e-12 * (snn[0] + snn[3]).powi(2)) {
                 return None;
             }
             let inv = [snn[3] / d, -snn[1] / d, -snn[2] / d, snn[0] / d];
-            l = [spn[0] * inv[0] + spn[1] * inv[2], spn[0] * inv[1] + spn[1] * inv[3], spn[2] * inv[0] + spn[3] * inv[2], spn[2] * inv[1] + spn[3] * inv[3]];
+            l = [
+                spn[0] * inv[0] + spn[1] * inv[2],
+                spn[0] * inv[1] + spn[1] * inv[3],
+                spn[2] * inv[0] + spn[3] * inv[2],
+                spn[2] * inv[1] + spn[3] * inv[3],
+            ];
             // A basis that the fit made nearly collinear (the pairs' rule of step 3) or shorter
             // than a pixel spans no tile lattice.
             let (u, v) = (col(l, 0), col(l, 1));
@@ -1234,17 +1550,38 @@ fn rect_coverage(spectrum: &Spectrum, l: [f64; 4], s: Shape) -> f64 {
 ///    best map of the range of section 15.
 ///
 /// The key and the ID are not looked at.
-fn rect_estimate(plane: &[u8], width: usize, height: usize, chip: usize, shape: Shape, sync: &SyncParams) -> Vec<[f64; 4]> {
+fn rect_estimate(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    shape: Shape,
+    sync: &SyncParams,
+) -> Vec<[f64; 4]> {
     if shape.w == shape.h {
-        return estimate(plane, width, height, chip, sync).iter().map(|e| e.map).collect();
+        return estimate(plane, width, height, chip, sync)
+            .iter()
+            .map(|e| e.map)
+            .collect();
     }
     let b0 = ((shape.w * chip) as f64, (shape.h * chip) as f64);
     let (short, long) = (b0.0.min(b0.1), b0.0.max(b0.1));
     let (ww, wh) = (width.min(sync.window), height.min(sync.window));
     let want = ((1.5 * sync.max_scale * long).ceil() as usize + 2).max(ww.min(wh) / 3);
     let period = (8 * chip) as f64;
-    let probe = SyncParams { candidates: 1, min_scale: f64::INFINITY, max_scale: (want as f64 - 2.5) / (1.5 * period), vote: false, dense: false, harmonic: true, windows: 0, ..*sync };
-    let Some(lat) = lattices(plane, width, height, chip, &probe) else { return Vec::new() };
+    let probe = SyncParams {
+        candidates: 1,
+        min_scale: f64::INFINITY,
+        max_scale: (want as f64 - 2.5) / (1.5 * period),
+        vote: false,
+        dense: false,
+        harmonic: true,
+        windows: 0,
+        ..*sync
+    };
+    let Some(lat) = lattices(plane, width, height, chip, &probe) else {
+        return Vec::new();
+    };
     let r = &lat.autocorrelation;
     let radius = r.max_lag as f64 - 2.0;
     let (s_lo, s_hi) = (sync.min_scale, sync.max_scale);
@@ -1261,7 +1598,11 @@ fn rect_estimate(plane: &[u8], width: usize, height: usize, chip: usize, shape: 
                 continue;
             }
             let v = r.at(dx, dy).expect("within the range");
-            if (-1..=1).flat_map(|j| (-1..=1).map(move |i| (i, j))).filter(|&p| p != (0, 0)).all(|(i, j)| r.at(dx + i, dy + j).is_some_and(|n| v > n)) {
+            if (-1..=1)
+                .flat_map(|j| (-1..=1).map(move |i| (i, j)))
+                .filter(|&p| p != (0, 0))
+                .all(|(i, j)| r.at(dx + i, dy + j).is_some_and(|n| v > n))
+            {
                 maxima.push((v, dx, dy));
             }
         }
@@ -1269,13 +1610,21 @@ fn rect_estimate(plane: &[u8], width: usize, height: usize, chip: usize, shape: 
     maxima.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
     let dist = |p: &(f64, i64, i64)| ((p.1 * p.1 + p.2 * p.2) as f64).sqrt();
     let annulus = |side: f64, take_all: Option<usize>| -> Vec<(f64, i64, i64)> {
-        let (lo, hi, core_lo) = (s_lo * side - 1.0, s_hi * side + 1.0, CORE_MIN_SCALE.max(s_lo) * side - 1.0);
+        let (lo, hi, core_lo) = (
+            s_lo * side - 1.0,
+            s_hi * side + 1.0,
+            CORE_MIN_SCALE.max(s_lo) * side - 1.0,
+        );
         let inside = maxima.iter().filter(|p| dist(p) >= lo && dist(p) <= hi);
         if let Some(n) = take_all {
             return inside.take(n).copied().collect();
         }
         let (core, below): (Vec<_>, Vec<_>) = inside.partition(|p| dist(p) >= core_lo);
-        core.into_iter().take(RECT_PEAKS).chain(below.into_iter().take(RECT_PEAKS)).copied().collect()
+        core.into_iter()
+            .take(RECT_PEAKS)
+            .chain(below.into_iter().take(RECT_PEAKS))
+            .copied()
+            .collect()
     };
     let (sp, lp) = (annulus(short, None), annulus(long, None));
     let same = |p: [f64; 4], q: [f64; 4]| same_map(to_map(p, b0), to_map(q, b0));
@@ -1294,7 +1643,10 @@ fn rect_estimate(plane: &[u8], width: usize, height: usize, chip: usize, shape: 
         rect_refine(r, to_basis(coarse, b0), radius)
             .map(|l| to_basis(tile_frame(to_map(l, b0), b0), b0))
             .filter(|&l| rect_in_range(l, b0, s_lo, s_hi))
-            .map(|l| Estimate { map: l, score: rect_score(r, l, radius) })
+            .map(|l| Estimate {
+                map: l,
+                score: rect_score(r, l, radius),
+            })
     };
     let mut found: Vec<Estimate> = Vec::new();
     let mut coarse_maps: Vec<[f64; 4]> = Vec::new();
@@ -1310,11 +1662,24 @@ fn rect_estimate(plane: &[u8], width: usize, height: usize, chip: usize, shape: 
         }
     }
     if sync.vote {
-        let vectors: Vec<_> = annulus(short, Some(RECT_VOTE_VECTORS)).into_iter().chain(annulus(long, Some(RECT_VOTE_VECTORS))).collect();
-        let points: Vec<_> = maxima.iter().filter(|p| p.0 > 0.0).take(RECT_VOTE_POINTS).copied().collect();
+        let vectors: Vec<_> = annulus(short, Some(RECT_VOTE_VECTORS))
+            .into_iter()
+            .chain(annulus(long, Some(RECT_VOTE_VECTORS)))
+            .collect();
+        let points: Vec<_> = maxima
+            .iter()
+            .filter(|p| p.0 > 0.0)
+            .take(RECT_VOTE_POINTS)
+            .copied()
+            .collect();
         let voted = vote_bases(&vectors, &points, 1.0, lo_all, radius);
         let near = |p: [f64; 4], q: [f64; 4]| p.iter().zip(&q).all(|(x, y)| (x - y).abs() < 0.02);
-        for coarse in voted.into_iter().map(|c| tile_frame(to_map(c, b0), b0)).filter(|c| !coarse_maps.iter().any(|d| near(*c, *d))).take(RECT_VOTED) {
+        for coarse in voted
+            .into_iter()
+            .map(|c| tile_frame(to_map(c, b0), b0))
+            .filter(|c| !coarse_maps.iter().any(|d| near(*c, *d)))
+            .take(RECT_VOTED)
+        {
             if let Some(e) = refine_in(coarse) {
                 if !found.iter().any(|f| same(f.map, e.map)) {
                     found.push(e);
@@ -1331,7 +1696,10 @@ fn rect_estimate(plane: &[u8], width: usize, height: usize, chip: usize, shape: 
                 let half = |v: (f64, f64)| (v.0 / 2.0, v.1 / 2.0);
                 let mid = half((b1.0 + b2.0, b1.1 + b2.1));
                 for (u, v) in [(half(b1), b2), (b1, half(b2)), (mid, b2)] {
-                    let Some(e) = refine_in(tile_frame(to_map([u.0, v.0, u.1, v.1], b0), b0)) else { continue };
+                    let Some(e) = refine_in(tile_frame(to_map([u.0, v.0, u.1, v.1], b0), b0))
+                    else {
+                        continue;
+                    };
                     if !found.iter().any(|f| same(f.map, e.map)) {
                         next.push(e.map);
                         found.push(e);
@@ -1341,22 +1709,42 @@ fn rect_estimate(plane: &[u8], width: usize, height: usize, chip: usize, shape: 
             queue = next;
         }
     }
-    found.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.map.partial_cmp(&b.map).unwrap_or(core::cmp::Ordering::Equal)));
+    found.sort_by(|a, b| {
+        b.score.total_cmp(&a.score).then(
+            a.map
+                .partial_cmp(&b.map)
+                .unwrap_or(core::cmp::Ordering::Equal),
+        )
+    });
     if sync.dense {
         found = drop_sublattices(found, sync.min_relative_score);
     }
     // Step 4, as the library's `select_by`.
-    let floor = found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
-    let mut eligible: Vec<Estimate> = found.iter().take_while(|e| e.score >= floor).copied().collect();
+    let floor = found
+        .first()
+        .map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0))
+        .max(sync.min_score);
+    let mut eligible: Vec<Estimate> = found
+        .iter()
+        .take_while(|e| e.score >= floor)
+        .copied()
+        .collect();
     if let (true, Some(spec)) = (sync.harmonic, &lat.spectrum) {
-        let mut keyed: Vec<(f64, usize, Estimate)> = eligible.iter().enumerate().map(|(i, e)| (rect_coverage(spec, e.map, shape), i, *e)).collect();
+        let mut keyed: Vec<(f64, usize, Estimate)> = eligible
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (rect_coverage(spec, e.map, shape), i, *e))
+            .collect();
         keyed.sort_by(|p, q| q.0.total_cmp(&p.0).then(p.1.cmp(&q.1)));
         eligible = keyed.into_iter().map(|k| k.2).collect();
     }
     let mut out: Vec<[f64; 4]> = Vec::new();
     for e in eligible {
         let m = to_map(e.map, b0);
-        if !same_map(m, IDENTITY) && !out.iter().any(|o| same_map(*o, m)) && out.len() < sync.candidates {
+        if !same_map(m, IDENTITY)
+            && !out.iter().any(|o| same_map(*o, m))
+            && out.len() < sync.candidates
+        {
             out.push(m);
         }
     }
@@ -1364,8 +1752,14 @@ fn rect_estimate(plane: &[u8], width: usize, height: usize, chip: usize, shape: 
         let core = |l: [f64; 4]| rect_in_range(l, b0, CORE_MIN_SCALE, s_hi);
         if !out.iter().any(|&m| core(to_basis(m, b0))) {
             let mut old = found.iter().filter(|e| core(e.map)).peekable();
-            let floor = old.peek().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
-            let reserved = old.take_while(|e| e.score >= floor).map(|e| to_map(e.map, b0)).find(|&m| !same_map(m, IDENTITY) && !out.iter().any(|o| same_map(*o, m)));
+            let floor = old
+                .peek()
+                .map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0))
+                .max(sync.min_score);
+            let reserved = old
+                .take_while(|e| e.score >= floor)
+                .map(|e| to_map(e.map, b0))
+                .find(|&m| !same_map(m, IDENTITY) && !out.iter().any(|o| same_map(*o, m)));
             if let Some(m) = reserved {
                 if out.len() == sync.candidates {
                     out.pop();
@@ -1444,9 +1838,21 @@ impl SyncCond {
         let (w, h) = (img.width() as usize, img.height() as usize);
         type Plane = (Vec<u8>, usize, usize);
         let per_plane = |f: &dyn Fn(&[u8]) -> Plane| {
-            let planes: Vec<_> = (0..3).map(|c| f(&img.as_raw().iter().skip(c).step_by(3).copied().collect::<Vec<u8>>())).collect();
+            let planes: Vec<_> = (0..3)
+                .map(|c| {
+                    f(&img
+                        .as_raw()
+                        .iter()
+                        .skip(c)
+                        .step_by(3)
+                        .copied()
+                        .collect::<Vec<u8>>())
+                })
+                .collect();
             let (ow, oh) = (planes[0].1, planes[0].2);
-            let raw = (0..ow * oh).flat_map(|i| planes.iter().map(move |p| p.0[i])).collect();
+            let raw = (0..ow * oh)
+                .flat_map(|i| planes.iter().map(move |p| p.0[i]))
+                .collect();
             RgbImage::from_raw(ow as u32, oh as u32, raw).unwrap()
         };
         match self {
@@ -1466,7 +1872,10 @@ impl SyncCond {
             SyncCond::Keystone(p) => {
                 // `1 + g_y y` is 1 at the centre row, `1 ± p / 200` at the top and bottom.
                 let gy = -(p as f64 / 100.0) / h as f64;
-                let hm = Homography { a: IDENTITY, g: [0.0, gy] };
+                let hm = Homography {
+                    a: IDENTITY,
+                    g: [0.0, gy],
+                };
                 per_plane(&|pl| warp_homography(pl, w, h, &hm).expect("a keystone fits"))
             }
             SyncCond::Down(p) => Cond::Resize(10 * p, 10 * p, false).apply(img),
@@ -1494,50 +1903,111 @@ struct SyncRead {
     oracle: Option<Decision>,
 }
 
-fn sync_images(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, frame: bool, focus: Option<&[Shape]>) {
+fn sync_images(
+    dir: &Path,
+    out: &Path,
+    ids_per_image: usize,
+    threads: usize,
+    frame: bool,
+    focus: Option<&[Shape]>,
+) {
     let files = png_list(dir);
     std::fs::create_dir_all(out).unwrap();
     let mut x = ID_SEED;
-    let jobs: Vec<(usize, PathBuf, Vec<u32>)> = files.iter().enumerate().map(|(i, f)| (i, f.clone(), (0..ids_per_image).map(|_| xorshift(&mut x)).collect())).collect();
+    let jobs: Vec<(usize, PathBuf, Vec<u32>)> = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            (
+                i,
+                f.clone(),
+                (0..ids_per_image).map(|_| xorshift(&mut x)).collect(),
+            )
+        })
+        .collect();
     let started = Instant::now();
     let level = Level::H;
     let chip = level.pattern().chip;
-    let sync = LevelDetector::new(level).sync.expect("level H synchronizes");
+    let sync = LevelDetector::new(level)
+        .sync
+        .expect("level H synchronizes");
     let decoder = Decoder::new(level.code(), level.max_errors());
     let mark_key = key(family(1));
-    type Out = (Vec<SyncRead>, Vec<(Shape, f64)>, Vec<(Level, Shape, f64, f64)>);
+    type Out = (
+        Vec<SyncRead>,
+        Vec<(Shape, f64)>,
+        Vec<(Level, Shape, f64, f64)>,
+    );
     let work = |chunk: &[(usize, PathBuf, Vec<u32>)]| -> Vec<Out> {
         chunk
             .iter()
             .map(|(i, f, ids)| {
-                let img = image::open(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())).to_rgb8();
+                let img = image::open(f)
+                    .unwrap_or_else(|e| panic!("{}: {e}", f.display()))
+                    .to_rgb8();
                 let (w, h) = (img.width() as usize, img.height() as usize);
                 let (mut reads, mut times, mut quality) = (Vec::new(), Vec::new(), Vec::new());
-                let one = |src: &RgbImage, id: Option<u32>, mark: Option<Shape>, reads: &mut Vec<SyncRead>, times: &mut Vec<(Shape, f64)>| {
+                let one = |src: &RgbImage,
+                           id: Option<u32>,
+                           mark: Option<Shape>,
+                           reads: &mut Vec<SyncRead>,
+                           times: &mut Vec<(Shape, f64)>| {
                     for (c, cond) in SYNC_CONDS.iter().enumerate() {
                         let t = cond.apply(src);
                         let (tw, th) = (t.width() as usize, t.height() as usize);
                         let plane = level.pattern().channel.plane(t.as_raw(), 3);
-                        let readers: Vec<Shape> = IMAGE_SHAPES.iter().copied().filter(|&r| if focus.is_some() { mark == Some(r) } else { mark.is_none() || mark == Some(r) || cond.cross() }).collect();
+                        let readers: Vec<Shape> = IMAGE_SHAPES
+                            .iter()
+                            .copied()
+                            .filter(|&r| {
+                                if focus.is_some() {
+                                    mark == Some(r)
+                                } else {
+                                    mark.is_none() || mark == Some(r) || cond.cross()
+                                }
+                            })
+                            .collect();
                         for r in readers {
                             let t0 = Instant::now();
-                            let sums = sync_sums(&plane, tw, th, chip, r, Window::Square, &sync, frame);
+                            let sums =
+                                sync_sums(&plane, tw, th, chip, r, Window::Square, &sync, frame);
                             times.push((r, t0.elapsed().as_secs_f64()));
                             for seed in [0usize, 1] {
                                 // Unmarked: the reader of member 1; marked: member 1's own
                                 // reader, and on the cross conditions every other reader.
-                                if seed == 0 && (mark.is_none() || !cond.cross() || focus.is_some()) {
+                                if seed == 0 && (mark.is_none() || !cond.cross() || focus.is_some())
+                                {
                                     continue;
                                 }
                                 let d = sync_read(&sums, &key(family(seed)), r, &decoder);
                                 let truth = cond.true_map().filter(|_| focus.is_some());
-                                let largest = |d: &[f64; 4]| d.iter().fold(0.0, |a: f64, x| a.max(x.abs()));
-                                let map_err = truth.map(|m| sums.iter().map(|(e, _)| core::array::from_fn(|j| e[j] - m[j])).min_by(|a, b| largest(a).total_cmp(&largest(b))).expect("the plane as it is"));
+                                let largest =
+                                    |d: &[f64; 4]| d.iter().fold(0.0, |a: f64, x| a.max(x.abs()));
+                                let map_err = truth.map(|m| {
+                                    sums.iter()
+                                        .map(|(e, _)| core::array::from_fn(|j| e[j] - m[j]))
+                                        .min_by(|a, b| largest(a).total_cmp(&largest(b)))
+                                        .expect("the plane as it is")
+                                });
                                 let oracle = truth.map(|m| {
                                     let (p, pw, ph) = warp(&plane, tw, th, m);
-                                    let s = phase_sums(&wiener(&p, pw, ph, chip, r, Window::Square), pw, ph, chip, r);
+                                    let s = phase_sums(
+                                        &wiener(&p, pw, ph, chip, r, Window::Square),
+                                        pw,
+                                        ph,
+                                        chip,
+                                        r,
+                                    );
                                     let mut od = Detection::empty();
-                                    read(&s, &key(family(seed)), &orientation(0, r), 0, &decoder, &mut od, &mut Vec::new());
+                                    read(
+                                        &s,
+                                        &key(family(seed)),
+                                        &orientation(0, r),
+                                        0,
+                                        &decoder,
+                                        &mut od,
+                                        &mut Vec::new(),
+                                    );
                                     od.decide(0.0)
                                 });
                                 reads.push(SyncRead {
@@ -1565,7 +2035,12 @@ fn sync_images(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, fra
                     for &shape in focus.unwrap_or(&IMAGE_SHAPES) {
                         let mut marked = img.clone();
                         embed(&mark_key, id, shape, level, &mut marked, w, h);
-                        quality.push((level, shape, quality::psnr(&img, &marked), quality::ssim(&img, &marked)));
+                        quality.push((
+                            level,
+                            shape,
+                            quality::psnr(&img, &marked),
+                            quality::ssim(&img, &marked),
+                        ));
                         one(&marked, Some(id), Some(shape), &mut reads, &mut times);
                     }
                 }
@@ -1611,14 +2086,27 @@ fn sync_images(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, fra
     let mut o = String::new();
     let _ = writeln!(o, "# Tile shapes: level H on images\n\n{} images, {ids_per_image} IDs each, mark seed: family member 1. Prefilter window: Square. Maps in the tile's frame: {frame}. Threshold τ = 0.\n", files.len());
     quality_table(&mut o, &quality, &[Level::H]);
-    let _ = writeln!(o, "\n## The format's own reader: right IDs read (wrong IDs, unknown) of the marked trials\n");
-    let _ = writeln!(o, "| Condition | n | {} |\n|---|---|{}", IMAGE_SHAPES.map(|s| s.name()).join(" | "), "---|".repeat(IMAGE_SHAPES.len()));
+    let _ = writeln!(
+        o,
+        "\n## The format's own reader: right IDs read (wrong IDs, unknown) of the marked trials\n"
+    );
+    let _ = writeln!(
+        o,
+        "| Condition | n | {} |\n|---|---|{}",
+        IMAGE_SHAPES.map(|s| s.name()).join(" | "),
+        "---|".repeat(IMAGE_SHAPES.len())
+    );
     for (c, cond) in SYNC_CONDS.iter().enumerate() {
         let mut n = 0;
         let cells: Vec<String> = IMAGE_SHAPES
             .iter()
             .map(|&s| {
-                let rs: Vec<&SyncRead> = reads.iter().filter(|r| r.cond == c && r.mark == Some(s) && r.reader == s && r.reader_seed == 1).collect();
+                let rs: Vec<&SyncRead> = reads
+                    .iter()
+                    .filter(|r| {
+                        r.cond == c && r.mark == Some(s) && r.reader == s && r.reader_seed == 1
+                    })
+                    .collect();
                 n = rs.len();
                 cell(rs.iter().map(|r| (r.decision, r.id)))
             })
@@ -1632,23 +2120,52 @@ fn sync_images(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, fra
                 if k == Some(r) && seed == 1 {
                     continue;
                 }
-                let rs: Vec<&SyncRead> = reads.iter().filter(|x| x.mark == k && x.reader == r && x.reader_seed == seed).collect();
+                let rs: Vec<&SyncRead> = reads
+                    .iter()
+                    .filter(|x| x.mark == k && x.reader == r && x.reader_seed == seed)
+                    .collect();
                 if rs.is_empty() {
                     continue;
                 }
-                let det = rs.iter().filter(|x| matches!(x.decision, Decision::Detected(_))).count();
-                let unk = rs.iter().filter(|x| x.decision == Decision::Unknown).count();
+                let det = rs
+                    .iter()
+                    .filter(|x| matches!(x.decision, Decision::Detected(_)))
+                    .count();
+                let unk = rs
+                    .iter()
+                    .filter(|x| x.decision == Decision::Unknown)
+                    .count();
                 let maps = rs.iter().map(|x| x.maps).sum::<usize>() as f64 / rs.len() as f64;
                 let pmin = rs.iter().map(|x| x.p_value).fold(1.0, f64::min);
-                let _ = writeln!(o, "| {} | {} | {seed} | {} | {det} | {unk} | {maps:.2} | {pmin:.2e} |", k.map_or("none".into(), |s| s.name()), r.name(), rs.len());
+                let _ = writeln!(
+                    o,
+                    "| {} | {} | {seed} | {} | {det} | {unk} | {maps:.2} | {pmin:.2e} |",
+                    k.map_or("none".into(), |s| s.name()),
+                    r.name(),
+                    rs.len()
+                );
             }
         }
     }
-    let _ = writeln!(o, "\nConditions read by the other formats' readers: {}.\n", SYNC_CONDS.iter().filter(|c| c.cross()).map(|c| c.name()).collect::<Vec<_>>().join(", "));
+    let _ = writeln!(
+        o,
+        "\nConditions read by the other formats' readers: {}.\n",
+        SYNC_CONDS
+            .iter()
+            .filter(|c| c.cross())
+            .map(|c| c.name())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     let _ = writeln!(o, "## Time (one thread): estimate, resampling and phase sums of one reader shape\n\n| Shape | ms, mean |\n|---|---|");
     for &s in &IMAGE_SHAPES {
         let t: Vec<f64> = times.iter().filter(|t| t.0 == s).map(|t| t.1).collect();
-        let _ = writeln!(o, "| {} | {:.0} |", s.name(), 1e3 * t.iter().sum::<f64>() / t.len().max(1) as f64);
+        let _ = writeln!(
+            o,
+            "| {} | {:.0} |",
+            s.name(),
+            1e3 * t.iter().sum::<f64>() / t.len().max(1) as f64
+        );
     }
     std::fs::write(out.join("summary.md"), &o).unwrap();
     print!("{o}");
@@ -1657,15 +2174,36 @@ fn sync_images(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, fra
 
 /// The summary of a `sync` run with a focus: the paired comparison of the shapes, and the
 /// diagnosis of each shape's reads by the condition's map.
-fn sync_focus_summary(reads: &[SyncRead], n_images: usize, ids: usize, frame: bool, shapes: &[Shape]) -> String {
+fn sync_focus_summary(
+    reads: &[SyncRead],
+    n_images: usize,
+    ids: usize,
+    frame: bool,
+    shapes: &[Shape],
+) -> String {
     let mut o = format!("# Tile shapes: level H, the format's own reader\n\n{n_images} images, {ids} IDs each, mark seed: family member 1. Maps in the tile's frame: {frame}. Threshold τ = 0.\n\n");
-    let trials: Vec<OwnTrial> = reads.iter().map(|r| ("H".to_string(), SYNC_CONDS[r.cond].name(), r.reader, r.image, r.id.unwrap(), r.decision)).collect();
+    let trials: Vec<OwnTrial> = reads
+        .iter()
+        .map(|r| {
+            (
+                "H".to_string(),
+                SYNC_CONDS[r.cond].name(),
+                r.reader,
+                r.image,
+                r.id.unwrap(),
+                r.decision,
+            )
+        })
+        .collect();
     let conds: Vec<String> = SYNC_CONDS.iter().map(|c| c.name()).collect();
     o.push_str(&paired(&trials, "H", &conds, shapes));
     let _ = writeln!(o, "## Diagnosis by the condition's map\n\nMap error: the largest entry difference between the condition's map and the nearest searched map (the identity included); per entry `[a, b, c, d]` (a point x of the image as embedded lies at `(a x + b y, c x + d y)`), the median absolute difference. Oracle: the read with the condition's map in place of the estimate.\n\n| Condition | Shape | n | Right | Planes searched, mean | Map error, median | Per entry, median | Error < 0.01 | Oracle right | Lost, oracle right | Lost, oracle not right | Right, oracle not right |\n|---|---|---|---|---|---|---|---|---|---|---|---|");
     for (c, cond) in SYNC_CONDS.iter().enumerate() {
         for &s in shapes {
-            let rs: Vec<&SyncRead> = reads.iter().filter(|r| r.cond == c && r.reader == s).collect();
+            let rs: Vec<&SyncRead> = reads
+                .iter()
+                .filter(|r| r.cond == c && r.reader == s)
+                .collect();
             let ok = |d: Decision, r: &SyncRead| d == Decision::Detected(r.id.unwrap());
             let right = rs.iter().filter(|r| ok(r.decision, r)).count();
             let planes = rs.iter().map(|r| r.maps as f64).sum::<f64>() / rs.len().max(1) as f64;
@@ -1674,17 +2212,41 @@ fn sync_focus_summary(reads: &[SyncRead], n_images: usize, ids: usize, frame: bo
                 v[v.len() / 2]
             };
             let (err, entries, small, orc, lost_o, lost_n, only) = if cond.true_map().is_some() {
-                let e: Vec<f64> = rs.iter().map(|r| r.map_err.unwrap().iter().fold(0.0, |a: f64, x| a.max(x.abs()))).collect();
-                let per: Vec<String> = (0..4).map(|j| format!("{:.4}", median(rs.iter().map(|r| r.map_err.unwrap()[j].abs()).collect()))).collect();
+                let e: Vec<f64> = rs
+                    .iter()
+                    .map(|r| {
+                        r.map_err
+                            .unwrap()
+                            .iter()
+                            .fold(0.0, |a: f64, x| a.max(x.abs()))
+                    })
+                    .collect();
+                let per: Vec<String> = (0..4)
+                    .map(|j| {
+                        format!(
+                            "{:.4}",
+                            median(rs.iter().map(|r| r.map_err.unwrap()[j].abs()).collect())
+                        )
+                    })
+                    .collect();
                 let orc = |r: &&&SyncRead| ok(r.oracle.unwrap(), r);
                 (
                     format!("{:.4}", median(e.clone())),
                     per.join(", "),
                     e.iter().filter(|&&x| x < 0.01).count().to_string(),
                     rs.iter().filter(orc).count().to_string(),
-                    rs.iter().filter(|r| !ok(r.decision, r) && orc(r)).count().to_string(),
-                    rs.iter().filter(|r| !ok(r.decision, r) && !orc(r)).count().to_string(),
-                    rs.iter().filter(|r| ok(r.decision, r) && !orc(r)).count().to_string(),
+                    rs.iter()
+                        .filter(|r| !ok(r.decision, r) && orc(r))
+                        .count()
+                        .to_string(),
+                    rs.iter()
+                        .filter(|r| !ok(r.decision, r) && !orc(r))
+                        .count()
+                        .to_string(),
+                    rs.iter()
+                        .filter(|r| ok(r.decision, r) && !orc(r))
+                        .count()
+                        .to_string(),
                 )
             } else {
                 let d = || "—".to_string();
@@ -1723,7 +2285,15 @@ const RECT_ROTATIONS: [usize; 6] = [10, 11, 12, 13, 14, 15];
 
 /// Whether `rect` reads the unmarked images under condition `c`.
 fn rect_unmarked(c: SyncCond) -> bool {
-    matches!(c, SyncCond::None | SyncCond::Jpeg(_) | SyncCond::Rotate(5, false) | SyncCond::Rotate(-15, false) | SyncCond::Rotate(20, false) | SyncCond::Down(50))
+    matches!(
+        c,
+        SyncCond::None
+            | SyncCond::Jpeg(_)
+            | SyncCond::Rotate(5, false)
+            | SyncCond::Rotate(-15, false)
+            | SyncCond::Rotate(20, false)
+            | SyncCond::Down(50)
+    )
 }
 
 /// How the global maps of level `H` are estimated in `rect`: the library's estimate (the
@@ -1778,18 +2348,32 @@ fn rect(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, shapes: &[
     let files = png_list(dir);
     std::fs::create_dir_all(out).unwrap();
     let mut x = ID_SEED;
-    let jobs: Vec<(usize, PathBuf, Vec<u32>)> = files.iter().enumerate().map(|(i, f)| (i, f.clone(), (0..ids_per_image).map(|_| xorshift(&mut x)).collect())).collect();
+    let jobs: Vec<(usize, PathBuf, Vec<u32>)> = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            (
+                i,
+                f.clone(),
+                (0..ids_per_image).map(|_| xorshift(&mut x)).collect(),
+            )
+        })
+        .collect();
     let started = Instant::now();
     let level = Level::H;
     let chip = level.pattern().chip;
-    let sync = LevelDetector::new(level).sync.expect("level H synchronizes");
+    let sync = LevelDetector::new(level)
+        .sync
+        .expect("level H synchronizes");
     let decoder = Decoder::new(level.code(), level.max_errors());
     let mark_key = key(family(1));
     let work = |chunk: &[(usize, PathBuf, Vec<u32>)]| -> Vec<Vec<RectRead>> {
         chunk
             .iter()
             .map(|(i, f, ids)| {
-                let img = image::open(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())).to_rgb8();
+                let img = image::open(f)
+                    .unwrap_or_else(|e| panic!("{}: {e}", f.display()))
+                    .to_rgb8();
                 let (w, h) = (img.width() as usize, img.height() as usize);
                 let mut reads = Vec::new();
                 let mut one = |src: &RgbImage, id: Option<u32>, shape: Shape| {
@@ -1802,12 +2386,30 @@ fn rect(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, shapes: &[
                         let plane = level.pattern().channel.plane(t.as_raw(), 3);
                         for &v in Variant::of(shape) {
                             let t0 = Instant::now();
-                            let est = sync_maps_with(&plane, tw, th, chip, shape, &sync, true, v == Variant::Direct);
+                            let est = sync_maps_with(
+                                &plane,
+                                tw,
+                                th,
+                                chip,
+                                shape,
+                                &sync,
+                                true,
+                                v == Variant::Direct,
+                            );
                             let t_est = t0.elapsed().as_secs_f64();
                             let sums = sums_under(&plane, tw, th, chip, shape, Window::Square, est);
-                            let largest = |d: [f64; 4]| d.iter().fold(0.0, |a: f64, x| a.max(x.abs()));
-                            let err = cond.true_map().map(|m| sums.iter().map(|(e, _)| largest(core::array::from_fn(|j| e[j] - m[j]))).fold(f64::INFINITY, f64::min));
-                            for seed in if id.is_some() { &[1usize][..] } else { &[0, 1][..] } {
+                            let largest =
+                                |d: [f64; 4]| d.iter().fold(0.0, |a: f64, x| a.max(x.abs()));
+                            let err = cond.true_map().map(|m| {
+                                sums.iter()
+                                    .map(|(e, _)| largest(core::array::from_fn(|j| e[j] - m[j])))
+                                    .fold(f64::INFINITY, f64::min)
+                            });
+                            for seed in if id.is_some() {
+                                &[1usize][..]
+                            } else {
+                                &[0, 1][..]
+                            } {
                                 let d = sync_read(&sums, &key(family(*seed)), shape, &decoder);
                                 reads.push(RectRead {
                                     image: *i,
@@ -1842,7 +2444,10 @@ fn rect(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, shapes: &[
             })
             .collect()
     };
-    let reads: Vec<RectRead> = par_chunks(&jobs, threads, work).into_iter().flatten().collect();
+    let reads: Vec<RectRead> = par_chunks(&jobs, threads, work)
+        .into_iter()
+        .flatten()
+        .collect();
     let mut lines = String::new();
     for r in &reads {
         let _ = writeln!(
@@ -1890,11 +2495,15 @@ fn mcnemar(b: usize, c: usize) -> f64 {
 
 /// The reads of `rect` from OUT/reads.jsonl (for [`rect_summary`] without a new run).
 fn rect_load(out: &Path) -> Vec<RectRead> {
-    let text = std::fs::read_to_string(out.join("reads.jsonl")).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+    let text = std::fs::read_to_string(out.join("reads.jsonl"))
+        .unwrap_or_else(|e| panic!("{}: {e}", out.display()));
     // A string field may contain commas (the condition names); a number may not.
     let string = |line: &str, key: &str| -> String {
         let pat = format!("\"{key}\":\"");
-        let at = line.find(&pat).unwrap_or_else(|| panic!("no {key} in {line}")) + pat.len();
+        let at = line
+            .find(&pat)
+            .unwrap_or_else(|| panic!("no {key} in {line}"))
+            + pat.len();
         line[at..][..line[at..].find('"').unwrap()].to_string()
     };
     text.lines()
@@ -1913,7 +2522,10 @@ fn rect_load(out: &Path) -> Vec<RectRead> {
                 image: num("image").parse().unwrap(),
                 id,
                 shape: *SHAPES.iter().find(|s| s.name() == shape).unwrap(),
-                variant: *[Variant::Library, Variant::Stretch, Variant::Direct].iter().find(|v| v.name() == variant).unwrap(),
+                variant: *[Variant::Library, Variant::Stretch, Variant::Direct]
+                    .iter()
+                    .find(|v| v.name() == variant)
+                    .unwrap(),
                 cond: RECT_CONDS.iter().position(|c| c.name() == cond).unwrap(),
                 seed: num("seed").parse().unwrap(),
                 decision,
@@ -1930,7 +2542,13 @@ fn rect_load(out: &Path) -> Vec<RectRead> {
 /// The tables of `rect` (the decision rules of `docs/contributing/results/2026-12-05-rect-lattice.md`).
 fn rect_summary(reads: &[RectRead], n_images: usize, ids: usize, shapes: &[Shape]) -> String {
     let mut o = format!("# Level H: the direct rectangular estimate against the stretch\n\n{n_images} images, {ids} IDs each, mark and reader: family member 1. Threshold τ = 0.\n\n");
-    let marked = |s: Shape, v: Variant, c: usize| -> BTreeMap<(usize, u32), &RectRead> { reads.iter().filter(|r| r.id.is_some() && r.shape == s && r.variant == v && r.cond == c).map(|r| ((r.image, r.id.unwrap()), r)).collect() };
+    let marked = |s: Shape, v: Variant, c: usize| -> BTreeMap<(usize, u32), &RectRead> {
+        reads
+            .iter()
+            .filter(|r| r.id.is_some() && r.shape == s && r.variant == v && r.cond == c)
+            .map(|r| ((r.image, r.id.unwrap()), r))
+            .collect()
+    };
     let right = |r: &RectRead| r.decision == Decision::Detected(r.id.unwrap());
     // (n, a only, b only) of two sets of trials.
     let pair = |a: &BTreeMap<(usize, u32), &RectRead>, b: &BTreeMap<(usize, u32), &RectRead>| {
@@ -1959,10 +2577,14 @@ fn rect_summary(reads: &[RectRead], n_images: usize, ids: usize, shapes: &[Shape
     let square = shapes.iter().copied().find(|s| s.w == s.h);
     for &s in shapes.iter().filter(|s| s.w != s.h) {
         let _ = writeln!(o, "## {}: direct against stretch, trial by trial\n\n| Condition | n | 8×8 | Stretch | Direct | Direct only | Stretch only | Difference, points | 95 % interval | McNemar p | Verdict | Stretch − 8×8 | Direct − 8×8 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|", s.name());
-        let (mut all_loss, mut all_stretch_right, mut rot_gain, mut rot_loss, mut rot_n) = (0, 0, 0, 0, 0);
+        let (mut all_loss, mut all_stretch_right, mut rot_gain, mut rot_loss, mut rot_n) =
+            (0, 0, 0, 0, 0);
         let (mut worse_rot, mut lower) = (Vec::new(), Vec::new());
         for (c, cond) in RECT_CONDS.iter().enumerate() {
-            let (st, di) = (marked(s, Variant::Stretch, c), marked(s, Variant::Direct, c));
+            let (st, di) = (
+                marked(s, Variant::Stretch, c),
+                marked(s, Variant::Direct, c),
+            );
             if st.is_empty() {
                 continue;
             }
@@ -1992,7 +2614,13 @@ fn rect_summary(reads: &[RectRead], n_images: usize, ids: usize, shapes: &[Shape
                     format!("{d:+.1} ({})", verdict(lo, hi))
                 })
             };
-            let sq_right = square.map_or("—".to_string(), |q| marked(q, Variant::Library, c).values().filter(|r| right(r)).count().to_string());
+            let sq_right = square.map_or("—".to_string(), |q| {
+                marked(q, Variant::Library, c)
+                    .values()
+                    .filter(|r| right(r))
+                    .count()
+                    .to_string()
+            });
             let _ = writeln!(
                 o,
                 "| {} | {n} | {sq_right} | {sr} | {} | {gain} | {loss} | {d:+.1} | [{lo:+.1}, {hi:+.1}] | {p:.2e} | {} | {} | {} |",
@@ -2004,7 +2632,11 @@ fn rect_summary(reads: &[RectRead], n_images: usize, ids: usize, shapes: &[Shape
             );
         }
         let p = mcnemar(rot_gain, rot_loss);
-        let d = if rot_n > 0 { 100.0 * (rot_gain as f64 - rot_loss as f64) / rot_n as f64 } else { 0.0 };
+        let d = if rot_n > 0 {
+            100.0 * (rot_gain as f64 - rot_loss as f64) / rot_n as f64
+        } else {
+            0.0
+        };
         let a = rot_n > 0 && p < 0.01 && rot_gain > rot_loss && d >= 5.0;
         let b = worse_rot.is_empty();
         let cc = (all_loss as f64) <= 0.01 * all_stretch_right as f64;
@@ -2021,10 +2653,26 @@ fn rect_summary(reads: &[RectRead], n_images: usize, ids: usize, shapes: &[Shape
     let _ = writeln!(o, "## Wrong IDs and `unknown` of the marks' own reader\n\n| Shape | Variant | Trials | Right | Wrong ID | Unknown |\n|---|---|---|---|---|---|");
     for &s in shapes {
         for &v in Variant::of(s) {
-            let rs: Vec<&RectRead> = reads.iter().filter(|r| r.id.is_some() && r.shape == s && r.variant == v).collect();
-            let wrong = rs.iter().filter(|r| matches!(r.decision, Decision::Detected(x) if Some(x) != r.id)).count();
-            let unk = rs.iter().filter(|r| r.decision == Decision::Unknown).count();
-            let _ = writeln!(o, "| {} | {} | {} | {} | {wrong} | {unk} |", s.name(), v.name(), rs.len(), rs.iter().filter(|r| right(r)).count());
+            let rs: Vec<&RectRead> = reads
+                .iter()
+                .filter(|r| r.id.is_some() && r.shape == s && r.variant == v)
+                .collect();
+            let wrong = rs
+                .iter()
+                .filter(|r| matches!(r.decision, Decision::Detected(x) if Some(x) != r.id))
+                .count();
+            let unk = rs
+                .iter()
+                .filter(|r| r.decision == Decision::Unknown)
+                .count();
+            let _ = writeln!(
+                o,
+                "| {} | {} | {} | {} | {wrong} | {unk} |",
+                s.name(),
+                v.name(),
+                rs.len(),
+                rs.iter().filter(|r| right(r)).count()
+            );
         }
     }
     let _ = writeln!(o, "\n## Error of the estimate and planes searched\n\nThe largest entry difference between the condition's map and the nearest searched map (the identity included): median, and the trials below 0.01. Planes: 1 + estimated maps + the homography if fitted.\n\n| Condition | {} |\n|---|{}", shapes.iter().flat_map(|&s| Variant::of(s).iter().map(move |v| format!("{} {}: median, < 0.01, planes", s.name(), v.name()))).collect::<Vec<_>>().join(" | "), "---|".repeat(shapes.iter().map(|&s| Variant::of(s).len()).sum()));
@@ -2033,14 +2681,22 @@ fn rect_summary(reads: &[RectRead], n_images: usize, ids: usize, shapes: &[Shape
             .iter()
             .flat_map(|&s| Variant::of(s).iter().map(move |&v| (s, v)))
             .map(|(s, v)| {
-                let rs: Vec<&RectRead> = reads.iter().filter(|r| r.id.is_some() && r.shape == s && r.variant == v && r.cond == c).collect();
-                let planes = rs.iter().map(|r| r.planes as f64).sum::<f64>() / rs.len().max(1) as f64;
+                let rs: Vec<&RectRead> = reads
+                    .iter()
+                    .filter(|r| r.id.is_some() && r.shape == s && r.variant == v && r.cond == c)
+                    .collect();
+                let planes =
+                    rs.iter().map(|r| r.planes as f64).sum::<f64>() / rs.len().max(1) as f64;
                 let mut e: Vec<f64> = rs.iter().filter_map(|r| r.err).collect();
                 if e.is_empty() {
                     return format!("—, —, {planes:.2}");
                 }
                 e.sort_by(f64::total_cmp);
-                format!("{:.4}, {}, {planes:.2}", e[e.len() / 2], e.iter().filter(|&&x| x < 0.01).count())
+                format!(
+                    "{:.4}, {}, {planes:.2}",
+                    e[e.len() / 2],
+                    e.iter().filter(|&&x| x < 0.01).count()
+                )
             })
             .collect();
         let _ = writeln!(o, "| {} | {} |", cond.name(), cells.join(" | "));
@@ -2048,24 +2704,56 @@ fn rect_summary(reads: &[RectRead], n_images: usize, ids: usize, shapes: &[Shape
     let _ = writeln!(o, "\n## Unmarked images (members 0 and 1)\n\nConditions: {}. Event: a read with a passing hypothesis (detected or `unknown`); expectation: the sum of the reads' fair-coin passes.\n\n| Shape | Variant | Reads | Detected | Unknown | Expectation | P(X ≥ events) |\n|---|---|---|---|---|---|---|", RECT_CONDS.iter().filter(|c| rect_unmarked(**c)).map(|c| c.name()).collect::<Vec<_>>().join(", "));
     for &s in shapes {
         for &v in Variant::of(s) {
-            let rs: Vec<&RectRead> = reads.iter().filter(|r| r.id.is_none() && r.shape == s && r.variant == v).collect();
-            let det = rs.iter().filter(|r| matches!(r.decision, Decision::Detected(_))).count();
-            let unk = rs.iter().filter(|r| r.decision == Decision::Unknown).count();
+            let rs: Vec<&RectRead> = reads
+                .iter()
+                .filter(|r| r.id.is_none() && r.shape == s && r.variant == v)
+                .collect();
+            let det = rs
+                .iter()
+                .filter(|r| matches!(r.decision, Decision::Detected(_)))
+                .count();
+            let unk = rs
+                .iter()
+                .filter(|r| r.decision == Decision::Unknown)
+                .count();
             let lambda: f64 = rs.iter().map(|r| r.fair_coin).sum();
-            let _ = writeln!(o, "| {} | {} | {} | {det} | {unk} | {lambda:.2e} | {:.3} |", s.name(), v.name(), rs.len(), poisson_at_least(det + unk, lambda));
+            let _ = writeln!(
+                o,
+                "| {} | {} | {} | {det} | {unk} | {lambda:.2e} | {:.3} |",
+                s.name(),
+                v.name(),
+                rs.len(),
+                poisson_at_least(det + unk, lambda)
+            );
         }
     }
     let _ = writeln!(o, "\n## Time per read of one image (one thread, marked trials)\n\n| Shape | Variant | Estimate, ms mean | Estimate, ms median | Whole read, ms mean |\n|---|---|---|---|---|");
     for &s in shapes {
         for &v in Variant::of(s) {
-            let mut t: Vec<f64> = reads.iter().filter(|r| r.id.is_some() && r.shape == s && r.variant == v).map(|r| r.t_est).collect();
-            let all: Vec<f64> = reads.iter().filter(|r| r.id.is_some() && r.shape == s && r.variant == v).map(|r| r.t_all).collect();
+            let mut t: Vec<f64> = reads
+                .iter()
+                .filter(|r| r.id.is_some() && r.shape == s && r.variant == v)
+                .map(|r| r.t_est)
+                .collect();
+            let all: Vec<f64> = reads
+                .iter()
+                .filter(|r| r.id.is_some() && r.shape == s && r.variant == v)
+                .map(|r| r.t_all)
+                .collect();
             if t.is_empty() {
                 continue;
             }
             let mean = t.iter().sum::<f64>() / t.len() as f64;
             t.sort_by(f64::total_cmp);
-            let _ = writeln!(o, "| {} | {} | {:.0} | {:.0} | {:.0} |", s.name(), v.name(), 1e3 * mean, 1e3 * t[t.len() / 2], 1e3 * all.iter().sum::<f64>() / all.len() as f64);
+            let _ = writeln!(
+                o,
+                "| {} | {} | {:.0} | {:.0} | {:.0} |",
+                s.name(),
+                v.name(),
+                1e3 * mean,
+                1e3 * t[t.len() / 2],
+                1e3 * all.iter().sum::<f64>() / all.len() as f64
+            );
         }
     }
     o
@@ -2118,7 +2806,12 @@ impl Cond {
             Cond::Crop(x, y) => format!("crop {x} % × {y} %"),
             Cond::Strip(true, n) => format!("strip full × {n} px"),
             Cond::Strip(false, n) => format!("strip {n} px × full"),
-            Cond::Resize(x, y, r) => format!("resize {} × {}{}", x as f64 / 10.0, y as f64 / 10.0, if r { " %, restored" } else { " %" }),
+            Cond::Resize(x, y, r) => format!(
+                "resize {} × {}{}",
+                x as f64 / 10.0,
+                y as f64 / 10.0,
+                if r { " %, restored" } else { " %" }
+            ),
             Cond::Jpeg(q) => format!("JPEG {q} (4:2:0)"),
             Cond::Turn(1) => "mirrored (x)".into(),
             Cond::Turn(3) => "turned 180°".into(),
@@ -2128,7 +2821,10 @@ impl Cond {
     }
     /// Read by the readers of other formats too.
     fn cross(self) -> bool {
-        matches!(self, Cond::None | Cond::Crop(75, 50) | Cond::Jpeg(_) | Cond::Turn(_) | Cond::Shift(..))
+        matches!(
+            self,
+            Cond::None | Cond::Crop(75, 50) | Cond::Jpeg(_) | Cond::Turn(_) | Cond::Shift(..)
+        )
     }
     fn apply(self, img: &RgbImage) -> RgbImage {
         let (w, h) = img.dimensions();
@@ -2143,7 +2839,10 @@ impl Cond {
                 imageops::crop_imm(img, (w - cw) / 2, (h - ch) / 2, cw, ch).to_image()
             }
             Cond::Resize(px, py, restore) => {
-                let (nw, nh) = (((w * px) as f64 / 1000.0).round() as u32, ((h * py) as f64 / 1000.0).round() as u32);
+                let (nw, nh) = (
+                    ((w * px) as f64 / 1000.0).round() as u32,
+                    ((h * py) as f64 / 1000.0).round() as u32,
+                );
                 let r = imageops::resize(img, nw, nh, FilterType::Triangle);
                 if restore {
                     imageops::resize(&r, w, h, FilterType::Triangle)
@@ -2156,8 +2855,11 @@ impl Cond {
                 let mut enc = Encoder::new(&mut bytes, q);
                 enc.set_sampling_factor(SamplingFactor::R_4_2_0);
                 enc.set_chroma_subsampling_method(ChromaSubsamplingMethod::Average);
-                enc.encode(img.as_raw(), w as u16, h as u16, ColorType::Rgb).expect("JPEG encoding");
-                image::load_from_memory_with_format(&bytes, ImageFormat::Jpeg).expect("JPEG decoding").to_rgb8()
+                enc.encode(img.as_raw(), w as u16, h as u16, ColorType::Rgb)
+                    .expect("JPEG encoding");
+                image::load_from_memory_with_format(&bytes, ImageFormat::Jpeg)
+                    .expect("JPEG decoding")
+                    .to_rgb8()
             }
             Cond::Turn(1) => imageops::flip_horizontal(img),
             Cond::Turn(3) => imageops::rotate180(img),
@@ -2308,13 +3010,27 @@ fn read_all(
                 let mut orients = Vec::new();
                 let t0 = Instant::now();
                 for &g in &gs {
-                    read(&sums[&turned(g, r)], &k, &orientation(g, r), g, &decoder, &mut d, &mut orients);
+                    read(
+                        &sums[&turned(g, r)],
+                        &k,
+                        &orientation(g, r),
+                        g,
+                        &decoder,
+                        &mut d,
+                        &mut orients,
+                    );
                 }
                 let e = times.entry((level_name(level), r)).or_default();
                 e.2 += t0.elapsed().as_secs_f64();
                 e.3 += gs.len();
-                let best = d.passing.iter().enumerate().max_by(|a, b| a.1.z_min.total_cmp(&b.1.z_min)).map(|(i, _)| orients[i]);
-                let shapes_used: std::collections::BTreeSet<Shape> = gs.iter().map(|&g| turned(g, r)).collect();
+                let best = d
+                    .passing
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.z_min.total_cmp(&b.1.z_min))
+                    .map(|(i, _)| orients[i]);
+                let shapes_used: std::collections::BTreeSet<Shape> =
+                    gs.iter().map(|&g| turned(g, r)).collect();
                 let turned90 = matches!(CONDS[cond], Cond::Turn(g) if g >= 4);
                 out.push(Read {
                     image,
@@ -2380,18 +3096,45 @@ fn quality_table(o: &mut String, quality: &[(Level, Shape, f64, f64)], levels: &
     let _ = writeln!(o, "## Quality of the embedding (before any condition)\n\n| Level | Shape | PSNR, mean | SSIM, mean |\n|---|---|---|---|");
     for &level in levels {
         for &s in &IMAGE_SHAPES {
-            let q: Vec<_> = quality.iter().filter(|q| q.0 == level && q.1 == s).collect();
+            let q: Vec<_> = quality
+                .iter()
+                .filter(|q| q.0 == level && q.1 == s)
+                .collect();
             let n = q.len() as f64;
-            let _ = writeln!(o, "| {} | {} | {:.3} dB | {:.5} |", level.name(), s.name(), q.iter().map(|q| q.2).sum::<f64>() / n, q.iter().map(|q| q.3).sum::<f64>() / n);
+            let _ = writeln!(
+                o,
+                "| {} | {} | {:.3} dB | {:.5} |",
+                level.name(),
+                s.name(),
+                q.iter().map(|q| q.2).sum::<f64>() / n,
+                q.iter().map(|q| q.3).sum::<f64>() / n
+            );
         }
     }
 }
 
-fn images(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, window: Window, focus: Option<&[Shape]>) {
+fn images(
+    dir: &Path,
+    out: &Path,
+    ids_per_image: usize,
+    threads: usize,
+    window: Window,
+    focus: Option<&[Shape]>,
+) {
     let files = png_list(dir);
     std::fs::create_dir_all(out).unwrap();
     let mut x = ID_SEED;
-    let jobs: Vec<(usize, PathBuf, Vec<u32>)> = files.iter().enumerate().map(|(i, f)| (i, f.clone(), (0..ids_per_image).map(|_| xorshift(&mut x)).collect())).collect();
+    let jobs: Vec<(usize, PathBuf, Vec<u32>)> = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            (
+                i,
+                f.clone(),
+                (0..ids_per_image).map(|_| xorshift(&mut x)).collect(),
+            )
+        })
+        .collect();
     let started = Instant::now();
     let mark_key = key(family(1));
     // Per job: reads, times, quality rows (level, shape, psnr, ssim).
@@ -2400,20 +3143,49 @@ fn images(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, window: 
         chunk
             .iter()
             .map(|(i, f, ids)| {
-                let img = image::open(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())).to_rgb8();
+                let img = image::open(f)
+                    .unwrap_or_else(|e| panic!("{}: {e}", f.display()))
+                    .to_rgb8();
                 let (w, h) = (img.width() as usize, img.height() as usize);
                 let (mut reads, mut times, mut quality) = (Vec::new(), Times::new(), Vec::new());
                 for level in [Level::L, Level::M] {
                     for (c, cond) in CONDS.iter().enumerate().filter(|_| focus.is_none()) {
-                        read_all(&cond.apply(&img), level, *i, None, None, c, window, None, &mut reads, &mut times);
+                        read_all(
+                            &cond.apply(&img),
+                            level,
+                            *i,
+                            None,
+                            None,
+                            c,
+                            window,
+                            None,
+                            &mut reads,
+                            &mut times,
+                        );
                     }
                     for &id in ids {
                         for &shape in focus.unwrap_or(&IMAGE_SHAPES) {
                             let mut marked = img.clone();
                             embed(&mark_key, id, shape, level, &mut marked, w, h);
-                            quality.push((level, shape, quality::psnr(&img, &marked), quality::ssim(&img, &marked)));
+                            quality.push((
+                                level,
+                                shape,
+                                quality::psnr(&img, &marked),
+                                quality::ssim(&img, &marked),
+                            ));
                             for (c, cond) in CONDS.iter().enumerate() {
-                                read_all(&cond.apply(&marked), level, *i, Some(id), Some(shape), c, window, focus, &mut reads, &mut times);
+                                read_all(
+                                    &cond.apply(&marked),
+                                    level,
+                                    *i,
+                                    Some(id),
+                                    Some(shape),
+                                    c,
+                                    window,
+                                    focus,
+                                    &mut reads,
+                                    &mut times,
+                                );
                             }
                         }
                     }
@@ -2458,7 +3230,20 @@ fn images(dir: &Path, out: &Path, ids_per_image: usize, threads: usize, window: 
     std::fs::write(out.join("reads.jsonl"), lines).unwrap();
     let summary = match focus {
         Some(shapes) => {
-            let trials: Vec<OwnTrial> = reads.iter().filter(|r| r.id.is_some()).map(|r| (r.level.name().to_string(), CONDS[r.cond].name(), r.reader, r.image, r.id.unwrap(), r.decision)).collect();
+            let trials: Vec<OwnTrial> = reads
+                .iter()
+                .filter(|r| r.id.is_some())
+                .map(|r| {
+                    (
+                        r.level.name().to_string(),
+                        CONDS[r.cond].name(),
+                        r.reader,
+                        r.image,
+                        r.id.unwrap(),
+                        r.decision,
+                    )
+                })
+                .collect();
             let conds: Vec<String> = CONDS.iter().map(|c| c.name()).collect();
             let mut o = format!("# Tile shapes: the format's own reader on images\n\n{} images, {ids_per_image} IDs each, mark seed: family member 1. Prefilter window: {window:?}. Search as embedded (the turned images: 8 orientations). Threshold τ = 0.\n\n", files.len());
             for level in ["L", "M"] {
@@ -2486,7 +3271,13 @@ fn paired(trials: &[OwnTrial], level: &str, conds: &[String], shapes: &[Shape]) 
     let mut o = String::new();
     let _ = writeln!(o, "| Condition | Shape | n | Right, {b} | Right, shape | Shape only | {b} only | Difference, points | 95 % interval | Verdict |\n|---|---|---|---|---|---|---|---|---|---|", b = base.name());
     for c in conds {
-        let right = |s: Shape| -> BTreeMap<(usize, u32), bool> { trials.iter().filter(|t| t.0 == level && t.1 == *c && t.2 == s).map(|t| ((t.3, t.4), t.5 == Decision::Detected(t.4))).collect() };
+        let right = |s: Shape| -> BTreeMap<(usize, u32), bool> {
+            trials
+                .iter()
+                .filter(|t| t.0 == level && t.1 == *c && t.2 == s)
+                .map(|t| ((t.3, t.4), t.5 == Decision::Detected(t.4)))
+                .collect()
+        };
         let rb = right(base);
         if rb.is_empty() {
             continue;
@@ -2524,15 +3315,38 @@ fn paired(trials: &[OwnTrial], level: &str, conds: &[String], shapes: &[Shape]) 
     o
 }
 
-fn summarize(reads: &[Read], times: &Times, quality: &[(Level, Shape, f64, f64)], n_images: usize, ids: usize, window: Window) -> String {
+fn summarize(
+    reads: &[Read],
+    times: &Times,
+    quality: &[(Level, Shape, f64, f64)],
+    n_images: usize,
+    ids: usize,
+    window: Window,
+) -> String {
     let mut o = String::new();
     let _ = writeln!(o, "# Tile shapes: reads on images\n\n{n_images} images, {ids} IDs each, mark seed: family member 1; readers of members 0 and 1. Prefilter window: {window:?}. Threshold τ = 0.\n");
     quality_table(&mut o, quality, &[Level::L, Level::M]);
-    let _ = writeln!(o, "\n## The format's own reader: right IDs read (wrong IDs, unknown) of the marked trials\n");
+    let _ = writeln!(
+        o,
+        "\n## The format's own reader: right IDs read (wrong IDs, unknown) of the marked trials\n"
+    );
     for level in [Level::L, Level::M] {
         let _ = writeln!(o, "### Level {}\n", level.name());
-        let head: Vec<String> = IMAGE_SHAPES.iter().flat_map(|s| [Search::Plain, Search::Turns, Search::Axis].into_iter().filter(move |x| *x != Search::Axis || s.w != s.h).map(move |x| format!("{} {}", s.name(), x.name()))).collect();
-        let _ = writeln!(o, "| Condition | n | {} |\n|---|---|{}", head.join(" | "), "---|".repeat(head.len()));
+        let head: Vec<String> = IMAGE_SHAPES
+            .iter()
+            .flat_map(|s| {
+                [Search::Plain, Search::Turns, Search::Axis]
+                    .into_iter()
+                    .filter(move |x| *x != Search::Axis || s.w != s.h)
+                    .map(move |x| format!("{} {}", s.name(), x.name()))
+            })
+            .collect();
+        let _ = writeln!(
+            o,
+            "| Condition | n | {} |\n|---|---|{}",
+            head.join(" | "),
+            "---|".repeat(head.len())
+        );
         for (c, cond) in CONDS.iter().enumerate() {
             let mut cells = Vec::new();
             let mut n = 0;
@@ -2541,7 +3355,17 @@ fn summarize(reads: &[Read], times: &Times, quality: &[(Level, Shape, f64, f64)]
                     if search == Search::Axis && s.w == s.h {
                         continue;
                     }
-                    let rs: Vec<&Read> = reads.iter().filter(|r| r.level == level && r.cond == c && r.mark == Some(s) && r.reader == s && r.reader_seed == 1 && r.search == search).collect();
+                    let rs: Vec<&Read> = reads
+                        .iter()
+                        .filter(|r| {
+                            r.level == level
+                                && r.cond == c
+                                && r.mark == Some(s)
+                                && r.reader == s
+                                && r.reader_seed == 1
+                                && r.search == search
+                        })
+                        .collect();
                     n = rs.len();
                     cells.push(cell(rs.iter().map(|r| (r.decision, r.id))));
                 }
@@ -2553,23 +3377,47 @@ fn summarize(reads: &[Read], times: &Times, quality: &[(Level, Shape, f64, f64)]
     let _ = writeln!(o, "## Axis choice of the rectangles (marked trials, `axis` search)\n\n| Level | Shape | right / trials |\n|---|---|---|");
     for level in [Level::L, Level::M] {
         for &s in IMAGE_SHAPES.iter().filter(|s| s.w != s.h) {
-            let rs: Vec<&Read> = reads.iter().filter(|r| r.level == level && r.reader == s && r.axis_ok.is_some()).collect();
+            let rs: Vec<&Read> = reads
+                .iter()
+                .filter(|r| r.level == level && r.reader == s && r.axis_ok.is_some())
+                .collect();
             let ok = rs.iter().filter(|r| r.axis_ok == Some(true)).count();
-            let _ = writeln!(o, "| {} | {} | {ok} / {} |", level.name(), s.name(), rs.len());
+            let _ = writeln!(
+                o,
+                "| {} | {} | {ok} / {} |",
+                level.name(),
+                s.name(),
+                rs.len()
+            );
         }
     }
     let _ = writeln!(o, "\n## Unmarked images: detections, and hypotheses per image\n\n| Level | Reader | Search | Trials | Detected | Decodable hypotheses, mean | Smallest p |\n|---|---|---|---|---|---|---|");
     for level in [Level::L, Level::M] {
         for &s in &IMAGE_SHAPES {
             for search in [Search::Plain, Search::Turns, Search::Axis] {
-                let rs: Vec<&Read> = reads.iter().filter(|r| r.level == level && r.id.is_none() && r.reader == s && r.search == search).collect();
+                let rs: Vec<&Read> = reads
+                    .iter()
+                    .filter(|r| {
+                        r.level == level && r.id.is_none() && r.reader == s && r.search == search
+                    })
+                    .collect();
                 if rs.is_empty() {
                     continue;
                 }
-                let det = rs.iter().filter(|r| matches!(r.decision, Decision::Detected(_))).count();
+                let det = rs
+                    .iter()
+                    .filter(|r| matches!(r.decision, Decision::Detected(_)))
+                    .count();
                 let dec = rs.iter().map(|r| r.decodable).sum::<usize>() as f64 / rs.len() as f64;
                 let pmin = rs.iter().map(|r| r.p_value).fold(1.0, f64::min);
-                let _ = writeln!(o, "| {} | {} | {} | {} | {det} | {dec:.0} | {pmin:.2e} |", level.name(), s.name(), search.name(), rs.len());
+                let _ = writeln!(
+                    o,
+                    "| {} | {} | {} | {} | {det} | {dec:.0} | {pmin:.2e} |",
+                    level.name(),
+                    s.name(),
+                    search.name(),
+                    rs.len()
+                );
             }
         }
     }
@@ -2582,27 +3430,70 @@ fn summarize(reads: &[Read], times: &Times, quality: &[(Level, Shape, f64, f64)]
                     if r == k && seed == 1 {
                         continue;
                     }
-                    let rs: Vec<&Read> = reads.iter().filter(|x| x.level == level && x.mark == Some(k) && x.reader == r && x.reader_seed == seed).collect();
-                    let det = rs.iter().filter(|x| matches!(x.decision, Decision::Detected(_))).count();
-                    let unk = rs.iter().filter(|x| x.decision == Decision::Unknown).count();
+                    let rs: Vec<&Read> = reads
+                        .iter()
+                        .filter(|x| {
+                            x.level == level
+                                && x.mark == Some(k)
+                                && x.reader == r
+                                && x.reader_seed == seed
+                        })
+                        .collect();
+                    let det = rs
+                        .iter()
+                        .filter(|x| matches!(x.decision, Decision::Detected(_)))
+                        .count();
+                    let unk = rs
+                        .iter()
+                        .filter(|x| x.decision == Decision::Unknown)
+                        .count();
                     let pmin = rs.iter().map(|x| x.p_value).fold(1.0, f64::min);
-                    let _ = writeln!(o, "| {} | {} | {} | {seed} | {} | {det} | {unk} | {pmin:.2e} |", level.name(), k.name(), r.name(), rs.len());
+                    let _ = writeln!(
+                        o,
+                        "| {} | {} | {} | {seed} | {} | {det} | {unk} | {pmin:.2e} |",
+                        level.name(),
+                        k.name(),
+                        r.name(),
+                        rs.len()
+                    );
                 }
             }
         }
     }
-    let conds: Vec<String> = CONDS.iter().filter(|c| c.cross()).map(|c| c.name()).collect();
-    let _ = writeln!(o, "\nConditions read by the other formats' readers: {}.\n", conds.join(", "));
+    let conds: Vec<String> = CONDS
+        .iter()
+        .filter(|c| c.cross())
+        .map(|c| c.name())
+        .collect();
+    let _ = writeln!(
+        o,
+        "\nConditions read by the other formats' readers: {}.\n",
+        conds.join(", ")
+    );
     let _ = writeln!(o, "## Time (one thread)\n\n| Level | Shape | One pass over the pixels (prefilter and phase sums), ms | One orientation's decoding of all phases, ms |\n|---|---|---|---|");
     for (&(l, s), &(tp, np, td, nd)) in times {
         if s == sh(0, 0) {
             continue;
         }
-        let _ = writeln!(o, "| {l} | {} | {:.2} | {:.3} |", s.name(), 1e3 * tp / np.max(1) as f64, if nd > 0 { 1e3 * td / nd as f64 } else { f64::NAN });
+        let _ = writeln!(
+            o,
+            "| {l} | {} | {:.2} | {:.3} |",
+            s.name(),
+            1e3 * tp / np.max(1) as f64,
+            if nd > 0 {
+                1e3 * td / nd as f64
+            } else {
+                f64::NAN
+            }
+        );
     }
     for (&(l, s), &(tp, np, _, _)) in times {
         if s == sh(0, 0) {
-            let _ = writeln!(o, "\nAxis choice at level {l}: {:.2} ms per image.", 1e3 * tp / np.max(1) as f64);
+            let _ = writeln!(
+                o,
+                "\nAxis choice at level {l}: {:.2} ms per image.",
+                1e3 * tp / np.max(1) as f64
+            );
         }
     }
     o
@@ -2621,7 +3512,16 @@ const FP_ALPHAS: [f64; 4] = [1e-1, 1e-2, 1e-3, 1e-4];
 /// [`sync_sums`] with the tile as embedded, `g` the plane's index, whose maps are returned.
 /// `cache` keeps the phase sums of each shape for the other readers of the same plane.
 #[allow(clippy::too_many_arguments)]
-fn shape_hyps(plane: &[u8], w: usize, h: usize, level: Level, r: Shape, cache: &mut BTreeMap<Shape, Vec<PhaseSums>>, sync: Option<&SyncParams>, frame: bool) -> (Vec<Hyp>, Vec<[f64; 4]>) {
+fn shape_hyps(
+    plane: &[u8],
+    w: usize,
+    h: usize,
+    level: Level,
+    r: Shape,
+    cache: &mut BTreeMap<Shape, Vec<PhaseSums>>,
+    sync: Option<&SyncParams>,
+    frame: bool,
+) -> (Vec<Hyp>, Vec<[f64; 4]>) {
     let chip = level.pattern().chip;
     let mut hs = Vec::new();
     if let Some(sync) = sync {
@@ -2633,7 +3533,9 @@ fn shape_hyps(plane: &[u8], w: usize, h: usize, level: Level, r: Shape, cache: &
     }
     for g in 0..8 {
         let t = turned(g, r);
-        let sums = cache.entry(t).or_insert_with(|| phase_sums(&wiener(plane, w, h, chip, t, Window::Square), w, h, chip, t));
+        let sums = cache.entry(t).or_insert_with(|| {
+            phase_sums(&wiener(plane, w, h, chip, t, Window::Square), w, h, chip, t)
+        });
         hyps(sums, &orientation(g, r), g, &mut hs);
     }
     (hs, vec![IDENTITY])
@@ -2708,8 +3610,15 @@ struct FpRow {
 }
 
 /// Reads `hs` for every member in `members`; the passes and the counts of [`FpRow`].
-fn read_members(hs: &[Hyp], r: Shape, members: &[usize], level: Level, decoder: &Decoder) -> (f64, [usize; 4], usize, usize, Vec<FpPass>) {
-    let (mut fair, mut p_le, mut events, mut unknown, mut passes) = (0.0, [0usize; 4], 0, 0, Vec::new());
+fn read_members(
+    hs: &[Hyp],
+    r: Shape,
+    members: &[usize],
+    level: Level,
+    decoder: &Decoder,
+) -> (f64, [usize; 4], usize, usize, Vec<FpPass>) {
+    let (mut fair, mut p_le, mut events, mut unknown, mut passes) =
+        (0.0, [0usize; 4], 0, 0, Vec::new());
     for &m in members {
         let g = mask(family(m));
         let (mut d, mut orients) = (Detection::empty(), Vec::new());
@@ -2724,9 +3633,22 @@ fn read_members(hs: &[Hyp], r: Shape, members: &[usize], level: Level, decoder: 
             unknown += usize::from(d.decide(0.0) == Decision::Unknown);
         }
         for (p, &o) in d.passing.iter().zip(&orients) {
-            let h = hs.iter().find(|h| (h.dx, h.dy, h.g) == (p.dx, p.dy, o)).expect("a passing hypothesis is one of hs");
+            let h = hs
+                .iter()
+                .find(|h| (h.dx, h.dy, h.g) == (p.dx, p.dy, o))
+                .expect("a passing hypothesis is one of hs");
             let packet = packet_coded(p.id, level.code());
-            passes.push(FpPass { member: m, dx: p.dx, dy: p.dy, g: o, id: p.id, corrected: p.corrected, z_min: p.z_min, smooth: smoothness_in(r, h.neg), packet_smooth: smoothness_in(r, packet ^ g) });
+            passes.push(FpPass {
+                member: m,
+                dx: p.dx,
+                dy: p.dy,
+                g: o,
+                id: p.id,
+                corrected: p.corrected,
+                z_min: p.z_min,
+                smooth: smoothness_in(r, h.neg),
+                packet_smooth: smoothness_in(r, packet ^ g),
+            });
         }
     }
     (fair, p_le, events, unknown, passes)
@@ -2737,7 +3659,11 @@ fn fp(dir: &Path, out: &Path, level: Level, threads: usize, shapes: &[Shape]) {
     let files = png_list(dir);
     std::fs::create_dir_all(out).unwrap();
     let started = Instant::now();
-    let sync = (level == Level::H).then(|| LevelDetector::new(level).sync.expect("level H synchronizes"));
+    let sync = (level == Level::H).then(|| {
+        LevelDetector::new(level)
+            .sync
+            .expect("level H synchronizes")
+    });
     let decoder = Decoder::new(level.code(), level.max_errors());
     let members: Vec<usize> = (0..FP_MEMBERS).collect();
     let jobs: Vec<(usize, PathBuf)> = files.into_iter().enumerate().collect();
@@ -2745,12 +3671,20 @@ fn fp(dir: &Path, out: &Path, level: Level, threads: usize, shapes: &[Shape]) {
         chunk
             .iter()
             .map(|(i, f)| {
-                let img = image::open(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())).to_rgb8();
+                let img = image::open(f)
+                    .unwrap_or_else(|e| panic!("{}: {e}", f.display()))
+                    .to_rgb8();
                 let name = f.file_stem().unwrap().to_string_lossy().into_owned();
                 let conds: Vec<(String, RgbImage)> = if level == Level::H {
-                    [SyncCond::None, SyncCond::Rotate(3, true)].iter().map(|c| (c.name(), c.apply(&img))).collect()
+                    [SyncCond::None, SyncCond::Rotate(3, true)]
+                        .iter()
+                        .map(|c| (c.name(), c.apply(&img)))
+                        .collect()
                 } else {
-                    [Cond::None, Cond::Jpeg(75)].iter().map(|c| (c.name(), c.apply(&img))).collect()
+                    [Cond::None, Cond::Jpeg(75)]
+                        .iter()
+                        .map(|c| (c.name(), c.apply(&img)))
+                        .collect()
                 };
                 let mut rows = Vec::new();
                 for (cname, t) in conds {
@@ -2758,10 +3692,29 @@ fn fp(dir: &Path, out: &Path, level: Level, threads: usize, shapes: &[Shape]) {
                     let plane = level.pattern().channel.plane(t.as_raw(), 3);
                     let mut cache = BTreeMap::new();
                     for &r in shapes {
-                        let (hs, _) = shape_hyps(&plane, w, h, level, r, &mut cache, sync.as_ref(), false);
-                        let (fair_coin, p_le, events, unknown, passes) = read_members(&hs, r, &members, level, &decoder);
-                        let smooth = hs.iter().map(|h| smoothness_in(r, h.neg) as f64).sum::<f64>() / hs.len().max(1) as f64;
-                        rows.push(FpRow { image: *i, name: name.clone(), cond: cname.clone(), shape: r, decodable: hs.len(), distinct: distinct_words(&hs), smooth, fair_coin, p_le, events, unknown, passes });
+                        let (hs, _) =
+                            shape_hyps(&plane, w, h, level, r, &mut cache, sync.as_ref(), false);
+                        let (fair_coin, p_le, events, unknown, passes) =
+                            read_members(&hs, r, &members, level, &decoder);
+                        let smooth = hs
+                            .iter()
+                            .map(|h| smoothness_in(r, h.neg) as f64)
+                            .sum::<f64>()
+                            / hs.len().max(1) as f64;
+                        rows.push(FpRow {
+                            image: *i,
+                            name: name.clone(),
+                            cond: cname.clone(),
+                            shape: r,
+                            decodable: hs.len(),
+                            distinct: distinct_words(&hs),
+                            smooth,
+                            fair_coin,
+                            p_le,
+                            events,
+                            unknown,
+                            passes,
+                        });
                     }
                 }
                 eprintln!("image {i} done at {:.0} s", started.elapsed().as_secs_f64());
@@ -2769,7 +3722,10 @@ fn fp(dir: &Path, out: &Path, level: Level, threads: usize, shapes: &[Shape]) {
             })
             .collect()
     };
-    let rows: Vec<FpRow> = par_chunks(&jobs, threads, work).into_iter().flatten().collect();
+    let rows: Vec<FpRow> = par_chunks(&jobs, threads, work)
+        .into_iter()
+        .flatten()
+        .collect();
     let mut lines = String::new();
     for r in &rows {
         let passes: Vec<String> = r
@@ -2857,19 +3813,45 @@ fn fp_summary(rows: &[FpRow], level: Level, n_images: usize) -> String {
             continue;
         }
         let reads = (rs.len() * FP_MEMBERS) as f64;
-        let cells: Vec<String> = (0..4).map(|i| format!("{} ({:.1})", rs.iter().map(|r| r.p_le[i]).sum::<usize>(), FP_ALPHAS[i] * reads)).collect();
+        let cells: Vec<String> = (0..4)
+            .map(|i| {
+                format!(
+                    "{} ({:.1})",
+                    rs.iter().map(|r| r.p_le[i]).sum::<usize>(),
+                    FP_ALPHAS[i] * reads
+                )
+            })
+            .collect();
         let _ = writeln!(o, "| {} | {} |", s.name(), cells.join(" | "));
     }
-    let _ = writeln!(o, "\n## By image kind and condition: events (fair-coin passes)\n");
+    let _ = writeln!(
+        o,
+        "\n## By image kind and condition: events (fair-coin passes)\n"
+    );
     let kind = |n: &str| n.split('-').nth(1).unwrap_or(n).to_string();
-    let kinds: std::collections::BTreeSet<(String, String)> = rows.iter().map(|r| (kind(&r.name), r.cond.clone())).collect();
-    let _ = writeln!(o, "| Kind | Condition | {} |\n|---|---|{}", IMAGE_SHAPES.map(|s| s.name()).join(" | "), "---|".repeat(IMAGE_SHAPES.len()));
+    let kinds: std::collections::BTreeSet<(String, String)> = rows
+        .iter()
+        .map(|r| (kind(&r.name), r.cond.clone()))
+        .collect();
+    let _ = writeln!(
+        o,
+        "| Kind | Condition | {} |\n|---|---|{}",
+        IMAGE_SHAPES.map(|s| s.name()).join(" | "),
+        "---|".repeat(IMAGE_SHAPES.len())
+    );
     for (k, c) in &kinds {
         let cells: Vec<String> = IMAGE_SHAPES
             .iter()
             .map(|&s| {
-                let rs: Vec<&FpRow> = rows.iter().filter(|r| r.shape == s && kind(&r.name) == *k && r.cond == *c).collect();
-                format!("{} ({:.2})", rs.iter().map(|r| r.events).sum::<usize>(), rs.iter().map(|r| r.fair_coin * m).sum::<f64>())
+                let rs: Vec<&FpRow> = rows
+                    .iter()
+                    .filter(|r| r.shape == s && kind(&r.name) == *k && r.cond == *c)
+                    .collect();
+                format!(
+                    "{} ({:.2})",
+                    rs.iter().map(|r| r.events).sum::<usize>(),
+                    rs.iter().map(|r| r.fair_coin * m).sum::<f64>()
+                )
             })
             .collect();
         let _ = writeln!(o, "| {k} | {c} | {} |", cells.join(" | "));
@@ -2877,7 +3859,22 @@ fn fp_summary(rows: &[FpRow], level: Level, n_images: usize) -> String {
     let _ = writeln!(o, "\n## Every pass\n\n| Image | Condition | Shape | Member | Phase | Orientation or plane | ID | Corrected | Z_min | Content smoothness | Packet smoothness |\n|---|---|---|---|---|---|---|---|---|---|---|");
     for r in rows {
         for p in &r.passes {
-            let _ = writeln!(o, "| {} | {} | {} | {} | ({}, {}) | {} | {:#010x} | {} | {:.2} | {} | {} |", r.name, r.cond, r.shape.name(), p.member, p.dx, p.dy, p.g, p.id, p.corrected, p.z_min, p.smooth, p.packet_smooth);
+            let _ = writeln!(
+                o,
+                "| {} | {} | {} | {} | ({}, {}) | {} | {:#010x} | {} | {:.2} | {} | {} |",
+                r.name,
+                r.cond,
+                r.shape.name(),
+                p.member,
+                p.dx,
+                p.dy,
+                p.g,
+                p.id,
+                p.corrected,
+                p.z_min,
+                p.smooth,
+                p.packet_smooth
+            );
         }
     }
     o
@@ -2893,22 +3890,51 @@ fn explain(args: &[String]) {
     let r = parse_shape(&args[5]);
     let seed: usize = args[6].parse().expect("SEED: a member");
     let frame = args.get(7).is_some_and(|a| a == "frame");
-    let mut img = image::open(file).unwrap_or_else(|e| panic!("{}: {e}", file.display())).to_rgb8();
+    let mut img = image::open(file)
+        .unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+        .to_rgb8();
     let (w0, h0) = (img.width() as usize, img.height() as usize);
     if let Some(k) = mark {
         embed(&key(family(1)), id, k, level, &mut img, w0, h0);
     }
-    let sync = (level == Level::H).then(|| LevelDetector::new(level).sync.expect("level H synchronizes"));
-    let (t, cname) = if level == Level::H { (SYNC_CONDS[cond].apply(&img), SYNC_CONDS[cond].name()) } else { (CONDS[cond].apply(&img), CONDS[cond].name()) };
+    let sync = (level == Level::H).then(|| {
+        LevelDetector::new(level)
+            .sync
+            .expect("level H synchronizes")
+    });
+    let (t, cname) = if level == Level::H {
+        (SYNC_CONDS[cond].apply(&img), SYNC_CONDS[cond].name())
+    } else {
+        (CONDS[cond].apply(&img), CONDS[cond].name())
+    };
     let (w, h) = (t.width() as usize, t.height() as usize);
     let plane = level.pattern().channel.plane(t.as_raw(), 3);
-    let (hs, planes) = shape_hyps(&plane, w, h, level, r, &mut BTreeMap::new(), sync.as_ref(), frame);
+    let (hs, planes) = shape_hyps(
+        &plane,
+        w,
+        h,
+        level,
+        r,
+        &mut BTreeMap::new(),
+        sync.as_ref(),
+        frame,
+    );
     let decoder = Decoder::new(level.code(), level.max_errors());
     let g = mask(family(seed));
     let (mut d, mut orients) = (Detection::empty(), Vec::new());
     read_hyps(&hs, g, &decoder, &mut d, &mut orients);
-    let smooth = hs.iter().map(|x| smoothness_in(r, x.neg) as f64).sum::<f64>() / hs.len().max(1) as f64;
-    println!("{}: level {}, mark {}, ID {id:#010x}, condition {cname}, reader {} of member {seed}", file.display(), level.name(), mark.map_or("none".into(), |k| k.name()), r.name());
+    let smooth = hs
+        .iter()
+        .map(|x| smoothness_in(r, x.neg) as f64)
+        .sum::<f64>()
+        / hs.len().max(1) as f64;
+    println!(
+        "{}: level {}, mark {}, ID {id:#010x}, condition {cname}, reader {} of member {seed}",
+        file.display(),
+        level.name(),
+        mark.map_or("none".into(), |k| k.name()),
+        r.name()
+    );
     println!("decodable {}, distinct content words {}, content smoothness mean {smooth:.2}, fair-coin passes {:.3e}, p-value {:.3e}, decision {:?}", d.decodable, distinct_words(&hs), d.fair_coin_passes, d.p_value(), d.decide(0.0));
     if level == Level::H {
         for (i, m) in planes.iter().enumerate() {
@@ -2916,9 +3942,24 @@ fn explain(args: &[String]) {
         }
     }
     for (p, &o) in d.passing.iter().zip(&orients) {
-        let x = hs.iter().find(|x| (x.dx, x.dy, x.g) == (p.dx, p.dy, o)).expect("a passing hypothesis is one of hs");
+        let x = hs
+            .iter()
+            .find(|x| (x.dx, x.dy, x.g) == (p.dx, p.dy, o))
+            .expect("a passing hypothesis is one of hs");
         let packet = packet_coded(p.id, level.code());
-        let grid: Vec<String> = (0..r.h).map(|v| (0..r.w).map(|u| if x.neg >> (63 - (u + r.w * v)) & 1 == 1 { '-' } else { '+' }).collect()).collect();
+        let grid: Vec<String> = (0..r.h)
+            .map(|v| {
+                (0..r.w)
+                    .map(|u| {
+                        if x.neg >> (63 - (u + r.w * v)) & 1 == 1 {
+                            '-'
+                        } else {
+                            '+'
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
         println!(
             "pass: phase ({}, {}), {} {o}, ID {:#010x}, corrected {}, Z_min {:.2}, |z| < 1 at {} positions, content smoothness {}, packet smoothness {}, hypotheses with the same content word {}, within 2 bits {}",
             p.dx,
@@ -2950,7 +3991,10 @@ fn explain(args: &[String]) {
                     continue;
                 }
                 let (wd, weak) = read_word(g, wb, c);
-                out[group(*gr)] += own.map_or_else(|| phase_passes(wd, weak, t, &cols), |p| phase_risk(wd, weak, p, t, &cols));
+                out[group(*gr)] += own.map_or_else(
+                    || phase_passes(wd, weak, t, &cols),
+                    |p| phase_risk(wd, weak, p, t, &cols),
+                );
             }
             out
         };
@@ -2989,7 +4033,11 @@ fn half_planes() -> Vec<u64> {
     crit.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
     let mut out = vec![0, u64::MAX];
     for i in 0..crit.len() {
-        let next = if i + 1 < crit.len() { crit[i + 1] } else { crit[0] + PI };
+        let next = if i + 1 < crit.len() {
+            crit[i + 1]
+        } else {
+            crit[0] + PI
+        };
         let (s, c) = ((crit[i] + next) / 2.0).sin_cos();
         let along = |k: usize| c * (k % 8) as f64 + s * (k / 8) as f64;
         let mut order: Vec<usize> = (0..64).collect();
@@ -3008,14 +4056,25 @@ fn half_planes() -> Vec<u64> {
 
 /// The least Hamming distance from `w` to a word of `planes` ([`half_planes`]).
 fn plane_distance(planes: &[u64], w: u64) -> u32 {
-    planes.iter().map(|p| (p ^ w).count_ones()).min().unwrap_or(64)
+    planes
+        .iter()
+        .map(|p| (p ^ w).count_ones())
+        .min()
+        .unwrap_or(64)
 }
 
 /// Every pattern of at most `max` set bits, by the syndrome change it makes.
 fn error_patterns(max: u32) -> std::collections::HashMap<u32, Vec<u64>> {
     let cols = columns();
     let mut out: std::collections::HashMap<u32, Vec<u64>> = std::collections::HashMap::new();
-    fn walk(out: &mut std::collections::HashMap<u32, Vec<u64>>, cols: &[u32; 64], from: usize, left: u32, e: u64, s: u32) {
+    fn walk(
+        out: &mut std::collections::HashMap<u32, Vec<u64>>,
+        cols: &[u32; 64],
+        from: usize,
+        left: u32,
+        e: u64,
+        s: u32,
+    ) {
         out.entry(s).or_default().push(e);
         if left == 0 {
             return;
@@ -3032,7 +4091,12 @@ fn error_patterns(max: u32) -> std::collections::HashMap<u32, Vec<u64>> {
 /// `r` of one of `words`. A packet within `r` of `w ⊕ g` is `w ⊕ g ⊕ e` with
 /// `s_lin(e) = s_lin(w) ⊕ s(g)`, so each word and member is one lookup in `pats`
 /// ([`error_patterns`] of at least `r`).
-fn near_ids(words: &[u64], r: u32, pats: &std::collections::HashMap<u32, Vec<u64>>, threads: usize) -> Vec<std::collections::BTreeSet<u32>> {
+fn near_ids(
+    words: &[u64],
+    r: u32,
+    pats: &std::collections::HashMap<u32, Vec<u64>>,
+    threads: usize,
+) -> Vec<std::collections::BTreeSet<u32>> {
     let members: Vec<usize> = (0..FP_MEMBERS).collect();
     let lin: Vec<u32> = words.iter().map(|&w| s_lin(w)).collect();
     par_chunks(&members, threads, |ms| {
@@ -3068,13 +4132,24 @@ fn words(out: &Path, threads: usize, dirs: &[String]) {
         chunk
             .iter()
             .map(|f| {
-                let img = image::open(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())).to_rgb8();
+                let img = image::open(f)
+                    .unwrap_or_else(|e| panic!("{}: {e}", f.display()))
+                    .to_rgb8();
                 let mut ws = Vec::new();
                 for c in [Cond::None, Cond::Jpeg(75)] {
                     let t = c.apply(&img);
                     let (w, h) = (t.width() as usize, t.height() as usize);
                     let plane = Level::M.pattern().channel.plane(t.as_raw(), 3);
-                    let (hs, _) = shape_hyps(&plane, w, h, Level::M, SQUARE_TILE, &mut BTreeMap::new(), None, false);
+                    let (hs, _) = shape_hyps(
+                        &plane,
+                        w,
+                        h,
+                        Level::M,
+                        SQUARE_TILE,
+                        &mut BTreeMap::new(),
+                        None,
+                        false,
+                    );
                     ws.extend(hs.iter().map(|h| h.neg));
                 }
                 ws.sort_unstable();
@@ -3100,7 +4175,12 @@ fn words(out: &Path, threads: usize, dirs: &[String]) {
         let _ = writeln!(o, "{w:016x} {n}");
     }
     std::fs::write(out, o).unwrap();
-    eprintln!("{} images, {distinct} distinct words, {} on at least 2 images, {:.0} s", files.len(), counts.len(), started.elapsed().as_secs_f64());
+    eprintln!(
+        "{} images, {distinct} distinct words, {} on at least 2 images, {:.0} s",
+        files.len(),
+        counts.len(),
+        started.elapsed().as_secs_f64()
+    );
 }
 
 fn read_words(path: &str, k: usize) -> Vec<u64> {
@@ -3109,7 +4189,8 @@ fn read_words(path: &str, k: usize) -> Vec<u64> {
         .lines()
         .filter_map(|l| {
             let (w, n) = l.split_once(' ')?;
-            (n.parse::<usize>().ok()? >= k).then(|| u64::from_str_radix(w, 16).expect("a hexadecimal word"))
+            (n.parse::<usize>().ok()? >= k)
+                .then(|| u64::from_str_radix(w, 16).expect("a hexadecimal word"))
         })
         .collect()
 }
@@ -3129,7 +4210,10 @@ struct KeyImage {
 /// The value of `"key":` in one line of `fp`'s `reads.jsonl` (up to the next `,` or `}`).
 fn json_field<'a>(line: &'a str, key: &str) -> &'a str {
     let pat = format!("\"{key}\":");
-    let at = line.find(&pat).unwrap_or_else(|| panic!("no {key} in {line}")) + pat.len();
+    let at = line
+        .find(&pat)
+        .unwrap_or_else(|| panic!("no {key} in {line}"))
+        + pat.len();
     let rest = &line[at..];
     rest[..rest.find([',', '}']).unwrap_or(rest.len())].trim_matches('"')
 }
@@ -3138,16 +4222,28 @@ fn json_field<'a>(line: &'a str, key: &str) -> &'a str {
 fn key_images(dirs: &[String]) -> Vec<KeyImage> {
     let mut out: Vec<KeyImage> = Vec::new();
     for (set, d) in dirs.iter().enumerate() {
-        let text = std::fs::read_to_string(Path::new(d).join("reads.jsonl")).unwrap_or_else(|e| panic!("{d}: {e}"));
+        let text = std::fs::read_to_string(Path::new(d).join("reads.jsonl"))
+            .unwrap_or_else(|e| panic!("{d}: {e}"));
         let mut by_image: BTreeMap<usize, KeyImage> = BTreeMap::new();
         for line in text.lines().filter(|l| json_field(l, "reader") == "8×8") {
             let image: usize = json_field(line, "image").parse().unwrap();
-            let e = by_image.entry(image).or_insert_with(|| KeyImage { set, image, name: json_field(line, "name").to_string(), fair: 0.0, hyps: 0, passes: Vec::new() });
+            let e = by_image.entry(image).or_insert_with(|| KeyImage {
+                set,
+                image,
+                name: json_field(line, "name").to_string(),
+                fair: 0.0,
+                hyps: 0,
+                passes: Vec::new(),
+            });
             e.fair += json_field(line, "fair_coin").parse::<f64>().unwrap();
             e.hyps += json_field(line, "decodable").parse::<usize>().unwrap();
             let passes = &line[line.find("\"passes\":[").unwrap() + 10..];
             for p in passes.split("},{").filter(|p| p.contains("member")) {
-                e.passes.push((json_field(p, "member").parse().unwrap(), json_field(p, "id").parse().unwrap(), json_field(p, "g").parse().unwrap()));
+                e.passes.push((
+                    json_field(p, "member").parse().unwrap(),
+                    json_field(p, "id").parse().unwrap(),
+                    json_field(p, "g").parse().unwrap(),
+                ));
             }
         }
         out.extend(by_image.into_values());
@@ -3171,17 +4267,36 @@ impl Rule<'_> {
             Rule::None => false,
             Rule::Pairs(ids) => ids[m].contains(&id),
             Rule::Members(ms) => ms.contains(&m),
-            Rule::Smooth(t) => smoothness_in(SQUARE_TILE, packet_coded(id, Code::Parity) ^ mask(family(m))) >= *t,
+            Rule::Smooth(t) => {
+                smoothness_in(
+                    SQUARE_TILE,
+                    packet_coded(id, Code::Parity) ^ mask(family(m)),
+                ) >= *t
+            }
         }
     }
 }
 
 /// Image events (member and image with a kept pass) and kept passes under `rule`, of the
 /// members `members` (all if `None`), with only orientation 0 if `plain`.
-fn key_events(imgs: &[&KeyImage], rule: &Rule, members: Option<&[usize]>, plain: bool) -> (usize, usize) {
+fn key_events(
+    imgs: &[&KeyImage],
+    rule: &Rule,
+    members: Option<&[usize]>,
+    plain: bool,
+) -> (usize, usize) {
     let (mut events, mut passes) = (0, 0);
     for i in imgs {
-        let kept: Vec<usize> = i.passes.iter().filter(|&&(m, id, g)| members.is_none_or(|ms| ms.contains(&m)) && (!plain || g == 0) && !rule.excludes(m, id)).map(|p| p.0).collect();
+        let kept: Vec<usize> = i
+            .passes
+            .iter()
+            .filter(|&&(m, id, g)| {
+                members.is_none_or(|ms| ms.contains(&m))
+                    && (!plain || g == 0)
+                    && !rule.excludes(m, id)
+            })
+            .map(|p| p.0)
+            .collect();
         passes += kept.len();
         let mut ms = kept;
         ms.sort_unstable();
@@ -3252,18 +4367,29 @@ fn dispersion_p(x: &[usize], draws: usize) -> f64 {
 
 /// The (member, ID) pairs that pass on at least 2 distinct images of `imgs`.
 fn recurring_pairs(imgs: &[&KeyImage]) -> BTreeMap<(usize, u32), usize> {
-    let mut seen: BTreeMap<(usize, u32), std::collections::BTreeSet<(usize, usize)>> = BTreeMap::new();
+    let mut seen: BTreeMap<(usize, u32), std::collections::BTreeSet<(usize, usize)>> =
+        BTreeMap::new();
     for i in imgs {
         for &(m, id, _) in &i.passes {
             seen.entry((m, id)).or_default().insert((i.set, i.image));
         }
     }
-    seen.into_iter().filter(|(_, v)| v.len() >= 2).map(|(k, v)| (k, v.len())).collect()
+    seen.into_iter()
+        .filter(|(_, v)| v.len() >= 2)
+        .map(|(k, v)| (k, v.len()))
+        .collect()
 }
 
 /// `keys`: the tests, the mechanism's checks and the screening rules of
 /// `docs/contributing/results/2026-12-05-key-false-passes.md` (see `main`'s usage).
-fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[String], threads: usize) {
+fn keys(
+    out: &Path,
+    half_words: &str,
+    all_words: &str,
+    tune: &[String],
+    eval: &[String],
+    threads: usize,
+) {
     let started = Instant::now();
     std::fs::create_dir_all(out).unwrap();
     let mut o = String::new();
@@ -3277,16 +4403,29 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
     let pairs = recurring_pairs(&tune_all);
     let x = per_member(&tune_all);
     let lam = tune_fair;
-    let chosen_members: Vec<usize> = (0..FP_MEMBERS).filter(|&mm| poisson_tail(x[mm], lam) < 0.01 / m).collect();
+    let chosen_members: Vec<usize> = (0..FP_MEMBERS)
+        .filter(|&mm| poisson_tail(x[mm], lam) < 0.01 / m)
+        .collect();
     let _ = writeln!(o, "## Selections on the tuning data\n\nFair-coin image events per member: {lam:.4}. Pairs S (passing on ≥ 2 tuning images): {}. Members M* (Poisson tail < 0.01 / 256): {}.\n", pairs.iter().map(|((mm, id), n)| format!("({mm}, {id:#010x}) on {n}")).collect::<Vec<_>>().join(", "), chosen_members.iter().map(|&mm| format!("{mm} ({} events, P = {:.1e})", x[mm], poisson_tail(x[mm], lam))).collect::<Vec<_>>().join(", "));
 
     // The half-planes and the distances of the patterns (mechanism).
     let planes = half_planes();
     let mut state = 0x2026_1205u32;
-    let random: Vec<u32> = (0..10_000).map(|_| plane_distance(&planes, (xorshift(&mut state) as u64) << 32 | xorshift(&mut state) as u64)).collect();
+    let random: Vec<u32> = (0..10_000)
+        .map(|_| {
+            plane_distance(
+                &planes,
+                (xorshift(&mut state) as u64) << 32 | xorshift(&mut state) as u64,
+            )
+        })
+        .collect();
     let hist = |ds: &[u32]| -> String {
         let n = ds.len().max(1) as f64;
-        [0u32, 2, 4, 6, 8, 10, 12].iter().map(|&t| format!("{:.3}", ds.iter().filter(|&&d| d <= t).count() as f64 / n)).collect::<Vec<_>>().join(" | ")
+        [0u32, 2, 4, 6, 8, 10, 12]
+            .iter()
+            .map(|&t| format!("{:.3}", ds.iter().filter(|&&d| d <= t).count() as f64 / n))
+            .collect::<Vec<_>>()
+            .join(" | ")
     };
     let _ = writeln!(o, "## Patterns against half-planes\n\n{} half-planes of the 8 × 8 tile (with complements, the empty and the full tile). Share of patterns `packet ⊕ g` within distance d of a half-plane:\n\n| Patterns | n | d ≤ 0 | ≤ 2 | ≤ 4 | ≤ 6 | ≤ 8 | ≤ 10 | ≤ 12 |\n|---|---|---|---|---|---|---|---|---|", planes.len());
     let _ = writeln!(o, "| random words | {} | {} |", random.len(), hist(&random));
@@ -3297,13 +4436,28 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
         for i in imgs {
             for &(mm, id, _) in &i.passes {
                 if seen.insert((mm, id)) {
-                    let d = plane_distance(&planes, packet_coded(id, Code::Parity) ^ mask(family(mm)));
-                    if rec.contains_key(&(mm, id)) { d_rec.push(d) } else { d_single.push(d) }
+                    let d =
+                        plane_distance(&planes, packet_coded(id, Code::Parity) ^ mask(family(mm)));
+                    if rec.contains_key(&(mm, id)) {
+                        d_rec.push(d)
+                    } else {
+                        d_single.push(d)
+                    }
                 }
             }
         }
-        let _ = writeln!(o, "| {label}: pairs on ≥ 2 images | {} | {} |", d_rec.len(), hist(&d_rec));
-        let _ = writeln!(o, "| {label}: other pairs | {} | {} |", d_single.len(), hist(&d_single));
+        let _ = writeln!(
+            o,
+            "| {label}: pairs on ≥ 2 images | {} | {} |",
+            d_rec.len(),
+            hist(&d_rec)
+        );
+        let _ = writeln!(
+            o,
+            "| {label}: other pairs | {} | {} |",
+            d_single.len(),
+            hist(&d_single)
+        );
     };
     for (s, d) in tune.iter().enumerate() {
         let v: Vec<&KeyImage> = tune_all.iter().copied().filter(|i| i.set == s).collect();
@@ -3311,7 +4465,11 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
     }
 
     // Rule W: choose K and R on the halves of the tuning data.
-    let odd: Vec<&KeyImage> = tune_all.iter().copied().filter(|i| i.image % 2 == 1).collect();
+    let odd: Vec<&KeyImage> = tune_all
+        .iter()
+        .copied()
+        .filter(|i| i.image % 2 == 1)
+        .collect();
     let (odd_events, _) = key_events(&odd, &Rule::None, None, false);
     let pats2 = error_patterns(2);
     let _ = writeln!(o, "\n## Rule W: choice of K and R (dictionary of the even tuning images, events of the odd ones: {odd_events})\n\n| K | R | Words | IDs excluded per member, mean | Odd-half image events removed |\n|---|---|---|---|---|");
@@ -3322,8 +4480,15 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
             let ids = near_ids(&ws, r, &pats2, threads);
             let (left, _) = key_events(&odd, &Rule::Pairs(&ids), None, false);
             let removed = odd_events - left;
-            let _ = writeln!(o, "| {k} | {r} | {} | {:.1} | {removed} |", ws.len(), ids.iter().map(|s| s.len()).sum::<usize>() as f64 / m);
-            if removed > best.0 || (removed == best.0 && (k > best.1 || (k == best.1 && r < best.2))) {
+            let _ = writeln!(
+                o,
+                "| {k} | {r} | {} | {:.1} | {removed} |",
+                ws.len(),
+                ids.iter().map(|s| s.len()).sum::<usize>() as f64 / m
+            );
+            if removed > best.0
+                || (removed == best.0 && (k > best.1 || (k == best.1 && r < best.2)))
+            {
                 best = (removed, k, r);
             }
         }
@@ -3344,7 +4509,13 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
         let ids = near_ids(&planes, d0, &pats4, threads);
         let mean = ids.iter().map(|s| s.len()).sum::<usize>() as f64 / m;
         let (left, _) = key_events(&tune_all, &Rule::Pairs(&ids), None, false);
-        let _ = writeln!(o, "| {d0} | {mean:.1} ({:.2e}) | {} | {} |", mean / 4_294_967_296.0, ids.iter().map(|s| s.len()).max().unwrap(), tune_events - left);
+        let _ = writeln!(
+            o,
+            "| {d0} | {mean:.1} ({:.2e}) | {} | {} |",
+            mean / 4_294_967_296.0,
+            ids.iter().map(|s| s.len()).max().unwrap(),
+            tune_events - left
+        );
         if mean <= 4_294.967_296 && tune_events - left > choice.1 {
             choice = (d0, tune_events - left);
         }
@@ -3354,7 +4525,13 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
     let pids = &pids_by[d0 as usize];
     let _ = writeln!(o, "\nChosen: D₀ = {d0}.\n");
 
-    let rules: [(&str, Rule); 5] = [("none", Rule::None), ("W", Rule::Pairs(&wids)), ("P", Rule::Pairs(pids)), ("M", Rule::Members(&chosen_members)), ("T", Rule::Smooth(88))];
+    let rules: [(&str, Rule); 5] = [
+        ("none", Rule::None),
+        ("W", Rule::Pairs(&wids)),
+        ("P", Rule::Pairs(pids)),
+        ("M", Rule::Members(&chosen_members)),
+        ("T", Rule::Smooth(88)),
+    ];
     let report = |o: &mut String, label: &str, imgs: &[&KeyImage], tests: bool| {
         let fair: f64 = imgs.iter().map(|i| i.fair).sum();
         let hyps: f64 = imgs.iter().map(|i| i.hyps as f64).sum();
@@ -3363,10 +4540,21 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
         for (name, rule) in &rules {
             let (e, p) = key_events(imgs, rule, None, false);
             let (e0, _) = key_events(imgs, rule, None, true);
-            let _ = writeln!(o, "| {name} | {e} | {p} | {:.2e} | {e0} |", poisson_tail(e, fair * m));
+            let _ = writeln!(
+                o,
+                "| {name} | {e} | {p} | {:.2e} | {e0} |",
+                poisson_tail(e, fair * m)
+            );
         }
         if tests {
-            let e1 = imgs.iter().filter(|i| i.passes.iter().any(|&(mm, id, _)| pairs.contains_key(&(mm, id)))).count();
+            let e1 = imgs
+                .iter()
+                .filter(|i| {
+                    i.passes
+                        .iter()
+                        .any(|&(mm, id, _)| pairs.contains_key(&(mm, id)))
+                })
+                .count();
             let mu1 = pairs.len() as f64 * hyps * 65.0 / 2f64.powi(64);
             let (e2, _) = key_events(imgs, &Rule::None, Some(&chosen_members), false);
             let mu2 = chosen_members.len() as f64 * fair;
@@ -3385,9 +4573,32 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
             );
         }
         let rec = recurring_pairs(imgs);
-        let _ = writeln!(o, "\nPairs passing on ≥ 2 images here: {}\n", if rec.is_empty() { "none".into() } else { rec.iter().map(|((mm, id), n)| format!("({mm}, {id:#010x}) on {n}{}", if pairs.contains_key(&(*mm, *id)) { " (in S)" } else { "" })).collect::<Vec<_>>().join(", ") });
+        let _ = writeln!(
+            o,
+            "\nPairs passing on ≥ 2 images here: {}\n",
+            if rec.is_empty() {
+                "none".into()
+            } else {
+                rec.iter()
+                    .map(|((mm, id), n)| {
+                        format!(
+                            "({mm}, {id:#010x}) on {n}{}",
+                            if pairs.contains_key(&(*mm, *id)) {
+                                " (in S)"
+                            } else {
+                                ""
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        );
     };
-    let _ = writeln!(o, "## Tuning data under the rules (not a test: the rules were chosen on it)\n");
+    let _ = writeln!(
+        o,
+        "## Tuning data under the rules (not a test: the rules were chosen on it)\n"
+    );
     for (s, d) in tune.iter().enumerate() {
         let v: Vec<&KeyImage> = tune_all.iter().copied().filter(|i| i.set == s).collect();
         report(&mut o, &format!("tuning {d}"), &v, false);
@@ -3399,11 +4610,29 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
         for (s, d) in eval.iter().enumerate() {
             let v: Vec<&KeyImage> = eval_all.iter().copied().filter(|i| i.set == s).collect();
             report(&mut o, &format!("evaluation {d}"), &v, true);
-            let a0: Vec<&KeyImage> = v.iter().copied().filter(|i| i.name.ends_with("-a0.0")).collect();
+            let a0: Vec<&KeyImage> = v
+                .iter()
+                .copied()
+                .filter(|i| i.name.ends_with("-a0.0"))
+                .collect();
             if !a0.is_empty() {
-                let rest: Vec<&KeyImage> = v.iter().copied().filter(|i| !i.name.ends_with("-a0.0")).collect();
-                report(&mut o, &format!("evaluation {d}, angle 0 only (descriptive)"), &a0, false);
-                report(&mut o, &format!("evaluation {d}, other angles (descriptive)"), &rest, false);
+                let rest: Vec<&KeyImage> = v
+                    .iter()
+                    .copied()
+                    .filter(|i| !i.name.ends_with("-a0.0"))
+                    .collect();
+                report(
+                    &mut o,
+                    &format!("evaluation {d}, angle 0 only (descriptive)"),
+                    &a0,
+                    false,
+                );
+                report(
+                    &mut o,
+                    &format!("evaluation {d}, other angles (descriptive)"),
+                    &rest,
+                    false,
+                );
             }
         }
         let _ = writeln!(o, "## Patterns of the evaluation passes against half-planes\n\n| Patterns | n | d ≤ 0 | ≤ 2 | ≤ 4 | ≤ 6 | ≤ 8 | ≤ 10 | ≤ 12 |\n|---|---|---|---|---|---|---|---|---|");
@@ -3414,9 +4643,20 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
         let _ = writeln!(o, "\n## Every evaluation pass\n\n| Set | Image | Member | ID | Orientation | Excluded by (W, P, M, T) | Pattern distance to a half-plane | Pattern smoothness |\n|---|---|---|---|---|---|---|---|");
         for i in &eval_all {
             for &(mm, id, g) in &i.passes {
-                let flags: String = rules[1..].iter().map(|(n, r)| if r.excludes(mm, id) { *n } else { "-" }).collect::<Vec<_>>().join("");
+                let flags: String = rules[1..]
+                    .iter()
+                    .map(|(n, r)| if r.excludes(mm, id) { *n } else { "-" })
+                    .collect::<Vec<_>>()
+                    .join("");
                 let pat = packet_coded(id, Code::Parity) ^ mask(family(mm));
-                let _ = writeln!(o, "| {} | {} | {mm} | {id:#010x} | {g} | {flags} | {} | {} |", eval[i.set], i.name, plane_distance(&planes, pat), smoothness_in(SQUARE_TILE, pat));
+                let _ = writeln!(
+                    o,
+                    "| {} | {} | {mm} | {id:#010x} | {g} | {flags} | {} | {} |",
+                    eval[i.set],
+                    i.name,
+                    plane_distance(&planes, pat),
+                    smoothness_in(SQUARE_TILE, pat)
+                );
             }
         }
     }
@@ -3448,8 +4688,15 @@ fn keys(out: &Path, half_words: &str, all_words: &str, tune: &[String], eval: &[
 fn marked(dir: &Path, out: &Path, excluded: &str, members: &[usize], threads: usize) {
     let started = Instant::now();
     std::fs::create_dir_all(out).unwrap();
-    let (mut w, mut p, mut ms) = (vec![std::collections::BTreeSet::new(); FP_MEMBERS], vec![std::collections::BTreeSet::new(); FP_MEMBERS], Vec::new());
-    for line in std::fs::read_to_string(excluded).unwrap_or_else(|e| panic!("{excluded}: {e}")).lines() {
+    let (mut w, mut p, mut ms) = (
+        vec![std::collections::BTreeSet::new(); FP_MEMBERS],
+        vec![std::collections::BTreeSet::new(); FP_MEMBERS],
+        Vec::new(),
+    );
+    for line in std::fs::read_to_string(excluded)
+        .unwrap_or_else(|e| panic!("{excluded}: {e}"))
+        .lines()
+    {
         let f: Vec<&str> = line.split(' ').collect();
         let mm: usize = f[1].parse().unwrap();
         match f[0] {
@@ -3461,7 +4708,13 @@ fn marked(dir: &Path, out: &Path, excluded: &str, members: &[usize], threads: us
             }
         };
     }
-    let rules: [(&str, Rule); 5] = [("none", Rule::None), ("W", Rule::Pairs(&w)), ("P", Rule::Pairs(&p)), ("M", Rule::Members(&ms)), ("T", Rule::Smooth(88))];
+    let rules: [(&str, Rule); 5] = [
+        ("none", Rule::None),
+        ("W", Rule::Pairs(&w)),
+        ("P", Rule::Pairs(&p)),
+        ("M", Rule::Members(&ms)),
+        ("T", Rule::Smooth(88)),
+    ];
     let files = png_list(dir);
     // IDs: member m's xorshift32 stream from `ID_SEED ⊕ (m + 1)`, skipping excluded IDs.
     let mut skipped = 0;
@@ -3472,7 +4725,10 @@ fn marked(dir: &Path, out: &Path, excluded: &str, members: &[usize], threads: us
             (0..files.len())
                 .map(|_| loop {
                     let id = xorshift(&mut x);
-                    if rules[1..].iter().any(|(n, r)| *n != "M" && r.excludes(mm, id)) {
+                    if rules[1..]
+                        .iter()
+                        .any(|(n, r)| *n != "M" && r.excludes(mm, id))
+                    {
                         skipped += 1;
                     } else {
                         break id;
@@ -3488,17 +4744,40 @@ fn marked(dir: &Path, out: &Path, excluded: &str, members: &[usize], threads: us
     let trials: Vec<Trial> = par_chunks(&jobs, threads, |chunk| {
         let mut v = Vec::new();
         for (i, f) in chunk {
-            let base = image::open(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())).to_rgb8();
+            let base = image::open(f)
+                .unwrap_or_else(|e| panic!("{}: {e}", f.display()))
+                .to_rgb8();
             for (j, &mm) in members.iter().enumerate() {
                 let mut img = base.clone();
                 let (w0, h0) = (img.width() as usize, img.height() as usize);
-                embed(&key(family(mm)), ids[j][*i], SQUARE_TILE, Level::M, &mut img, w0, h0);
+                embed(
+                    &key(family(mm)),
+                    ids[j][*i],
+                    SQUARE_TILE,
+                    Level::M,
+                    &mut img,
+                    w0,
+                    h0,
+                );
                 for (c, cond) in [Cond::None, Cond::Jpeg(75)].iter().enumerate() {
                     let t = cond.apply(&img);
                     let (w, h) = (t.width() as usize, t.height() as usize);
                     let plane = Level::M.pattern().channel.plane(t.as_raw(), 3);
-                    let (hs, _) = shape_hyps(&plane, w, h, Level::M, SQUARE_TILE, &mut BTreeMap::new(), None, false);
-                    let plain: Vec<Hyp> = hs.iter().filter(|x| x.g == 0).map(|x| Hyp { z: x.z, ..*x }).collect();
+                    let (hs, _) = shape_hyps(
+                        &plane,
+                        w,
+                        h,
+                        Level::M,
+                        SQUARE_TILE,
+                        &mut BTreeMap::new(),
+                        None,
+                        false,
+                    );
+                    let plain: Vec<Hyp> = hs
+                        .iter()
+                        .filter(|x| x.g == 0)
+                        .map(|x| Hyp { z: x.z, ..*x })
+                        .collect();
                     for (sidx, set) in [&hs, &plain].into_iter().enumerate() {
                         let (mut d, mut orients) = (Detection::empty(), Vec::new());
                         read_hyps(set, mask(family(mm)), &decoder, &mut d, &mut orients);
@@ -3577,16 +4856,35 @@ enum FastKind {
     /// of the ID's map to the syndrome, for `σ` the syndrome of a correctable pattern and
     /// `v = s(apply(p, p₀ ⊕ g_b)) ⊕ s_lin(g_a)`; with `res` the residual modulo the span
     /// (linear), when `res(σ) = res(v_b) ⊕ res(v_a)`.
-    Perm { p: Perm, span: Span, vb: Vec<u32>, rb: Vec<u32>, ra: Vec<u32>, sigs: std::collections::HashMap<u32, Vec<u32>> },
+    Perm {
+        p: Perm,
+        span: Span,
+        vb: Vec<u32>,
+        rb: Vec<u32>,
+        ra: Vec<u32>,
+        sigs: std::collections::HashMap<u32, Vec<u32>>,
+    },
     /// The read averages classes: [`Unanimous`]'s system is consistent exactly when the
     /// parities of its kernel combinations vanish, a linear function `κ` of the right-hand
     /// side, so when `κ_b ⊕ κ_a = κ(σ)`. `kt` counts the correctable `σ` per `κ(σ)`
     /// (`σ = 0` included); `weight` is `2^(32 − rank)`.
-    Avg { kb: Vec<u128>, ka: Vec<u128>, kt: std::collections::HashMap<u128, u64>, weight: u64 },
+    Avg {
+        kb: Vec<u128>,
+        ka: Vec<u128>,
+        kt: std::collections::HashMap<u128, u64>,
+        weight: u64,
+    },
 }
 
 impl FastMap {
-    fn new(r: Shape, k: Shape, (g, dx, dy, c): (usize, usize, usize, [u64; 64]), a_rows: &[u32; 64], cols: &[u32; 64], masks: &[u64]) -> FastMap {
+    fn new(
+        r: Shape,
+        k: Shape,
+        (g, dx, dy, c): (usize, usize, usize, [u64; 64]),
+        a_rows: &[u32; 64],
+        cols: &[u32; 64],
+        masks: &[u64],
+    ) -> FastMap {
         let p0 = packet_coded(0, Code::Parity);
         let va: Vec<u32> = masks.iter().map(|&m| s_lin(m)).collect();
         let aligned = r == k && g == 0 && (dx, dy) == (0, 0);
@@ -3597,16 +4895,32 @@ impl FastMap {
                 let vb: Vec<u32> = masks.iter().map(|&m| s(apply(&p, p0 ^ m))).collect();
                 let rb = vb.iter().map(|&v| res(v)).collect();
                 let ra = va.iter().map(|&v| res(v)).collect();
-                let mut sigs: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+                let mut sigs: std::collections::HashMap<u32, Vec<u32>> =
+                    std::collections::HashMap::new();
                 for sig in std::iter::once(0).chain(cols.iter().copied()) {
                     sigs.entry(res(sig)).or_default().push(sig);
                 }
-                FastKind::Perm { p, span, vb, rb, ra, sigs }
+                FastKind::Perm {
+                    p,
+                    span,
+                    vb,
+                    rb,
+                    ra,
+                    sigs,
+                }
             }
             None => {
                 let u = Unanimous::new(&c, a_rows);
                 let n = u.pairs.len();
-                let kappa = |x: u128| u.system.kernel.iter().enumerate().fold(0u128, |acc, (i, &kc)| acc | (((kc & x).count_ones() % 2) as u128) << i);
+                let kappa = |x: u128| {
+                    u.system
+                        .kernel
+                        .iter()
+                        .enumerate()
+                        .fold(0u128, |acc, (i, &kc)| {
+                            acc | (((kc & x).count_ones() % 2) as u128) << i
+                        })
+                };
                 let kb = masks
                     .iter()
                     .map(|&m| {
@@ -3623,24 +4937,45 @@ impl FastMap {
                 for sig in std::iter::once(0).chain(cols.iter().copied()) {
                     *kt.entry(kappa((sig as u128) << n)).or_insert(0) += 1;
                 }
-                FastKind::Avg { kb, ka, kt, weight: 1u64 << (32 - u.system.rank) }
+                FastKind::Avg {
+                    kb,
+                    ka,
+                    kt,
+                    weight: 1u64 << (32 - u.system.rank),
+                }
             }
         };
-        FastMap { g, dx, dy, aligned, kind }
+        FastMap {
+            g,
+            dx,
+            dy,
+            aligned,
+            kind,
+        }
     }
 
     /// The IDs of mark member `b` that reader member `a` accepts within radius `t`, counted
     /// as [`gf2::aliases`] (times `2^(32 − rank)`) or [`Unanimous::count`] do.
     fn count(&self, a: usize, b: usize, t: u32) -> u64 {
         match &self.kind {
-            FastKind::Perm { span, rb, ra, sigs, .. } => {
+            FastKind::Perm {
+                span, rb, ra, sigs, ..
+            } => {
                 let target = ra[a] ^ rb[b];
-                let n = if t == 0 { u64::from(target == 0) } else { sigs.get(&target).map_or(0, |v| v.len() as u64) };
+                let n = if t == 0 {
+                    u64::from(target == 0)
+                } else {
+                    sigs.get(&target).map_or(0, |v| v.len() as u64)
+                };
                 n << (32 - span.rank())
             }
             FastKind::Avg { kb, ka, kt, weight } => {
                 let x = kb[b] ^ ka[a];
-                let n = if t == 0 { u64::from(x == 0) } else { kt.get(&x).copied().unwrap_or(0) };
+                let n = if t == 0 {
+                    u64::from(x == 0)
+                } else {
+                    kt.get(&x).copied().unwrap_or(0)
+                };
                 n * weight
             }
         }
@@ -3649,24 +4984,53 @@ impl FastMap {
     /// Every ID counted by [`FastMap::count`] for a permutation, if there are at most
     /// `2^16` per accepted syndrome; `None` otherwise or for an averaging map.
     fn ids(&self, a: usize, b: usize, t: u32, va: &[u32]) -> Option<Vec<u32>> {
-        let FastKind::Perm { span, vb, rb, ra, sigs, .. } = &self.kind else { return None };
+        let FastKind::Perm {
+            span,
+            vb,
+            rb,
+            ra,
+            sigs,
+            ..
+        } = &self.kind
+        else {
+            return None;
+        };
         let target = ra[a] ^ rb[b];
         let empty = Vec::new();
-        let list: Vec<u32> = if t == 0 { if target == 0 { vec![0] } else { empty } } else { sigs.get(&target).cloned().unwrap_or(empty) };
+        let list: Vec<u32> = if t == 0 {
+            if target == 0 {
+                vec![0]
+            } else {
+                empty
+            }
+        } else {
+            sigs.get(&target).cloned().unwrap_or(empty)
+        };
         if list.is_empty() {
             return Some(Vec::new());
         }
         if span.kernel.len() > 16 {
             return None;
         }
-        Some(list.into_iter().flat_map(|sig| expand(span, span.solve(sig ^ vb[b] ^ va[a]).expect("an accepted syndrome is in the span"))).collect())
+        Some(
+            list.into_iter()
+                .flat_map(|sig| {
+                    expand(
+                        span,
+                        span.solve(sig ^ vb[b] ^ va[a])
+                            .expect("an accepted syndrome is in the span"),
+                    )
+                })
+                .collect(),
+        )
     }
 }
 
 /// The ID that reader chip mask `ga` reads (radius `t`) from the mark word `packet(id) ⊕ gb`
 /// through the permutation `p`, if any.
 fn read_through(p: &Perm, ga: u64, gb: u64, id: u32, t: u32, cols: &[u32; 64]) -> Option<u32> {
-    nearest_packet(apply(p, packet_coded(id, Code::Parity) ^ gb) ^ ga, t, cols).map(|w| (w >> 16) as u32)
+    nearest_packet(apply(p, packet_coded(id, Code::Parity) ^ gb) ^ ga, t, cols)
+        .map(|w| (w >> 16) as u32)
 }
 
 /// (reader member, ID, turn, dx, dy, ID read).
@@ -3702,7 +5066,15 @@ fn formats(out: &Path, threads: usize) {
     // per mark shape: per member b
     let mut all: Vec<Vec<MarkCounts>> = Vec::new();
     for &k in &COUNT_SHAPES {
-        let prepared: Vec<Vec<FastMap>> = COUNT_SHAPES.iter().map(|&r| maps(r, k).into_iter().map(|m| FastMap::new(r, k, m, &a_rows, &cols, &masks)).collect()).collect();
+        let prepared: Vec<Vec<FastMap>> = COUNT_SHAPES
+            .iter()
+            .map(|&r| {
+                maps(r, k)
+                    .into_iter()
+                    .map(|m| FastMap::new(r, k, m, &a_rows, &cols, &masks))
+                    .collect()
+            })
+            .collect();
         let bs: Vec<usize> = (0..FP_MEMBERS).collect();
         let res = par_chunks(&bs, threads, |chunk| {
             chunk
@@ -3744,14 +5116,22 @@ fn formats(out: &Path, threads: usize) {
                                     per[t as usize][gr] += n;
                                     match m.ids(a, b, t, &va) {
                                         Some(ids) => {
-                                            if let (1, 2, FastKind::Perm { p, .. }) = (t, gr, &m.kind) {
+                                            if let (1, 2, FastKind::Perm { p, .. }) =
+                                                (t, gr, &m.kind)
+                                            {
                                                 if mc.examples[ri].iter().all(|e| e.2 != m.g) {
                                                     let id = ids[0];
-                                                    let read = read_through(p, masks[a], masks[b], id, 1, &cols).expect("an accepted ID is read");
-                                                    mc.examples[ri].push((a, id, m.g, m.dx, m.dy, read));
+                                                    let read = read_through(
+                                                        p, masks[a], masks[b], id, 1, &cols,
+                                                    )
+                                                    .expect("an accepted ID is read");
+                                                    mc.examples[ri]
+                                                        .push((a, id, m.g, m.dx, m.dy, read));
                                                 }
                                             }
-                                            hits[t as usize].extend(ids.into_iter().map(|id| (id, ri as u8, gr as u8)));
+                                            hits[t as usize].extend(
+                                                ids.into_iter().map(|id| (id, ri as u8, gr as u8)),
+                                            );
                                         }
                                         None => unl[ri][t as usize][gr] += n,
                                     }
@@ -3775,11 +5155,26 @@ fn formats(out: &Path, threads: usize) {
                         }
                         for t in 0..2 {
                             for scope in 0..2 {
-                                let mut v: Vec<u32> = hits[t].iter().filter(|h| shapes.contains(&(h.1 as usize)) && (scope == 1 || h.2 == 0)).map(|h| h.0).collect();
+                                let mut v: Vec<u32> = hits[t]
+                                    .iter()
+                                    .filter(|h| {
+                                        shapes.contains(&(h.1 as usize)) && (scope == 1 || h.2 == 0)
+                                    })
+                                    .map(|h| h.0)
+                                    .collect();
                                 v.sort_unstable();
                                 v.dedup();
                                 mc.distinct[ci][t][scope] = v.len() as u64;
-                                mc.unlisted[ci][t][scope] = shapes.iter().map(|&ri| if scope == 0 { unl[ri][t][0] } else { unl[ri][t].iter().sum() }).sum();
+                                mc.unlisted[ci][t][scope] = shapes
+                                    .iter()
+                                    .map(|&ri| {
+                                        if scope == 0 {
+                                            unl[ri][t][0]
+                                        } else {
+                                            unl[ri][t].iter().sum()
+                                        }
+                                    })
+                                    .sum();
                             }
                         }
                     }
@@ -3787,7 +5182,11 @@ fn formats(out: &Path, threads: usize) {
                 })
                 .collect()
         });
-        eprintln!("mark {} done at {:.0} s", k.name(), started.elapsed().as_secs_f64());
+        eprintln!(
+            "mark {} done at {:.0} s",
+            k.name(),
+            started.elapsed().as_secs_f64()
+        );
         all.push(res);
     }
     let mut o = String::new();
@@ -3804,8 +5203,23 @@ fn formats(out: &Path, threads: usize) {
                         format!("{sum} ({lo}–{hi})")
                     })
                     .collect();
-                let own: Vec<String> = (0..3).map(|gr| all[ki].iter().map(|mc| mc.sums[ri][1][t][gr]).sum::<u64>().to_string()).collect();
-                let _ = writeln!(o, "| {} | {} | {t} | {} | {} |", r.name(), k.name(), cells.join(" | "), own.join(" | "));
+                let own: Vec<String> = (0..3)
+                    .map(|gr| {
+                        all[ki]
+                            .iter()
+                            .map(|mc| mc.sums[ri][1][t][gr])
+                            .sum::<u64>()
+                            .to_string()
+                    })
+                    .collect();
+                let _ = writeln!(
+                    o,
+                    "| {} | {} | {t} | {} | {} |",
+                    r.name(),
+                    k.name(),
+                    cells.join(" | "),
+                    own.join(" | ")
+                );
             }
         }
     }
@@ -3831,12 +5245,17 @@ fn formats(out: &Path, threads: usize) {
             }
         }
     }
-    let mut ex = String::from("reader\treader_member\tmark\tmark_member\tid\tturn\tdx\tdy\tread_id\n");
+    let mut ex =
+        String::from("reader\treader_member\tmark\tmark_member\tid\tturn\tdx\tdy\tread_id\n");
     for (ki, &k) in COUNT_SHAPES.iter().enumerate() {
         for (b, mc) in all[ki].iter().enumerate() {
             for (ri, v) in mc.examples.iter().enumerate() {
                 for &(a, id, g, dx, dy, read) in v {
-                    let _ = writeln!(ex, "{}x{}\t{a}\t{}x{}\t{b}\t{id}\t{g}\t{dx}\t{dy}\t{read}", COUNT_SHAPES[ri].w, COUNT_SHAPES[ri].h, k.w, k.h);
+                    let _ = writeln!(
+                        ex,
+                        "{}x{}\t{a}\t{}x{}\t{b}\t{id}\t{g}\t{dx}\t{dy}\t{read}",
+                        COUNT_SHAPES[ri].w, COUNT_SHAPES[ri].h, k.w, k.h
+                    );
                 }
             }
         }
@@ -3881,7 +5300,21 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
     let jobs: Vec<Job> = files
         .iter()
         .enumerate()
-        .map(|(i, f)| (i, f.clone(), SET_SHAPES.iter().map(|_| ((xorshift(&mut x) % FP_MEMBERS as u32) as usize, xorshift(&mut x))).collect()))
+        .map(|(i, f)| {
+            (
+                i,
+                f.clone(),
+                SET_SHAPES
+                    .iter()
+                    .map(|_| {
+                        (
+                            (xorshift(&mut x) % FP_MEMBERS as u32) as usize,
+                            xorshift(&mut x),
+                        )
+                    })
+                    .collect(),
+            )
+        })
         .collect();
     let members: Vec<usize> = (0..FP_MEMBERS).collect();
     let conds = [Cond::None, Cond::Jpeg(75)];
@@ -3889,12 +5322,27 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
     let rows: Vec<(usize, usize, CrossRow)> = par_chunks(&jobs, threads, |chunk| {
         let mut v = Vec::new();
         for (i, f, marks) in chunk {
-            let img = image::open(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())).to_rgb8();
+            let img = image::open(f)
+                .unwrap_or_else(|e| panic!("{}: {e}", f.display()))
+                .to_rgb8();
             let (w0, h0) = (img.width() as usize, img.height() as usize);
-            for mark in std::iter::once(None).chain(marks.iter().enumerate().map(|(k, &(b, id))| Some((k, b, id)))) {
+            for mark in std::iter::once(None).chain(
+                marks
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &(b, id))| Some((k, b, id))),
+            ) {
                 let mut marked = img.clone();
                 if let Some((k, b, id)) = mark {
-                    embed(&key(family(b)), id, SET_SHAPES[k], level, &mut marked, w0, h0);
+                    embed(
+                        &key(family(b)),
+                        id,
+                        SET_SHAPES[k],
+                        level,
+                        &mut marked,
+                        w0,
+                        h0,
+                    );
                 }
                 for (c, cond) in conds.iter().enumerate() {
                     let t = cond.apply(&marked);
@@ -3903,9 +5351,14 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
                     let mut cache = BTreeMap::new();
                     for (ri, &r) in SET_SHAPES.iter().enumerate() {
                         let (hs, _) = shape_hyps(&plane, w, h, level, r, &mut cache, None, false);
-                        let (fair, _, _, _, passes) = read_members(&hs, r, &members, level, &decoder);
+                        let (fair, _, _, _, passes) =
+                            read_members(&hs, r, &members, level, &decoder);
                         let own_member = mark.filter(|m| m.0 == ri).map(|m| (m.1, m.2));
-                        let passes: Vec<(usize, u32)> = passes.iter().map(|p| (p.member, p.id)).filter(|&(m, id)| own_member != Some((m, id))).collect();
+                        let passes: Vec<(usize, u32)> = passes
+                            .iter()
+                            .map(|p| (p.member, p.id))
+                            .filter(|&(m, id)| own_member != Some((m, id)))
+                            .collect();
                         let mut ev: Vec<usize> = passes.iter().map(|p| p.0).collect();
                         ev.dedup();
                         let own = own_member.map(|(b, _)| {
@@ -3913,7 +5366,19 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
                             read_hyps(&hs, mask(family(b)), &decoder, &mut d, &mut o);
                             d.decide(0.0)
                         });
-                        v.push((*i, c, CrossRow { mark, reader: ri, decodable: hs.len(), fair, events: ev.len(), own, passes }));
+                        v.push((
+                            *i,
+                            c,
+                            CrossRow {
+                                mark,
+                                reader: ri,
+                                decodable: hs.len(),
+                                fair,
+                                events: ev.len(),
+                                own,
+                                passes,
+                            },
+                        ));
                     }
                 }
             }
@@ -3941,7 +5406,10 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
     // Reads and expectation of rows: every member but the mark's own format.
     let tally = |rs: &[&CrossRow]| -> (usize, f64, usize) {
         let reads = rs.len() * FP_MEMBERS - rs.iter().filter(|r| r.own.is_some()).count();
-        let fair = rs.iter().map(|r| r.fair * if r.own.is_some() { m - 1.0 } else { m }).sum();
+        let fair = rs
+            .iter()
+            .map(|r| r.fair * if r.own.is_some() { m - 1.0 } else { m })
+            .sum();
         (reads, fair, rs.iter().map(|r| r.events).sum())
     };
     let mut o = String::new();
@@ -3949,18 +5417,41 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
     let _ = writeln!(o, "## Per mark and reader shape\n\n| Mark | Reader | Reads | Hypotheses per read, mean | Fair-coin expectation | Events | P(≥ events) |\n|---|---|---|---|---|---|---|");
     for k in std::iter::once(None).chain((0..SET_SHAPES.len()).map(Some)) {
         for ri in 0..SET_SHAPES.len() {
-            let rs: Vec<&CrossRow> = rows.iter().map(|x| &x.2).filter(|r| r.mark.map(|mk| mk.0) == k && r.reader == ri).collect();
+            let rs: Vec<&CrossRow> = rows
+                .iter()
+                .map(|x| &x.2)
+                .filter(|r| r.mark.map(|mk| mk.0) == k && r.reader == ri)
+                .collect();
             let (reads, fair, events) = tally(&rs);
             let hyp = rs.iter().map(|r| r.decodable as f64).sum::<f64>() / rs.len().max(1) as f64;
-            let _ = writeln!(o, "| {} | {} | {reads} | {hyp:.0} | {fair:.2} | {events} | {:.3} |", k.map_or("none".into(), |k| SET_SHAPES[k].name()), SET_SHAPES[ri].name(), poisson_at_least(events, fair));
+            let _ = writeln!(
+                o,
+                "| {} | {} | {reads} | {hyp:.0} | {fair:.2} | {events} | {:.3} |",
+                k.map_or("none".into(), |k| SET_SHAPES[k].name()),
+                SET_SHAPES[ri].name(),
+                poisson_at_least(events, fair)
+            );
         }
     }
     let _ = writeln!(o, "\n## Per configuration\n\nReads whose reader shape (and, for marked images, mark shape) is in the configuration.\n\n| Configuration | Images | Reads | Fair-coin expectation | Events | P(≥ events) |\n|---|---|---|---|---|---|");
     for (name, shapes) in &CONFIGS[..3] {
         for marked in [false, true] {
-            let rs: Vec<&CrossRow> = rows.iter().map(|x| &x.2).filter(|r| shapes.contains(&r.reader) && r.mark.map_or(!marked, |mk| marked && shapes.contains(&mk.0))).collect();
+            let rs: Vec<&CrossRow> = rows
+                .iter()
+                .map(|x| &x.2)
+                .filter(|r| {
+                    shapes.contains(&r.reader)
+                        && r.mark
+                            .map_or(!marked, |mk| marked && shapes.contains(&mk.0))
+                })
+                .collect();
             let (reads, fair, events) = tally(&rs);
-            let _ = writeln!(o, "| {name} | {} | {reads} | {fair:.2} | {events} | {:.4} |", if marked { "marked" } else { "unmarked" }, poisson_at_least(events, fair));
+            let _ = writeln!(
+                o,
+                "| {name} | {} | {reads} | {fair:.2} | {events} | {:.4} |",
+                if marked { "marked" } else { "unmarked" },
+                poisson_at_least(events, fair)
+            );
         }
     }
     let _ = writeln!(o, "\n## The mark's own format\n\n| Mark | Reads | Right | Wrong | Unknown | Not detected |\n|---|---|---|---|---|---|");
@@ -3972,15 +5463,37 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
                 _ => None,
             })
             .collect();
-        let right = ds.iter().filter(|(d, id)| *d == Decision::Detected(*id)).count();
-        let wrong = ds.iter().filter(|(d, id)| matches!(d, Decision::Detected(x) if x != id)).count();
+        let right = ds
+            .iter()
+            .filter(|(d, id)| *d == Decision::Detected(*id))
+            .count();
+        let wrong = ds
+            .iter()
+            .filter(|(d, id)| matches!(d, Decision::Detected(x) if x != id))
+            .count();
         let unk = ds.iter().filter(|(d, _)| *d == Decision::Unknown).count();
-        let _ = writeln!(o, "| {} | {} | {right} | {wrong} | {unk} | {} |", SET_SHAPES[k].name(), ds.len(), ds.len() - right - wrong - unk);
+        let _ = writeln!(
+            o,
+            "| {} | {} | {right} | {wrong} | {unk} | {} |",
+            SET_SHAPES[k].name(),
+            ds.len(),
+            ds.len() - right - wrong - unk
+        );
     }
     let _ = writeln!(o, "\n## Every pass of an event\n\n| Image | Condition | Mark | Reader | Member | ID |\n|---|---|---|---|---|---|");
     for (i, c, r) in &rows {
         for &(mm, id) in &r.passes {
-            let _ = writeln!(o, "| {} | {} | {} | {} | {mm} | {id:#010x} |", files[*i].file_stem().unwrap().to_string_lossy(), conds[*c].name(), r.mark.map_or("none".into(), |(k, b, _)| format!("{} member {b}", SET_SHAPES[k].name())), SET_SHAPES[r.reader].name());
+            let _ = writeln!(
+                o,
+                "| {} | {} | {} | {} | {mm} | {id:#010x} |",
+                files[*i].file_stem().unwrap().to_string_lossy(),
+                conds[*c].name(),
+                r.mark.map_or("none".into(), |(k, b, _)| format!(
+                    "{} member {b}",
+                    SET_SHAPES[k].name()
+                )),
+                SET_SHAPES[r.reader].name()
+            );
         }
     }
     std::fs::write(out.join("summary.md"), &o).unwrap();
@@ -4020,24 +5533,54 @@ fn turned_reads(dir: &Path, out: &Path, examples: &str, pairs: &str, per: usize,
     // (reader, a, mark, b, id, turn, read id)
     type Triple = (Shape, usize, Shape, usize, u32, usize, u32);
     let mut triples: Vec<Triple> = Vec::new();
-    for line in std::fs::read_to_string(examples).unwrap_or_else(|e| panic!("{examples}: {e}")).lines().skip(1) {
+    for line in std::fs::read_to_string(examples)
+        .unwrap_or_else(|e| panic!("{examples}: {e}"))
+        .lines()
+        .skip(1)
+    {
         let f: Vec<&str> = line.split('\t').collect();
         let (r, k) = (parse_shape(f[0]), parse_shape(f[2]));
         let (b, g): (usize, usize) = (f[3].parse().unwrap(), f[5].parse().unwrap());
         // Different mark members, the turns in turn.
         let n = triples.iter().filter(|t| (t.0, t.2) == (r, k)).count();
-        if !wanted.contains(&(r, k)) || n >= per || g != 4 + n % 4 || triples.iter().any(|t| (t.0, t.2, t.3) == (r, k, b)) {
+        if !wanted.contains(&(r, k))
+            || n >= per
+            || g != 4 + n % 4
+            || triples.iter().any(|t| (t.0, t.2, t.3) == (r, k, b))
+        {
             continue;
         }
-        triples.push((r, f[1].parse().unwrap(), k, b, f[4].parse().unwrap(), f[5].parse().unwrap(), f[8].parse().unwrap()));
+        triples.push((
+            r,
+            f[1].parse().unwrap(),
+            k,
+            b,
+            f[4].parse().unwrap(),
+            f[5].parse().unwrap(),
+            f[8].parse().unwrap(),
+        ));
     }
     let files = png_list(dir);
     let read_plain = |img: &RgbImage, shape: Shape, member: usize| -> Decision {
         let (w, h) = (img.width() as usize, img.height() as usize);
         let plane = level.pattern().channel.plane(img.as_raw(), 3);
-        let sums = phase_sums(&wiener(&plane, w, h, chip, shape, Window::Square), w, h, chip, shape);
+        let sums = phase_sums(
+            &wiener(&plane, w, h, chip, shape, Window::Square),
+            w,
+            h,
+            chip,
+            shape,
+        );
         let mut d = Detection::empty();
-        read(&sums, &key(family(member)), &orientation(0, shape), 0, &decoder, &mut d, &mut Vec::new());
+        read(
+            &sums,
+            &key(family(member)),
+            &orientation(0, shape),
+            0,
+            &decoder,
+            &mut d,
+            &mut Vec::new(),
+        );
         d.decide(0.0)
     };
     let jobs: Vec<(usize, PathBuf)> = files.iter().cloned().enumerate().collect();
@@ -4045,7 +5588,9 @@ fn turned_reads(dir: &Path, out: &Path, examples: &str, pairs: &str, per: usize,
     let res: Vec<(usize, Decision, [Decision; 4])> = par_chunks(&jobs, threads, |chunk| {
         let mut v = Vec::new();
         for (_, f) in chunk {
-            let img = image::open(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())).to_rgb8();
+            let img = image::open(f)
+                .unwrap_or_else(|e| panic!("{}: {e}", f.display()))
+                .to_rgb8();
             let (w, h) = (img.width() as usize, img.height() as usize);
             for (ti, &(r, a, k, b, id, _, _)) in triples.iter().enumerate() {
                 let mut marked = img.clone();
@@ -4068,8 +5613,14 @@ fn turned_reads(dir: &Path, out: &Path, examples: &str, pairs: &str, per: usize,
         e[4] += own;
         let cells: Vec<String> = (0..4)
             .map(|j| {
-                let hit = rs.iter().filter(|x| x.2[j] == Decision::Detected(read_id)).count();
-                let other = rs.iter().filter(|x| matches!(x.2[j], Decision::Detected(y) if y != read_id)).count();
+                let hit = rs
+                    .iter()
+                    .filter(|x| x.2[j] == Decision::Detected(read_id))
+                    .count();
+                let other = rs
+                    .iter()
+                    .filter(|x| matches!(x.2[j], Decision::Detected(y) if y != read_id))
+                    .count();
                 let unk = rs.iter().filter(|x| x.2[j] == Decision::Unknown).count();
                 if 4 + j == g {
                     e[0] += hit;
@@ -4081,11 +5632,29 @@ fn turned_reads(dir: &Path, out: &Path, examples: &str, pairs: &str, per: usize,
                 format!("{hit} / {other} / {unk}")
             })
             .collect();
-        let _ = writeln!(o, "| {} | {a} | {} | {b} | {id:#010x} | {g} | {read_id:#010x} | {own} of {} | {} |", r.name(), k.name(), rs.len(), cells.join(" | "));
+        let _ = writeln!(
+            o,
+            "| {} | {a} | {} | {b} | {id:#010x} | {g} | {read_id:#010x} | {own} of {} | {} |",
+            r.name(),
+            k.name(),
+            rs.len(),
+            cells.join(" | ")
+        );
     }
     let _ = writeln!(o, "\n| Reader R | Mark K | Predicted ID read under the predicted turn | Own reader, right (as embedded) | Any detection or unknown under the other turns |\n|---|---|---|---|---|");
     for ((r, k), e) in &totals {
-        let _ = writeln!(o, "| {} | {} | {} of {} | {} of {} | {} of {} |", r.name(), k.name(), e[0], e[1], e[4], e[1], e[2], e[3]);
+        let _ = writeln!(
+            o,
+            "| {} | {} | {} of {} | {} of {} | {} of {} |",
+            r.name(),
+            k.name(),
+            e[0],
+            e[1],
+            e[4],
+            e[1],
+            e[2],
+            e[3]
+        );
     }
     std::fs::write(out.join("summary.md"), &o).unwrap();
     print!("{o}");
@@ -4102,7 +5671,9 @@ fn parse_level(s: &str) -> Level {
 }
 
 fn parse_shape(s: &str) -> Shape {
-    let (w, h) = s.split_once('x').unwrap_or_else(|| panic!("SHAPE {s}: expected WxH"));
+    let (w, h) = s
+        .split_once('x')
+        .unwrap_or_else(|| panic!("SHAPE {s}: expected WxH"));
     let s = sh(w.parse().expect("a width"), h.parse().expect("a height"));
     assert_eq!(s.w * s.h, 64, "a shape has 64 positions");
     s
@@ -4113,67 +5684,166 @@ fn main() {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     match args.first().map(String::as_str) {
         Some("algebra") => {
-            let sample = args.get(1).map_or(1000, |s| s.parse().expect("SAMPLE: a count"));
-            let threads = args.get(2).map_or(cores, |s| s.parse().expect("THREADS: a count"));
+            let sample = args
+                .get(1)
+                .map_or(1000, |s| s.parse().expect("SAMPLE: a count"));
+            let threads = args
+                .get(2)
+                .map_or(cores, |s| s.parse().expect("THREADS: a count"));
             algebra(sample, threads);
         }
         Some("images") if args.len() >= 3 => {
             let ids = args.get(3).map_or(2, |s| s.parse().expect("IDS: a count"));
-            let threads = args.get(4).map_or(cores, |s| s.parse().expect("THREADS: a count"));
+            let threads = args
+                .get(4)
+                .map_or(cores, |s| s.parse().expect("THREADS: a count"));
             let window = match args.get(5).map(String::as_str) {
                 None | Some("tiles") => Window::Tiles,
                 Some("square") => Window::Square,
                 Some(other) => panic!("WINDOW {other}: expected tiles or square"),
             };
-            let focus: Option<Vec<Shape>> = args.get(6).map(|s| s.split(',').map(parse_shape).collect());
-            images(Path::new(&args[1]), Path::new(&args[2]), ids, threads, window, focus.as_deref());
+            let focus: Option<Vec<Shape>> =
+                args.get(6).map(|s| s.split(',').map(parse_shape).collect());
+            images(
+                Path::new(&args[1]),
+                Path::new(&args[2]),
+                ids,
+                threads,
+                window,
+                focus.as_deref(),
+            );
         }
         Some("sync") if args.len() >= 3 => {
             let ids = args.get(3).map_or(2, |s| s.parse().expect("IDS: a count"));
-            let threads = args.get(4).map_or(cores, |s| s.parse().expect("THREADS: a count"));
+            let threads = args
+                .get(4)
+                .map_or(cores, |s| s.parse().expect("THREADS: a count"));
             let frame = match args.get(5).map(String::as_str) {
                 None | Some("stretch") => false,
                 Some("frame") => true,
                 Some(other) => panic!("MAPS {other}: expected stretch or frame"),
             };
-            let focus: Option<Vec<Shape>> = args.get(6).map(|s| s.split(',').map(parse_shape).collect());
-            sync_images(Path::new(&args[1]), Path::new(&args[2]), ids, threads, frame, focus.as_deref());
+            let focus: Option<Vec<Shape>> =
+                args.get(6).map(|s| s.split(',').map(parse_shape).collect());
+            sync_images(
+                Path::new(&args[1]),
+                Path::new(&args[2]),
+                ids,
+                threads,
+                frame,
+                focus.as_deref(),
+            );
         }
         Some("rect") if args.len() >= 3 => {
             let ids = args.get(3).map_or(2, |s| s.parse().expect("IDS: a count"));
-            let threads = args.get(4).map_or(cores, |s| s.parse().expect("THREADS: a count"));
-            let shapes: Vec<Shape> = args.get(5).map_or(vec![sh(8, 8), sh(4, 16), sh(2, 32)], |s| s.split(',').map(parse_shape).collect());
-            rect(Path::new(&args[1]), Path::new(&args[2]), ids, threads, &shapes);
+            let threads = args
+                .get(4)
+                .map_or(cores, |s| s.parse().expect("THREADS: a count"));
+            let shapes: Vec<Shape> = args
+                .get(5)
+                .map_or(vec![sh(8, 8), sh(4, 16), sh(2, 32)], |s| {
+                    s.split(',').map(parse_shape).collect()
+                });
+            rect(
+                Path::new(&args[1]),
+                Path::new(&args[2]),
+                ids,
+                threads,
+                &shapes,
+            );
         }
         Some("rect-summary") if args.len() >= 2 => {
-            let shapes: Vec<Shape> = args.get(2).map_or(vec![sh(8, 8), sh(4, 16), sh(2, 32)], |s| s.split(',').map(parse_shape).collect());
+            let shapes: Vec<Shape> = args
+                .get(2)
+                .map_or(vec![sh(8, 8), sh(4, 16), sh(2, 32)], |s| {
+                    s.split(',').map(parse_shape).collect()
+                });
             let out = Path::new(&args[1]);
             let reads = rect_load(out);
             let images = reads.iter().map(|r| r.image).max().map_or(0, |m| m + 1);
-            let ids = reads.iter().filter(|r| r.image == 0 && r.id.is_some()).map(|r| r.id).collect::<std::collections::BTreeSet<_>>().len();
+            let ids = reads
+                .iter()
+                .filter(|r| r.image == 0 && r.id.is_some())
+                .map(|r| r.id)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
             let o = rect_summary(&reads, images, ids, &shapes);
             std::fs::write(out.join("summary.md"), &o).unwrap();
             print!("{o}");
         }
         Some("fp") if args.len() >= 4 => {
-            let threads = args.get(4).map_or(cores, |s| s.parse().expect("THREADS: a count"));
-            let shapes: Vec<Shape> = args.get(5).map_or(IMAGE_SHAPES.to_vec(), |s| s.split(',').map(parse_shape).collect());
-            fp(Path::new(&args[1]), Path::new(&args[2]), parse_level(&args[3]), threads, &shapes);
+            let threads = args
+                .get(4)
+                .map_or(cores, |s| s.parse().expect("THREADS: a count"));
+            let shapes: Vec<Shape> = args.get(5).map_or(IMAGE_SHAPES.to_vec(), |s| {
+                s.split(',').map(parse_shape).collect()
+            });
+            fp(
+                Path::new(&args[1]),
+                Path::new(&args[2]),
+                parse_level(&args[3]),
+                threads,
+                &shapes,
+            );
         }
         Some("explain") if args.len() >= 8 => explain(&args[1..]),
-        Some("words") if args.len() >= 4 => words(Path::new(&args[1]), args[2].parse().expect("THREADS: a count"), &args[3..]),
+        Some("words") if args.len() >= 4 => words(
+            Path::new(&args[1]),
+            args[2].parse().expect("THREADS: a count"),
+            &args[3..],
+        ),
         Some("keys") if args.len() >= 6 => {
-            let list = |s: &String| -> Vec<String> { if s == "-" { Vec::new() } else { s.split(',').map(String::from).collect() } };
-            let threads = args.get(6).map_or(cores, |s| s.parse().expect("THREADS: a count"));
-            keys(Path::new(&args[1]), &args[2], &args[3], &list(&args[4]), &list(&args[5]), threads);
+            let list = |s: &String| -> Vec<String> {
+                if s == "-" {
+                    Vec::new()
+                } else {
+                    s.split(',').map(String::from).collect()
+                }
+            };
+            let threads = args
+                .get(6)
+                .map_or(cores, |s| s.parse().expect("THREADS: a count"));
+            keys(
+                Path::new(&args[1]),
+                &args[2],
+                &args[3],
+                &list(&args[4]),
+                &list(&args[5]),
+                threads,
+            );
         }
         Some("marked") if args.len() >= 6 => {
-            let members: Vec<usize> = args[4].split(',').map(|s| s.parse().expect("MEMBERS: numbers")).collect();
-            marked(Path::new(&args[1]), Path::new(&args[2]), &args[3], &members, args[5].parse().expect("THREADS: a count"));
+            let members: Vec<usize> = args[4]
+                .split(',')
+                .map(|s| s.parse().expect("MEMBERS: numbers"))
+                .collect();
+            marked(
+                Path::new(&args[1]),
+                Path::new(&args[2]),
+                &args[3],
+                &members,
+                args[5].parse().expect("THREADS: a count"),
+            );
         }
-        Some("formats") if args.len() >= 2 => formats(Path::new(&args[1]), args.get(2).map_or(cores, |s| s.parse().expect("THREADS: a count"))),
-        Some("cross") if args.len() >= 3 => cross(Path::new(&args[1]), Path::new(&args[2]), args.get(3).map_or(cores, |s| s.parse().expect("THREADS: a count"))),
-        Some("turned") if args.len() >= 7 => turned_reads(Path::new(&args[1]), Path::new(&args[2]), &args[3], &args[4], args[5].parse().expect("PER: a count"), args[6].parse().expect("THREADS: a count")),
+        Some("formats") if args.len() >= 2 => formats(
+            Path::new(&args[1]),
+            args.get(2)
+                .map_or(cores, |s| s.parse().expect("THREADS: a count")),
+        ),
+        Some("cross") if args.len() >= 3 => cross(
+            Path::new(&args[1]),
+            Path::new(&args[2]),
+            args.get(3)
+                .map_or(cores, |s| s.parse().expect("THREADS: a count")),
+        ),
+        Some("turned") if args.len() >= 7 => turned_reads(
+            Path::new(&args[1]),
+            Path::new(&args[2]),
+            &args[3],
+            &args[4],
+            args[5].parse().expect("PER: a count"),
+            args[6].parse().expect("THREADS: a count"),
+        ),
         _ => {
             eprintln!("usage: rakkan-tiles algebra [SAMPLE] [THREADS] | rakkan-tiles images DIR OUT [IDS] [THREADS] [tiles|square] [SHAPES] | rakkan-tiles sync DIR OUT [IDS] [THREADS] [stretch|frame] [SHAPES] | rakkan-tiles rect DIR OUT [IDS] [THREADS] [SHAPES] | rakkan-tiles rect-summary OUT [SHAPES] | rakkan-tiles fp DIR OUT LEVEL [THREADS] [SHAPES] | rakkan-tiles explain FILE LEVEL MARK ID COND READER SEED [frame] | rakkan-tiles words OUT THREADS DIR... | rakkan-tiles keys OUT HALF_WORDS ALL_WORDS TUNE_FP EVAL_FP [THREADS] | rakkan-tiles marked DIR OUT EXCLUDED MEMBERS THREADS | rakkan-tiles formats OUT [THREADS] | rakkan-tiles cross DIR OUT [THREADS] | rakkan-tiles turned DIR OUT EXAMPLES PAIRS PER THREADS");
             std::process::exit(2);
@@ -4215,12 +5885,29 @@ mod tests {
             assert_eq!(a, b);
             let chip = level.pattern().chip;
             let plane = level.pattern().channel.plane(&a, 3);
-            assert_eq!(wiener(&plane, w, h, chip, SQUARE, Window::Tiles), prefilter(&plane, w, h, chip, Prefilter::Wiener));
+            assert_eq!(
+                wiener(&plane, w, h, chip, SQUARE, Window::Tiles),
+                prefilter(&plane, w, h, chip, Prefilter::Wiener)
+            );
             let decoder = Decoder::new(level.code(), level.max_errors());
             let want = detect_coded(&k, &plane, w, h, chip, Prefilter::Wiener, &decoder);
             let mut got = Detection::empty();
-            let sums = phase_sums(&wiener(&plane, w, h, chip, SQUARE, Window::Tiles), w, h, chip, SQUARE);
-            read(&sums, &k, &orientation(0, SQUARE), 0, &decoder, &mut got, &mut Vec::new());
+            let sums = phase_sums(
+                &wiener(&plane, w, h, chip, SQUARE, Window::Tiles),
+                w,
+                h,
+                chip,
+                SQUARE,
+            );
+            read(
+                &sums,
+                &k,
+                &orientation(0, SQUARE),
+                0,
+                &decoder,
+                &mut got,
+                &mut Vec::new(),
+            );
             assert_eq!(got, want);
             assert_eq!(got, LevelDetector::new(level).detect(&k, &a, w, h, 3).0);
             assert!(!got.passing.is_empty());
@@ -4239,7 +5926,10 @@ mod tests {
             x ^= x >> 7;
             x ^= x << 17;
             assert_eq!(smoothness_in(SQUARE, x), rakkan_detect::smoothness(x));
-            assert_eq!(smoothness_in(sh(1, 64), x), 64 + 64 - (x ^ x.rotate_left(1)).count_ones());
+            assert_eq!(
+                smoothness_in(sh(1, 64), x),
+                64 + 64 - (x ^ x.rotate_left(1)).count_ones()
+            );
         }
         assert_eq!(smoothness_in(sh(2, 32), 0), 128);
         assert_eq!(smoothness_in(sh(2, 32), 0x5555_5555_5555_5555), 64);
@@ -4271,8 +5961,14 @@ mod tests {
                         for k in 0..64 {
                             let j = orientation(g, r)[k];
                             let mean = p.sum[j] / nf;
-                            let sigma = (((p.sq[j] - p.sum[j] * mean) / (nf - 1.0)).max(0.0)).sqrt() / nf.sqrt();
-                            let c = if key(family(m)).chip(k) == 0 { mean } else { -mean };
+                            let sigma = (((p.sq[j] - p.sum[j] * mean) / (nf - 1.0)).max(0.0))
+                                .sqrt()
+                                / nf.sqrt();
+                            let c = if key(family(m)).chip(k) == 0 {
+                                mean
+                            } else {
+                                -mean
+                            };
                             if sigma == 0.0 || c == 0.0 {
                                 ok = false;
                                 break;
@@ -4284,13 +5980,18 @@ mod tests {
                         }
                         if ok {
                             want.decodable += 1;
-                            want.syndrome_weights[syndrome(bits, decoder.code()).count_ones() as usize] += 1;
+                            want.syndrome_weights
+                                [syndrome(bits, decoder.code()).count_ones() as usize] += 1;
                         }
                     }
                 }
                 let mut got = Detection::empty();
                 read_hyps(&hs, mask(family(m)), &decoder, &mut got, &mut Vec::new());
-                assert_eq!((got.decodable, got.syndrome_weights), (want.decodable, want.syndrome_weights), "{r:?} {m}");
+                assert_eq!(
+                    (got.decodable, got.syndrome_weights),
+                    (want.decodable, want.syndrome_weights),
+                    "{r:?} {m}"
+                );
                 assert!(got.decodable > 0, "{r:?}");
             }
         }
@@ -4299,7 +6000,10 @@ mod tests {
     /// For the square, the permutation maps are exactly those of `gf2::perms`.
     #[test]
     fn the_square_maps_are_the_maps_of_gf2() {
-        let mine: std::collections::BTreeSet<Perm> = maps(SQUARE, SQUARE).iter().map(|m| as_perm(&m.3).unwrap()).collect();
+        let mine: std::collections::BTreeSet<Perm> = maps(SQUARE, SQUARE)
+            .iter()
+            .map(|m| as_perm(&m.3).unwrap())
+            .collect();
         let theirs: std::collections::BTreeSet<Perm> = gf2::perms().iter().map(|m| m.3).collect();
         assert_eq!(mine.len(), 512);
         assert_eq!(mine, theirs);
@@ -4315,7 +6019,12 @@ mod tests {
         let va: Vec<u32> = masks.iter().map(|&m| s_lin(m)).collect();
         let members = [0usize, 1, 6, 200];
         let mut listed = 0;
-        for (r, k) in [(sh(8, 8), sh(8, 8)), (sh(16, 4), sh(4, 16)), (sh(2, 32), sh(8, 8)), (sh(4, 16), sh(2, 32))] {
+        for (r, k) in [
+            (sh(8, 8), sh(8, 8)),
+            (sh(16, 4), sh(4, 16)),
+            (sh(2, 32), sh(8, 8)),
+            (sh(4, 16), sh(2, 32)),
+        ] {
             for m in maps(r, k) {
                 let c = m.3;
                 let fast = FastMap::new(r, k, m, &a_rows, &cols, &masks);
@@ -4325,15 +6034,25 @@ mod tests {
                     for &b in &members {
                         for t in 0..2u32 {
                             let slow = match (&perm, &avg) {
-                                (Some((span, p)), _) => (aliases(span, p, masks[a], masks[b], t, &cols).len() as u64) << (32 - span.rank()),
+                                (Some((span, p)), _) => {
+                                    (aliases(span, p, masks[a], masks[b], t, &cols).len() as u64)
+                                        << (32 - span.rank())
+                                }
                                 (_, Some(u)) => u.count(masks[a], masks[b], t, &cols),
                                 _ => unreachable!(),
                             };
-                            assert_eq!(fast.count(a, b, t), slow, "{r:?} {k:?} map {:?} a {a} b {b} t {t}", (m.0, m.1, m.2));
+                            assert_eq!(
+                                fast.count(a, b, t),
+                                slow,
+                                "{r:?} {k:?} map {:?} a {a} b {b} t {t}",
+                                (m.0, m.1, m.2)
+                            );
                             if let (Some(ids), Some((_, p))) = (fast.ids(a, b, t, &va), &perm) {
                                 assert_eq!(ids.len() as u64, slow);
                                 for &id in &ids {
-                                    assert!(read_through(p, masks[a], masks[b], id, t, &cols).is_some());
+                                    assert!(
+                                        read_through(p, masks[a], masks[b], id, t, &cols).is_some()
+                                    );
                                     listed += 1;
                                 }
                             }
@@ -4346,8 +6065,14 @@ mod tests {
         // The pair of members with the most IDs read alike at the shifted phases of 8 × 8
         // (tens of thousands, against hundreds for members 0–7): the same count both ways.
         let (r, k) = (sh(8, 8), sh(8, 8));
-        let ms: Vec<_> = maps(r, k).into_iter().filter(|m| m.0 == 0 && (m.1, m.2) != (0, 0)).collect();
-        let fast: Vec<FastMap> = ms.iter().map(|&m| FastMap::new(r, k, m, &a_rows, &cols, &masks)).collect();
+        let ms: Vec<_> = maps(r, k)
+            .into_iter()
+            .filter(|m| m.0 == 0 && (m.1, m.2) != (0, 0))
+            .collect();
+        let fast: Vec<FastMap> = ms
+            .iter()
+            .map(|&m| FastMap::new(r, k, m, &a_rows, &cols, &masks))
+            .collect();
         let (mut best, mut at) = (0, (0, 0));
         for a in 0..FP_MEMBERS {
             for b in (0..FP_MEMBERS).filter(|&b| b != a) {
@@ -4362,7 +6087,8 @@ mod tests {
             .map(|m| {
                 let p = as_perm(&m.3).unwrap();
                 let span = id_span(&p);
-                (aliases(&span, &p, masks[at.0], masks[at.1], 1, &cols).len() as u64) << (32 - span.rank())
+                (aliases(&span, &p, masks[at.0], masks[at.1], 1, &cols).len() as u64)
+                    << (32 - span.rank())
             })
             .sum();
         assert_eq!(best, slow);
@@ -4382,7 +6108,11 @@ mod tests {
             for y in 0..out.height() as i64 {
                 for x in 0..out.width() as i64 {
                     let (u, v) = turn(g, x, y);
-                    assert_eq!(at(&out, x, y), at(&img, u + tx, v + ty), "g {g} at ({x}, {y})");
+                    assert_eq!(
+                        at(&out, x, y),
+                        at(&img, u + tx, v + ty),
+                        "g {g} at ({x}, {y})"
+                    );
                 }
             }
         }
@@ -4390,13 +6120,21 @@ mod tests {
 
     #[test]
     fn class_sizes_follow_the_periods() {
-        let gcd = |a: usize, b: usize| (1..=a.min(b)).rev().find(|d| a.is_multiple_of(*d) && b.is_multiple_of(*d)).unwrap();
+        let gcd = |a: usize, b: usize| {
+            (1..=a.min(b))
+                .rev()
+                .find(|d| a.is_multiple_of(*d) && b.is_multiple_of(*d))
+                .unwrap()
+        };
         for &r in &SHAPES {
             for &k in &SHAPES {
                 for (g, _, _, c) in maps(r, k) {
                     let kk = turned(g, k);
                     let m = (kk.w / gcd(r.w, kk.w)) * (kk.h / gcd(r.h, kk.h));
-                    assert!(c.iter().all(|x| x.count_ones() as usize == m), "{r:?} {k:?} {g}");
+                    assert!(
+                        c.iter().all(|x| x.count_ones() as usize == m),
+                        "{r:?} {k:?} {g}"
+                    );
                     assert_eq!(m == 1, kk == r);
                 }
             }
@@ -4410,17 +6148,35 @@ mod tests {
     fn unanimous_counts_agree() {
         let (cols, a) = (columns(), id_rows());
         let (ga, gb) = (mask(family(0)), mask(family(1)));
-        for (g, dx, dy, c) in maps(sh(4, 16), sh(4, 16)).into_iter().filter(|m| m.0 < 4).step_by(37).chain(maps(sh(16, 4), sh(4, 16)).into_iter().filter(|m| m.0 >= 4).step_by(29)) {
+        for (g, dx, dy, c) in maps(sh(4, 16), sh(4, 16))
+            .into_iter()
+            .filter(|m| m.0 < 4)
+            .step_by(37)
+            .chain(
+                maps(sh(16, 4), sh(4, 16))
+                    .into_iter()
+                    .filter(|m| m.0 >= 4)
+                    .step_by(29),
+            )
+        {
             let p = as_perm(&c).unwrap_or_else(|| panic!("{g} {dx} {dy}"));
             let span = id_span(&p);
             for t in 0..2 {
-                let want = (aliases(&span, &p, ga, gb, t, &cols).len() as u64) << (32 - span.rank());
+                let want =
+                    (aliases(&span, &p, ga, gb, t, &cols).len() as u64) << (32 - span.rank());
                 assert_eq!(Unanimous::new(&c, &a).count(ga, gb, t, &cols), want);
             }
         }
         // A mirror of a 2-wide tile in x is a shift, so the format's own reader reads every
         // ID right through one map of the mirror, and through no map of the square's.
-        let all = |s: Shape| maps(s, s).into_iter().filter(|m| m.0 == 1).map(|m| own_reads(&as_perm(&m.3).unwrap(), gb, 0, &a)).max().unwrap();
+        let all = |s: Shape| {
+            maps(s, s)
+                .into_iter()
+                .filter(|m| m.0 == 1)
+                .map(|m| own_reads(&as_perm(&m.3).unwrap(), gb, 0, &a))
+                .max()
+                .unwrap()
+        };
         assert_eq!(all(sh(2, 32)), 1 << 32);
         assert!(all(SQUARE) < 1 << 20);
         // An averaging map: a unanimous word is read as the count's system assumes.
@@ -4431,7 +6187,14 @@ mod tests {
         for _ in 0..2000 {
             let id = xorshift(&mut x);
             let wb = packet_coded(id, Code::Parity) ^ gb;
-            let unanimous = c.iter().all(|m| (0..64).filter(|&j| m >> j & 1 == 1).map(|j| wbit(wb, j)).collect::<std::collections::BTreeSet<_>>().len() == 1);
+            let unanimous = c.iter().all(|m| {
+                (0..64)
+                    .filter(|&j| m >> j & 1 == 1)
+                    .map(|j| wbit(wb, j))
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    == 1
+            });
             let (w, weak) = read_word(ga, wb, &c);
             if unanimous {
                 assert_eq!(weak, 0);
@@ -4454,20 +6217,38 @@ mod tests {
         for s in [SQUARE, sh(4, 16)] {
             let mut px = noisy(&mut state, w, h, 9);
             embed(&k, 0x0BAD_CAFE, s, Level::H, &mut px, w, h);
-            let img = SyncCond::Rotate(3, false).apply(&RgbImage::from_raw(w as u32, h as u32, px).unwrap());
+            let img = SyncCond::Rotate(3, false)
+                .apply(&RgbImage::from_raw(w as u32, h as u32, px).unwrap());
             let (tw, th) = (img.width() as usize, img.height() as usize);
             let plane = Level::H.pattern().channel.plane(img.as_raw(), 3);
             // The square with the maps put in the tile's frame, which leaves them as they are.
             let sums = sync_sums(&plane, tw, th, 4, s, Window::Square, &sync, s == SQUARE);
             let got = sync_read(&sums, &k, s, &decoder);
             if s == SQUARE {
-                assert_eq!(got, LevelDetector::new(Level::H).detect(&k, img.as_raw(), tw, th, 3).0);
+                assert_eq!(
+                    got,
+                    LevelDetector::new(Level::H)
+                        .detect(&k, img.as_raw(), tw, th, 3)
+                        .0
+                );
             }
             assert!(sums.len() > 1, "{s:?}: no map estimated");
             assert_eq!(got.decide(0.0), Decision::Detected(0x0BAD_CAFE), "{s:?}");
             let mut plain = Detection::empty();
-            read(&sums[0].1, &k, &orientation(0, s), 0, &decoder, &mut plain, &mut Vec::new());
-            assert_eq!(plain.decide(0.0), Decision::NotDetected, "{s:?}: the rotation is read without synchronization");
+            read(
+                &sums[0].1,
+                &k,
+                &orientation(0, s),
+                0,
+                &decoder,
+                &mut plain,
+                &mut Vec::new(),
+            );
+            assert_eq!(
+                plain.decide(0.0),
+                Decision::NotDetected,
+                "{s:?}: the rotation is read without synchronization"
+            );
         }
     }
 
@@ -4476,7 +6257,12 @@ mod tests {
     /// already in it is returned bit for bit.
     #[test]
     fn tile_frame_restores_the_tiles_basis() {
-        for (s, deg) in [(sh(4, 16), 10.0f64), (sh(2, 32), -3.0), (sh(16, 4), 20.0), (SQUARE, 5.0)] {
+        for (s, deg) in [
+            (sh(4, 16), 10.0f64),
+            (sh(2, 32), -3.0),
+            (sh(16, 4), 20.0),
+            (SQUARE, 5.0),
+        ] {
             let b0 = ((s.w * 4) as f64, (s.h * 4) as f64);
             let (sn, cs) = deg.to_radians().sin_cos();
             let m = [1.02 * cs, -1.02 * sn, 1.02 * sn, 1.02 * cs];
@@ -4484,10 +6270,17 @@ mod tests {
             // The same lattice with the basis (a, b + k a) or (a + k b, b).
             for (k, first) in [(1.0, true), (-2.0, true), (1.0, false), (3.0, false)] {
                 let (a, b) = ((m[0] * b0.0, m[2] * b0.0), (m[1] * b0.1, m[3] * b0.1));
-                let (a, b) = if first { (a, (b.0 + k * a.0, b.1 + k * a.1)) } else { ((a.0 + k * b.0, a.1 + k * b.1), b) };
+                let (a, b) = if first {
+                    (a, (b.0 + k * a.0, b.1 + k * a.1))
+                } else {
+                    ((a.0 + k * b.0, a.1 + k * b.1), b)
+                };
                 let other = [a.0 / b0.0, b.0 / b0.1, a.1 / b0.0, b.1 / b0.1];
                 let got = tile_frame(other, b0);
-                assert!(got.iter().zip(m).all(|(x, y)| (x - y).abs() < 1e-9), "{s:?} {k} {first}: {got:?}");
+                assert!(
+                    got.iter().zip(m).all(|(x, y)| (x - y).abs() < 1e-9),
+                    "{s:?} {k} {first}: {got:?}"
+                );
             }
         }
     }
@@ -4504,18 +6297,27 @@ mod tests {
             let (nx, ny) = stretch(s);
             let b0 = (s.w as f64 * chip, s.h as f64 * chip);
             for (width, height) in [(512usize, 512usize), (509, 381), (256, 255)] {
-                let (sw, sh_) = (((width as f64 * nx).round() as usize).max(1), ((height as f64 * ny).round() as usize).max(1));
+                let (sw, sh_) = (
+                    ((width as f64 * nx).round() as usize).max(1),
+                    ((height as f64 * ny).round() as usize).max(1),
+                );
                 let (ex, ey) = (sw as f64 / width as f64, sh_ as f64 / height as f64);
                 for deg in [0.0f64, 3.0, -10.0, 20.0] {
                     let (sn, cs) = deg.to_radians().sin_cos();
                     // A rotation, a stretch in x and a shear.
                     let a = [1.1 * cs - 0.02 * sn, -sn, 1.1 * sn + 0.02 * cs, cs];
                     // The stretched images of the tile's basis vectors A B₀ e₁ and A B₀ e₂.
-                    let (u, v) = ((ex * a[0] * b0.0, ey * a[2] * b0.0), (ex * a[1] * b0.1, ey * a[3] * b0.1));
+                    let (u, v) = (
+                        (ex * a[0] * b0.0, ey * a[2] * b0.0),
+                        (ex * a[1] * b0.1, ey * a[3] * b0.1),
+                    );
                     let period = 8.0 * chip;
                     let m = [u.0 / period, v.0 / period, u.1 / period, v.1 / period];
                     let got = from_stretched(m, (nx, ny), (ex, ey));
-                    assert!(got.iter().zip(a).all(|(x, y)| (x - y).abs() < 1e-12), "{s:?} {width}×{height} {deg}: {got:?}");
+                    assert!(
+                        got.iter().zip(a).all(|(x, y)| (x - y).abs() < 1e-12),
+                        "{s:?} {width}×{height} {deg}: {got:?}"
+                    );
                 }
             }
             let (eps, ratio) = (1e-3, s.h as f64 / s.w as f64);
@@ -4541,16 +6343,33 @@ mod tests {
             let mut px = noisy(&mut state, w, h, 9);
             embed(&k, 0x0BAD_CAFE, s, Level::H, &mut px, w, h);
             let img = RgbImage::from_raw(w as u32, h as u32, px).unwrap();
-            for cond in [SyncCond::Rotate(5, false), SyncCond::Rotate(-15, false), SyncCond::Stretch(110, 100)] {
+            for cond in [
+                SyncCond::Rotate(5, false),
+                SyncCond::Rotate(-15, false),
+                SyncCond::Stretch(110, 100),
+            ] {
                 let t = cond.apply(&img);
                 let (tw, th) = (t.width() as usize, t.height() as usize);
                 let plane = Level::H.pattern().channel.plane(t.as_raw(), 3);
                 let maps = rect_estimate(&plane, tw, th, 4, s, &sync);
                 if s == SQUARE {
-                    assert_eq!(maps, estimate(&plane, tw, th, 4, &sync).iter().map(|e| e.map).collect::<Vec<_>>());
+                    assert_eq!(
+                        maps,
+                        estimate(&plane, tw, th, 4, &sync)
+                            .iter()
+                            .map(|e| e.map)
+                            .collect::<Vec<_>>()
+                    );
                 }
                 let truth = cond.true_map().unwrap();
-                let err = maps.iter().map(|m| m.iter().zip(truth).fold(0.0f64, |a, (x, y)| a.max((x - y).abs()))).fold(f64::INFINITY, f64::min);
+                let err = maps
+                    .iter()
+                    .map(|m| {
+                        m.iter()
+                            .zip(truth)
+                            .fold(0.0f64, |a, (x, y)| a.max((x - y).abs()))
+                    })
+                    .fold(f64::INFINITY, f64::min);
                 assert!(err < 0.003, "{s:?} {cond:?}: {maps:?}");
             }
         }
@@ -4583,11 +6402,32 @@ mod tests {
         let img = RgbImage::from_raw(w as u32, h as u32, px).unwrap();
         for cond in [Cond::None, Cond::Turn(1), Cond::Turn(3), Cond::Turn(5)] {
             let mut reads = Vec::new();
-            read_all(&cond.apply(&img), Level::M, 0, Some(0xCAFE_F00D), Some(s), 0, Window::Tiles, None, &mut reads, &mut Times::new());
-            let turns = reads.iter().find(|r| r.reader == s && r.reader_seed == 1 && r.search == Search::Turns).unwrap();
+            read_all(
+                &cond.apply(&img),
+                Level::M,
+                0,
+                Some(0xCAFE_F00D),
+                Some(s),
+                0,
+                Window::Tiles,
+                None,
+                &mut reads,
+                &mut Times::new(),
+            );
+            let turns = reads
+                .iter()
+                .find(|r| r.reader == s && r.reader_seed == 1 && r.search == Search::Turns)
+                .unwrap();
             assert_eq!(turns.decision, Decision::Detected(0xCAFE_F00D), "{cond:?}");
-            let plain = reads.iter().find(|r| r.reader == s && r.reader_seed == 1 && r.search == Search::Plain).unwrap();
-            assert_eq!(plain.decision == Decision::Detected(0xCAFE_F00D), matches!(cond, Cond::None), "{cond:?}");
+            let plain = reads
+                .iter()
+                .find(|r| r.reader == s && r.reader_seed == 1 && r.search == Search::Plain)
+                .unwrap();
+            assert_eq!(
+                plain.decision == Decision::Detected(0xCAFE_F00D),
+                matches!(cond, Cond::None),
+                "{cond:?}"
+            );
         }
     }
 }

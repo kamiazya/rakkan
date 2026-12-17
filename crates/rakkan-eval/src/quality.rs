@@ -4,7 +4,12 @@ use image::RgbImage;
 
 /// PSNR over R, G and B of all pixels.
 pub fn psnr(a: &RgbImage, b: &RgbImage) -> f64 {
-    let se: f64 = a.as_raw().iter().zip(b.as_raw()).map(|(&x, &y)| (x as f64 - y as f64).powi(2)).sum();
+    let se: f64 = a
+        .as_raw()
+        .iter()
+        .zip(b.as_raw())
+        .map(|(&x, &y)| (x as f64 - y as f64).powi(2))
+        .sum();
     let mse = se / a.as_raw().len() as f64;
     10.0 * (255.0f64 * 255.0 / mse).log10()
 }
@@ -62,7 +67,8 @@ pub fn ssim_channel(a: &[u8], b: &[u8], w: usize, h: usize, stride: usize, offse
             }
             let (mx, my) = (m[0], m[1]);
             let (vx, vy, cxy) = (m[2] - mx * mx, m[3] - my * my, m[4] - mx * my);
-            total += ((2.0 * mx * my + c1) * (2.0 * cxy + c2)) / ((mx * mx + my * my + c1) * (vx + vy + c2));
+            total += ((2.0 * mx * my + c1) * (2.0 * cxy + c2))
+                / ((mx * mx + my * my + c1) * (vx + vy + c2));
         }
     }
     total / (ow * oh) as f64
@@ -71,5 +77,8 @@ pub fn ssim_channel(a: &[u8], b: &[u8], w: usize, h: usize, stride: usize, offse
 /// SSIM over R, G and B: the mean of the three channels' [`ssim_channel`].
 pub fn ssim(a: &RgbImage, b: &RgbImage) -> f64 {
     let (w, h) = a.dimensions();
-    (0..3).map(|c| ssim_channel(a.as_raw(), b.as_raw(), w as usize, h as usize, 3, c)).sum::<f64>() / 3.0
+    (0..3)
+        .map(|c| ssim_channel(a.as_raw(), b.as_raw(), w as usize, h as usize, 3, c))
+        .sum::<f64>()
+        / 3.0
 }
