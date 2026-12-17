@@ -70,7 +70,10 @@ struct EntryResolver<'a> {
 }
 
 impl wesl::Resolver for EntryResolver<'_> {
-    fn resolve_source<'b>(&'b self, path: &ModulePath) -> Result<Cow<'b, str>, wesl::error::ResolveError> {
+    fn resolve_source<'b>(
+        &'b self,
+        path: &ModulePath,
+    ) -> Result<Cow<'b, str>, wesl::error::ResolveError> {
         if path.origin == PathOrigin::Absolute && path.components.is_empty() {
             Ok(Cow::Borrowed(self.entry))
         } else {
@@ -93,10 +96,17 @@ pub(crate) fn link(entry: &str) -> String {
     .compile_root()
     .unwrap_or_else(|e| panic!("wesl failed to link the entry:\n{e}\n{entry}"))
     .to_string();
-    let module = naga::front::wgsl::parse_str(&wgsl)
-        .unwrap_or_else(|e| panic!("naga cannot parse the linked WGSL:\n{}", e.emit_to_string(&wgsl)));
-    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
-        .validate(&module)
-        .unwrap_or_else(|e| panic!("naga rejects the linked WGSL:\n{}", e.emit_to_string(&wgsl)));
+    let module = naga::front::wgsl::parse_str(&wgsl).unwrap_or_else(|e| {
+        panic!(
+            "naga cannot parse the linked WGSL:\n{}",
+            e.emit_to_string(&wgsl)
+        )
+    });
+    naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .unwrap_or_else(|e| panic!("naga rejects the linked WGSL:\n{}", e.emit_to_string(&wgsl)));
     wgsl
 }

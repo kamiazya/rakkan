@@ -23,10 +23,10 @@ pub mod docs_doctests {
     pub struct ReadDownscaledImages;
 }
 
-use rakkan_kernels::image::tile_pattern::tile_pattern_masked_pixel;
 use rakkan_format::{
     pattern_words, position, signs, signs_coded, Channel, Code, Key, Level, Pattern,
 };
+use rakkan_kernels::image::tile_pattern::tile_pattern_masked_pixel;
 
 /// Adds the watermark for `id` at the default robustness level, [`Level::default`] (level
 /// `L`, `docs/reference/specification.md`, section 16): the parity packet in the blue channel at
@@ -56,7 +56,17 @@ pub fn embed_with(
     height: usize,
     channels: usize,
 ) {
-    embed_coded(key, id, Code::Plain, amplitude, pattern, pixels, width, height, channels)
+    embed_coded(
+        key,
+        id,
+        Code::Plain,
+        amplitude,
+        pattern,
+        pixels,
+        width,
+        height,
+        channels,
+    )
 }
 
 /// [`embed_with`] for the packet of `id` under `code` (`docs/reference/specification.md`, section
@@ -87,7 +97,13 @@ pub fn embed_coded(
 ) {
     assert!(channels >= 3, "the image needs a blue channel");
     assert!(pattern.chip >= 1, "the chip size must be at least 1");
-    assert_eq!(Some(pixels.len()), width.checked_mul(height).and_then(|n| n.checked_mul(channels)), "buffer size does not match the image");
+    assert_eq!(
+        Some(pixels.len()),
+        width
+            .checked_mul(height)
+            .and_then(|n| n.checked_mul(channels)),
+        "buffer size does not match the image"
+    );
     if pixels.is_empty() {
         return;
     }
@@ -135,8 +151,26 @@ pub fn embed_coded(
 
 /// [`embed_coded`] with the amplitude, chip size, channel and code of a robustness `level`
 /// (`docs/reference/specification.md`, section 16).
-pub fn embed_level(key: &Key, id: u32, level: Level, pixels: &mut [u8], width: usize, height: usize, channels: usize) {
-    embed_coded(key, id, level.code(), level.amplitude(), level.pattern(), pixels, width, height, channels)
+pub fn embed_level(
+    key: &Key,
+    id: u32,
+    level: Level,
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) {
+    embed_coded(
+        key,
+        id,
+        level.code(),
+        level.amplitude(),
+        level.pattern(),
+        pixels,
+        width,
+        height,
+        channels,
+    )
 }
 
 /// Parameters of texture masking ([`embed_masked`], `docs/reference/specification.md`, section 13).
@@ -206,8 +240,17 @@ pub fn embed_masked(
 ) {
     assert!(channels >= 3, "the image needs a blue channel");
     assert!(pattern.chip >= 1, "the chip size must be at least 1");
-    assert!((1..=255).contains(&masking.knee), "the knee must be in 1..=255");
-    assert_eq!(Some(pixels.len()), width.checked_mul(height).and_then(|n| n.checked_mul(channels)), "buffer size does not match the image");
+    assert!(
+        (1..=255).contains(&masking.knee),
+        "the knee must be in 1..=255"
+    );
+    assert_eq!(
+        Some(pixels.len()),
+        width
+            .checked_mul(height)
+            .and_then(|n| n.checked_mul(channels)),
+        "buffer size does not match the image"
+    );
     let colours = match pattern.channel {
         Channel::Blue => 2..3,
         Channel::Luma => 0..3,
@@ -216,7 +259,8 @@ pub fn embed_masked(
     let s = signs(key, id);
     for y in 0..height {
         for x in 0..width {
-            let a = masked_amplitude(gain, local_variance(&plane, width, height, x, y), masking) as i16;
+            let a =
+                masked_amplitude(gain, local_variance(&plane, width, height, x, y), masking) as i16;
             let d = s[position(x, y, pattern.chip)] * a;
             for c in colours.clone() {
                 let i = (y * width + x) * channels + c;
@@ -228,9 +272,21 @@ pub fn embed_masked(
 
 /// The per-pixel amplitudes of [`embed_masked`]: `masked_amplitude(gain, v, masking)` with
 /// `v` the [`local_variance`] of `plane`, row by row.
-pub fn texture_amplitudes(plane: &[u8], width: usize, height: usize, gain: u8, masking: Masking) -> Vec<u8> {
+pub fn texture_amplitudes(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    gain: u8,
+    masking: Masking,
+) -> Vec<u8> {
     (0..width * height)
-        .map(|i| masked_amplitude(gain, local_variance(plane, width, height, i % width, i / width), masking))
+        .map(|i| {
+            masked_amplitude(
+                gain,
+                local_variance(plane, width, height, i % width, i / width),
+                masking,
+            )
+        })
         .collect()
 }
 
@@ -252,8 +308,18 @@ pub fn embed_amplitudes(
 ) {
     assert!(channels >= 3, "the image needs a blue channel");
     assert!(pattern.chip >= 1, "the chip size must be at least 1");
-    assert_eq!(Some(pixels.len()), width.checked_mul(height).and_then(|n| n.checked_mul(channels)), "buffer size does not match the image");
-    assert_eq!(Some(amplitudes.len()), width.checked_mul(height), "one amplitude per pixel");
+    assert_eq!(
+        Some(pixels.len()),
+        width
+            .checked_mul(height)
+            .and_then(|n| n.checked_mul(channels)),
+        "buffer size does not match the image"
+    );
+    assert_eq!(
+        Some(amplitudes.len()),
+        width.checked_mul(height),
+        "one amplitude per pixel"
+    );
     let colours = match pattern.channel {
         Channel::Blue => 2..3,
         Channel::Luma => 0..3,
@@ -304,8 +370,18 @@ pub fn embed_channels(
 ) {
     assert!(channels >= 3, "the image needs a blue channel");
     assert!(chip >= 1, "the chip size must be at least 1");
-    assert_eq!(Some(pixels.len()), width.checked_mul(height).and_then(|n| n.checked_mul(channels)), "buffer size does not match the image");
-    assert_eq!(Some(weights.len()), width.checked_mul(height), "one weight triple per pixel");
+    assert_eq!(
+        Some(pixels.len()),
+        width
+            .checked_mul(height)
+            .and_then(|n| n.checked_mul(channels)),
+        "buffer size does not match the image"
+    );
+    assert_eq!(
+        Some(weights.len()),
+        width.checked_mul(height),
+        "one weight triple per pixel"
+    );
     let s = signs_coded(key, id, code);
     for y in 0..height {
         for x in 0..width {

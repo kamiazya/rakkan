@@ -11,17 +11,23 @@ const VECTORS: &str = include_str!("vectors.txt");
 
 /// The functions of the model: the arguments are the first columns of a row of
 /// `vectors.txt`, and the `words` words of the result are the columns from `expected` on.
-const FUNCTIONS: [Function; 1] = [
-    Function { name: "crc16_ccitt_false_magic_id", arity: 2, expected: 2, words: 1, kind: Kind::Value },
-];
+const FUNCTIONS: [Function; 1] = [Function {
+    name: "crc16_ccitt_false_magic_id",
+    arity: 2,
+    expected: 2,
+    words: 1,
+    kind: Kind::Value,
+}];
 
 /// The Rust functions equal the Lean reference on every row of `vectors.txt`.
 #[test]
 fn rust_matches_lean_vectors() {
-    use crate::test_support::check_rust;
     use crate::checksum::crc16_ccitt_false::crc16_ccitt_false_magic_id;
+    use crate::test_support::check_rust;
     let rows = rows(VECTORS, 10, 3);
-    check_rust(&rows, FUNCTIONS[0], |a| vec![crc16_ccitt_false_magic_id(a[0], a[1])]);
+    check_rust(&rows, FUNCTIONS[0], |a| {
+        vec![crc16_ccitt_false_magic_id(a[0], a[1])]
+    });
 }
 
 /// The entry that imports every public function of the WESL module links with wesl against
