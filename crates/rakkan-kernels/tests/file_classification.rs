@@ -7,12 +7,27 @@ use std::path::Path;
 
 /// The paths of a list: one per line, the last whitespace-separated field (so that both
 /// `sha256sum` output and plain paths work), skipping blank lines and `#` comments.
-fn listed_paths(text: &str) -> BTreeSet<String> {
+fn paths_of(text: &str) -> impl Iterator<Item = String> + '_ {
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .filter_map(|line| line.split_whitespace().last().map(str::to_owned))
-        .collect()
+}
+
+fn listed_paths(text: &str) -> BTreeSet<String> {
+    paths_of(text).collect()
+}
+
+/// The paths that a list gives more than once, each reported once, in sorted order.
+fn repeated_paths(text: &str) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut repeated = BTreeSet::new();
+    for path in paths_of(text) {
+        if !seen.insert(path.clone()) {
+            repeated.insert(path);
+        }
+    }
+    repeated.into_iter().collect()
 }
 
 /// The problems of a classification, empty when every file is in exactly one list and every
@@ -59,8 +74,20 @@ fn crate_files(root: &Path, dir: &Path, out: &mut BTreeSet<String>) {
 fn every_file_is_generated_or_hand_written() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let read = |p: &Path| fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-    let generated = listed_paths(&read(&root.join("../../lean/evident-kernels.sha256")));
-    let hand_written = listed_paths(&read(&root.join("hand-written.txt")));
+    let generated_text = read(&root.join("../../lean/evident-kernels.sha256"));
+    let hand_written_text = read(&root.join("hand-written.txt"));
+    assert_eq!(
+        repeated_paths(&generated_text),
+        Vec::<String>::new(),
+        "lean/evident-kernels.sha256 lists each file once"
+    );
+    assert_eq!(
+        repeated_paths(&hand_written_text),
+        Vec::<String>::new(),
+        "hand-written.txt lists each file once"
+    );
+    let generated = listed_paths(&generated_text);
+    let hand_written = listed_paths(&hand_written_text);
     let mut files = BTreeSet::new();
     crate_files(root, root, &mut files);
     assert_eq!(
@@ -129,4 +156,11 @@ fn classifier_reports_a_missing_listed_file() {
 fn list_parser_reads_sha256sum_lines_and_skips_comments() {
     let text = "# comment\n\n0123abcd  src/a.rs\nsrc/b.rs\n";
     assert_eq!(listed_paths(text), set(&["src/a.rs", "src/b.rs"]));
+}
+
+#[test]
+fn list_parser_reports_a_path_given_twice() {
+    let text = "src/a.rs\n0123abcd  src/b.rs\n# src/a.rs\nsrc/b.rs\nsrc/a.rs\nsrc/c.rs\n";
+    assert_eq!(repeated_paths(text), ["src/a.rs", "src/b.rs"]);
+    assert_eq!(repeated_paths("src/a.rs\nsrc/b.rs\n"), Vec::<String>::new());
 }
