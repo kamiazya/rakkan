@@ -57,7 +57,7 @@ for tool in lake git python3 diff sed grep awk sha256sum; do
   command -v "$tool" >/dev/null || { echo "FAIL: required tool not found: $tool" >&2; exit 127; }
 done
 
-rev=d4100d6863233e17c46a83a9a8a409f09d2988c4
+rev=6c33f2d2f3336d46f8a89e7b2ab00f24894b5dd3
 evidentc=.lake/packages/evidentc
 
 step "lake build (checks the proofs)"
