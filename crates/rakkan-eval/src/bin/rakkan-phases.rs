@@ -2916,8 +2916,8 @@ fn stream_bounds(max_r: usize, set: &str, n: usize, threads: usize, budget: f64)
         AtomicBits::new(),
     );
     let bump = |x: u32| {
-        let _ = deg[x as usize]
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1));
+        let _ =
+            deg[x as usize].try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1));
     };
     let lap = |what: &str, t: Instant| {
         let s = t.elapsed().as_secs_f64();
