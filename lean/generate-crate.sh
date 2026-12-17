@@ -19,8 +19,29 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-(cd "$here" && lake build)
-bash "$here/regenerate.sh" "$tmp/crate"
+# The memory bound of every Lean and Lake process, read from check.sh (rss_kib, vm_kib, and
+# the reasons there), run with takakazu's scripts/lean-mem.py; `lake env true` only fetches
+# the evidentc package that holds it. A process over the bound stops this script before any
+# file of the crate is written.
+bound() { sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" "$here/check.sh"; }
+rss_kib=$(bound rss_kib)
+vm_kib=$(bound vm_kib)
+[ -n "$rss_kib" ] && [ -n "$vm_kib" ] || { echo "no memory bound in $here/check.sh" >&2; exit 1; }
+export MALLOC_ARENA_MAX=2
+(cd "$here" && lake env true)
+mem() {
+  local status=0
+  python3 -I "$here/.lake/packages/evidentc/scripts/lean-mem.py" "$rss_kib" --vm-kib "$vm_kib" \
+    -- "$@" || status=$?
+  if [ "$status" -eq 3 ]; then
+    echo "FAIL: a process of \`$*\` went over the memory bound of $rss_kib KiB of resident" \
+      "memory (rss_kib in lean/check.sh), or exited with 3; see the lean-mem line above" >&2
+  fi
+  return "$status"
+}
+
+(cd "$here" && mem lake build)
+mem bash "$here/regenerate.sh" "$tmp/crate"
 
 files=0
 while IFS= read -r f; do

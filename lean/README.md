@@ -40,7 +40,11 @@ the pinned commit, and, for the proven claims of the IntegerPrng manifest, with 
 and its negative controls), regenerates the 15 files, compares their SHA-256 with
 `evident-kernels.sha256` (recorded from the same files of takakazu's crate `evident-kernels`
 at `d4100d6`) and compares the files with the committed files of `crates/rakkan-kernels`;
-any difference fails it. Neither the takakazu crate's
+any difference fails it. `check.sh` and `generate-crate.sh` build, elaborate and run the
+generators with every process under the memory bound set at the top of `check.sh` (the values
+of takakazu's checks at the pinned commit), with takakazu's `scripts/lean-mem.py`, and fail
+when a process goes over it; only the fetch of the `evidentc` package is not bounded. Neither
+the takakazu crate's
 manifests, `link_entry.wesl` and `tests.rs` files nor the hand-written files of
 `crates/rakkan-kernels` are compared.
 
