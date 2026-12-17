@@ -23,7 +23,10 @@
 
 mod gf2;
 
-use gf2::{aliases, combinations, coset_weight, columns, ell, expand, id_span, mask, perms, s_lin, Low, Perm, Span};
+use gf2::{
+    aliases, columns, combinations, coset_weight, ell, expand, id_span, mask, perms, s_lin, Low,
+    Perm, Span,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The seed of `rakkan-poc`, the first member of the family.
@@ -55,7 +58,11 @@ fn generators(low: &Low, cols: &[u32; 64], m: usize) -> Vec<u32> {
     let (mut x, mut gens, mut span) = (SEARCH_SEED, Vec::new(), vec![0u32]);
     while gens.len() < m {
         let d = xorshift(&mut x);
-        if (d & PARITY).count_ones() % 2 == 1 || !span.iter().all(|&e| e ^ d != POC && farther_than(low, cols, e ^ d, 3)) {
+        if (d & PARITY).count_ones() % 2 == 1
+            || !span
+                .iter()
+                .all(|&e| e ^ d != POC && farther_than(low, cols, e ^ d, 3))
+        {
             continue;
         }
         let more: Vec<u32> = span.iter().map(|&e| e ^ d).collect();
@@ -71,7 +78,11 @@ fn odd_partner(low: &Low, cols: &[u32; 64], span: &[u32]) -> u32 {
     let mut x = !SEARCH_SEED;
     loop {
         let d = xorshift(&mut x);
-        if (d & PARITY).count_ones() % 2 == 1 && span.iter().all(|&e| e ^ d != POC && farther_than(low, cols, e ^ d, 4)) {
+        if (d & PARITY).count_ones() % 2 == 1
+            && span
+                .iter()
+                .all(|&e| e ^ d != POC && farther_than(low, cols, e ^ d, 4))
+        {
             return d;
         }
     }
@@ -86,7 +97,10 @@ fn weights(d: u64) -> [u64; 65] {
             .map(|top| {
                 let basis = &basis;
                 sc.spawn(move || {
-                    let mut x = d ^ (0..2).filter(|j| top >> j & 1 == 1).fold(0, |a, j| a ^ basis[30 + j]);
+                    let mut x = d
+                        ^ (0..2)
+                            .filter(|j| top >> j & 1 == 1)
+                            .fold(0, |a, j| a ^ basis[30 + j]);
                     let mut hist = [0u64; 65];
                     hist[x.count_ones() as usize] += 1;
                     for i in 1u32..1 << 30 {
@@ -97,14 +111,18 @@ fn weights(d: u64) -> [u64; 65] {
                 })
             })
             .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).fold([0u64; 65], |a, h| core::array::from_fn(|w| a[w] + h[w]))
+        hs.into_iter()
+            .map(|h| h.join().unwrap())
+            .fold([0u64; 65], |a, h| core::array::from_fn(|w| a[w] + h[w]))
     })
 }
 
 /// The probability that independent bit errors of rate `p` turn a word into one of the
 /// words counted in `hist` by their distance from it.
 fn reached(hist: &[u64; 65], p: f64) -> f64 {
-    (0..65).map(|w| hist[w] as f64 * p.powi(w as i32) * (1.0 - p).powi(64 - w as i32)).sum()
+    (0..65)
+        .map(|w| hist[w] as f64 * p.powi(w as i32) * (1.0 - p).powi(64 - w as i32))
+        .sum()
 }
 
 /// A permutation of the 64 tile positions drawn from the seed (Fisher–Yates on a xorshift32
@@ -112,7 +130,10 @@ fn reached(hist: &[u64; 65], p: f64) -> f64 {
 fn layout(seed: u32) -> Perm {
     let (mut x, mut p): (u32, Perm) = (seed, core::array::from_fn(|k| k));
     for i in (1..64).rev() {
-        p.swap(i, ((xorshift(&mut x) as u64 * (i as u64 + 1)) >> 32) as usize);
+        p.swap(
+            i,
+            ((xorshift(&mut x) as u64 * (i as u64 + 1)) >> 32) as usize,
+        );
     }
     p
 }
@@ -134,7 +155,8 @@ fn alias_rows(label: &str, pairs: &[(u32, u32)], layouts: bool, cols: &[u32; 64]
     let ps = perms();
     let spans: Vec<Span> = ps.iter().map(|(_, _, _, p)| id_span(p)).collect();
     for t in [0, 1] {
-        let (mut ids, mut shifts, mut turns, mut top) = (BTreeSet::new(), Vec::new(), Vec::new(), 0u64);
+        let (mut ids, mut shifts, mut turns, mut top) =
+            (BTreeSet::new(), Vec::new(), Vec::new(), 0u64);
         for &(a, b) in pairs {
             let (ga, gb) = (mask(a), mask(b));
             let (mut sh, mut tu) = (0u64, 0u64);
@@ -142,9 +164,15 @@ fn alias_rows(label: &str, pairs: &[(u32, u32)], layouts: bool, cols: &[u32; 64]
                 let (n, rank) = if layouts {
                     let p = through(&layout(a), pi, &layout(b));
                     let span = id_span(&p);
-                    (aliases(&span, &p, ga, gb, t, cols).len() as u64, span.rank())
+                    (
+                        aliases(&span, &p, ga, gb, t, cols).len() as u64,
+                        span.rank(),
+                    )
                 } else {
-                    (aliases(&spans[i], pi, ga, gb, t, cols).len() as u64, spans[i].rank())
+                    (
+                        aliases(&spans[i], pi, ga, gb, t, cols).len() as u64,
+                        spans[i].rank(),
+                    )
                 };
                 let n = n << (32 - rank);
                 match (sym, dx, dy) {
@@ -162,19 +190,33 @@ fn alias_rows(label: &str, pairs: &[(u32, u32)], layouts: bool, cols: &[u32; 64]
             turns.push(tu);
         }
         let range = |v: &[u64]| format!("{}–{}", v.iter().min().unwrap(), v.iter().max().unwrap());
-        let ids = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(" or ");
-        println!("| {label} | {} | {t} | {ids} | {} | {} | {top} |", pairs.len(), range(&shifts), range(&turns));
+        let ids = ids
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(" or ");
+        println!(
+            "| {label} | {} | {t} | {ids} | {} | {} | {top} |",
+            pairs.len(),
+            range(&shifts),
+            range(&turns)
+        );
     }
 }
 
 const ROWS_HEAD: &str = "| Pairs (reader A, mark B) | Ordered pairs | t | Aligned tile | 63 shifts, per pair | 448 turned or mirrored maps, per pair | Largest count of one map |\n|---|---|---|---|---|---|---|";
 
 fn cross(seeds: &[u32]) -> Vec<(u32, u32)> {
-    seeds.iter().flat_map(|&a| seeds.iter().filter(move |&&b| b != a).map(move |&b| (a, b))).collect()
+    seeds
+        .iter()
+        .flat_map(|&a| seeds.iter().filter(move |&&b| b != a).map(move |&b| (a, b)))
+        .collect()
 }
 
 fn main() {
-    let m: usize = std::env::args().nth(1).map_or(8, |s| s.parse().expect("GENERATORS: a count"));
+    let m: usize = std::env::args()
+        .nth(1)
+        .map_or(8, |s| s.parse().expect("GENERATORS: a count"));
     let cols = columns();
     let low = Low::new(&cols);
 
@@ -183,21 +225,46 @@ fn main() {
     let span = combinations(&gens);
     println!("# Format separation: algebra\n\n## A family of seeds at coset distance at least 8\n");
     println!("Base seed `{POC:#010x}` (`rakkan-poc`); generators (seed differences), from the xorshift32 stream of `{SEARCH_SEED:#010x}`:\n");
-    println!("{}\n", gens.iter().map(|g| format!("`{g:#010x}`")).collect::<Vec<_>>().join(", "));
+    println!(
+        "{}\n",
+        gens.iter()
+            .map(|g| format!("`{g:#010x}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     let mut hist = BTreeMap::new();
     for &d in &span[1..] {
-        assert!((d & PARITY).count_ones().is_multiple_of(2) && d != POC && farther_than(&low, &cols, d, 3));
-        *hist.entry(coset_weight(&low, &cols, s_lin(mask(d)), 4)).or_insert(0usize) += 1;
+        assert!(
+            (d & PARITY).count_ones().is_multiple_of(2)
+                && d != POC
+                && farther_than(&low, &cols, d, 3)
+        );
+        *hist
+            .entry(coset_weight(&low, &cols, s_lin(mask(d)), 4))
+            .or_insert(0usize) += 1;
     }
     println!("All {} nonzero combinations have an even mask weight and no error pattern of weight up to 7 with their syndrome.", span.len() - 1);
-    println!("Coset distance of the combinations (meet in the middle, exact up to 8): {}.\n", hist.iter().map(|(w, c)| format!("{}: {c}", w.map_or("10 or more".to_string(), |w| w.to_string()))).collect::<Vec<_>>().join(", "));
+    println!(
+        "Coset distance of the combinations (meet in the middle, exact up to 8): {}.\n",
+        hist.iter()
+            .map(|(w, c)| format!(
+                "{}: {c}",
+                w.map_or("10 or more".to_string(), |w| w.to_string())
+            ))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     let small = &span[..span.len().min(16)];
     let family: Vec<u32> = small.iter().map(|d| POC ^ d).collect();
     let partner = odd_partner(&low, &cols, small);
     let other: Vec<u32> = family.iter().map(|sd| sd ^ partner).collect();
     println!("| # | Seed | Mask G | Weight of G |\n|---|---|---|---|");
     for (j, sd) in family.iter().enumerate() {
-        println!("| {j} | `{sd:#010x}` | `{:#018x}` | {} |", mask(*sd), mask(*sd).count_ones());
+        println!(
+            "| {j} | `{sd:#010x}` | `{:#018x}` | {} |",
+            mask(*sd),
+            mask(*sd).count_ones()
+        );
     }
     println!("\nPartner difference of the other parity: `{partner:#010x}` (every member ⊕ it is at coset distance above 8 from every member).");
 
@@ -208,7 +275,17 @@ fn main() {
     let row = |name: String, mut h: [u64; 65]| {
         h[0] = 0; // the word itself (only for the difference 0)
         let least = (0..65).find(|&w| h[w] > 0).unwrap();
-        println!("| {name} | {least} | {} / {} / {} / {} / {} | {:.2e} | {:.2e} | {:.2e} |", h[6], h[7], h[8], h[9], h[10], reached(&h, 0.01), reached(&h, 0.05), reached(&h, 0.1));
+        println!(
+            "| {name} | {least} | {} / {} / {} / {} / {} | {:.2e} | {:.2e} | {:.2e} |",
+            h[6],
+            h[7],
+            h[8],
+            h[9],
+            h[10],
+            reached(&h, 0.01),
+            reached(&h, 0.05),
+            reached(&h, 0.1)
+        );
         least
     };
     row("0 (another ID of the same format)".to_string(), weights(0));
@@ -216,7 +293,10 @@ fn main() {
         let least = row(format!("member {j} (`{d:#010x}`)"), weights(mask(d)));
         assert!(least >= 8, "the enumeration agrees with the search");
     }
-    let least = row(format!("partner (`{partner:#010x}`)"), weights(mask(partner)));
+    let least = row(
+        format!("partner (`{partner:#010x}`)"),
+        weights(mask(partner)),
+    );
     assert!(least >= 9);
 
     // 3. Shifted and turned tiles.
@@ -224,10 +304,23 @@ fn main() {
     let hashed: Vec<u32> = std::iter::once(POC).chain(HASHED).collect();
     let selves = |v: &[u32]| v.iter().map(|&a| (a, a)).collect::<Vec<_>>();
     alias_rows("hashed seeds, two formats", &cross(&hashed), false, &cols);
-    alias_rows("hashed seeds, a format with itself", &selves(&hashed), false, &cols);
+    alias_rows(
+        "hashed seeds, a format with itself",
+        &selves(&hashed),
+        false,
+        &cols,
+    );
     alias_rows("family, two formats", &cross(&family), false, &cols);
-    alias_rows("family, a format with itself", &selves(&family), false, &cols);
-    let classes: Vec<(u32, u32)> = family.iter().flat_map(|&a| other.iter().flat_map(move |&b| [(a, b), (b, a)])).collect();
+    alias_rows(
+        "family, a format with itself",
+        &selves(&family),
+        false,
+        &cols,
+    );
+    let classes: Vec<(u32, u32)> = family
+        .iter()
+        .flat_map(|&a| other.iter().flat_map(move |&b| [(a, b), (b, a)]))
+        .collect();
     alias_rows("family and its other parity class", &classes, false, &cols);
 
     // The IDs an issuer of B would avoid so that no reader of the family (B's own included)
@@ -242,9 +335,15 @@ fn main() {
                 let found = aliases(&spans[i], pi, mask(a), mask(b), 0, &cols);
                 // Words of even weight have their syndromes in a space of dimension 31, so a
                 // map of rank 31 always has a solution when the masks' parities agree.
-                assert!(spans[i].rank() < 31 || found.len() == 1, "a map of rank 31 accepts exactly 2 IDs");
+                assert!(
+                    spans[i].rank() < 31 || found.len() == 1,
+                    "a map of rank 31 accepts exactly 2 IDs"
+                );
                 for id in found {
-                    assert!(spans[i].rank() >= 20, "a low-rank map accepts a family of IDs; not listed one by one");
+                    assert!(
+                        spans[i].rank() >= 20,
+                        "a low-rank map accepts a family of IDs; not listed one by one"
+                    );
                     ids.extend(expand(&spans[i], id));
                 }
             }
@@ -256,15 +355,39 @@ fn main() {
         *h.entry(sp.rank()).or_insert(0usize) += 1;
         h
     });
-    println!("Rank of the ID-to-syndrome map over the 511 maps (rank: maps): {}.", ranks.iter().map(|(r, c)| format!("{r}: {c}")).collect::<Vec<_>>().join(", "));
+    println!(
+        "Rank of the ID-to-syndrome map over the 511 maps (rank: maps): {}.",
+        ranks
+            .iter()
+            .map(|(r, c)| format!("{r}: {c}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
 
     // 4. Seed-dependent layouts.
     println!("\n## Formats whose seed also permutes the positions of the tile\n\n{ROWS_HEAD}");
     let few = &family[..family.len().min(8)];
     alias_rows("permuted layouts, two formats", &cross(few), true, &cols);
-    alias_rows("permuted layouts, a format with itself", &selves(few), true, &cols);
-    let other_few: Vec<(u32, u32)> = few.iter().flat_map(|&a| other[..few.len()].iter().flat_map(move |&b| [(a, b), (b, a)])).collect();
-    alias_rows("permuted layouts, masks of different parity", &other_few, true, &cols);
+    alias_rows(
+        "permuted layouts, a format with itself",
+        &selves(few),
+        true,
+        &cols,
+    );
+    let other_few: Vec<(u32, u32)> = few
+        .iter()
+        .flat_map(|&a| {
+            other[..few.len()]
+                .iter()
+                .flat_map(move |&b| [(a, b), (b, a)])
+        })
+        .collect();
+    alias_rows(
+        "permuted layouts, masks of different parity",
+        &other_few,
+        true,
+        &cols,
+    );
     let (mut x, mut hist, mut read) = (SEARCH_SEED, BTreeMap::new(), [0usize; 2]);
     let identity: Perm = core::array::from_fn(|k| k);
     const RANDOM: usize = 10_000;
@@ -284,9 +407,9 @@ fn main() {
 mod tests {
     use super::*;
     use core::num::NonZeroU32;
+    use gf2::apply;
     use rakkan_detect::{Decision, LevelDetector};
     use rakkan_embed::embed_level;
-    use gf2::apply;
     use rakkan_format::{packet_coded, Code, Key, Level};
 
     /// The family of `docs/contributing/results/2026-12-04-format-separation.md`: the search is deterministic,
@@ -299,19 +422,45 @@ mod tests {
         let gens = generators(&low, &cols, 8);
         assert_eq!(gens, FAMILY);
         let span = combinations(&gens);
-        assert_eq!(span.iter().collect::<BTreeSet<_>>().len(), 256, "the generators are independent");
+        assert_eq!(
+            span.iter().collect::<BTreeSet<_>>().len(),
+            256,
+            "the generators are independent"
+        );
         for &d in &span[1..] {
             assert_eq!((d & PARITY).count_ones() % 2, 0);
-            assert_eq!(mask(d).count_ones() % 2, 0, "the mask difference has even weight");
+            assert_eq!(
+                mask(d).count_ones() % 2,
+                0,
+                "the mask difference has even weight"
+            );
             assert_ne!(d, POC);
-            assert!(coset_weight(&low, &cols, s_lin(mask(d)), 3).is_none(), "{d:#010x}");
+            assert!(
+                coset_weight(&low, &cols, s_lin(mask(d)), 3).is_none(),
+                "{d:#010x}"
+            );
         }
         // The check has teeth: the kernel difference and a distance-1 difference fail it.
-        assert_eq!(coset_weight(&low, &cols, s_lin(mask(0xcf3f_755e)), 3), Some(0));
-        assert_eq!(coset_weight(&low, &cols, s_lin(mask(POC ^ 0x9211_f34d)), 3), Some(1));
+        assert_eq!(
+            coset_weight(&low, &cols, s_lin(mask(0xcf3f_755e)), 3),
+            Some(0)
+        );
+        assert_eq!(
+            coset_weight(&low, &cols, s_lin(mask(POC ^ 0x9211_f34d)), 3),
+            Some(1)
+        );
     }
 
-    const FAMILY: [u32; 8] = [0xd02c_b81c, 0xa2cc_6aeb, 0xddb2_b943, 0x146b_19c0, 0xed3d_59d5, 0x8652_d53e, 0xab81_3350, 0x9cae_6756];
+    const FAMILY: [u32; 8] = [
+        0xd02c_b81c,
+        0xa2cc_6aeb,
+        0xddb2_b943,
+        0x146b_19c0,
+        0xed3d_59d5,
+        0x8652_d53e,
+        0xab81_3350,
+        0x9cae_6756,
+    ];
 
     /// SplitMix64, to draw the image noise (independent of the code under test).
     fn noisy_image(state: &mut u64, n: usize) -> Vec<u8> {
@@ -329,7 +478,16 @@ mod tests {
     /// One of the 8 symmetries of the square with side `n`, as in `gf2::perms`.
     fn sym(t: usize, n: usize, u: usize, v: usize) -> (usize, usize) {
         let f = n - 1;
-        [(u, v), (f - u, v), (u, f - v), (f - u, f - v), (v, u), (f - v, u), (v, f - u), (f - v, f - u)][t]
+        [
+            (u, v),
+            (f - u, v),
+            (u, f - v),
+            (f - u, f - v),
+            (v, u),
+            (f - v, u),
+            (v, f - u),
+            (f - v, f - u),
+        ][t]
     }
 
     /// The algebra's shifted and turned aliases are what the detector does, end to end: an ID
@@ -342,7 +500,10 @@ mod tests {
     fn predicted_aliases_of_shifted_and_turned_tiles_are_read_by_the_detector() {
         let cols = columns();
         let (sa, sb) = (POC, POC ^ FAMILY[0]);
-        let (ka, kb) = (Key::from_seed(NonZeroU32::new(sa).unwrap()), Key::from_seed(NonZeroU32::new(sb).unwrap()));
+        let (ka, kb) = (
+            Key::from_seed(NonZeroU32::new(sa).unwrap()),
+            Key::from_seed(NonZeroU32::new(sb).unwrap()),
+        );
         let l = LevelDetector::new(Level::L);
         let (n, mut state, mut seen) = (128, 0x5eed_0210u64, [0; 8]);
         for t in 0..8 {
@@ -357,27 +518,53 @@ mod tests {
                     let (x, y) = sym(t, n, dx + k % 8, dy + k / 8);
                     x % 8 + 8 * (y % 8)
                 });
-                let Some(&id) = aliases(&id_span(&p), &p, mask(sa), mask(sb), 0, &cols).first() else { continue };
+                let Some(&id) = aliases(&id_span(&p), &p, mask(sa), mask(sb), 0, &cols).first()
+                else {
+                    continue;
+                };
                 seen[t] += 1;
-                let wrong = ((apply(&p, packet_coded(id, Code::Parity) ^ mask(sb)) ^ mask(sa)) >> 16) as u32;
+                let wrong = ((apply(&p, packet_coded(id, Code::Parity) ^ mask(sb)) ^ mask(sa))
+                    >> 16) as u32;
                 let mut img = noisy_image(&mut state, n);
                 embed_level(&kb, id, Level::L, &mut img, n, n, 3);
-                assert_eq!(l.detect(&kb, &img, n, n, 3).0.decide(0.0), Decision::Detected(id), "B reads its own mark");
+                assert_eq!(
+                    l.detect(&kb, &img, n, n, 3).0.decide(0.0),
+                    Decision::Detected(id),
+                    "B reads its own mark"
+                );
                 let mut turned = vec![0u8; img.len()];
                 for y in 0..n {
                     for x in 0..n {
                         let (ox, oy) = sym(t, n, x, y);
-                        turned[(y * n + x) * 3..][..3].copy_from_slice(&img[(oy * n + ox) * 3..][..3]);
+                        turned[(y * n + x) * 3..][..3]
+                            .copy_from_slice(&img[(oy * n + ox) * 3..][..3]);
                     }
                 }
                 let d = l.detect(&ka, &turned, n, n, 3).0;
-                assert!(d.passing.iter().any(|h| (h.dx, h.dy, h.id) == (dx, dy, wrong)), "map {t} phase ({dx}, {dy}): {:?}", d.passing);
-                assert_eq!(d.decide(0.0), Decision::Detected(wrong), "map {t} phase ({dx}, {dy})");
+                assert!(
+                    d.passing
+                        .iter()
+                        .any(|h| (h.dx, h.dy, h.id) == (dx, dy, wrong)),
+                    "map {t} phase ({dx}, {dy}): {:?}",
+                    d.passing
+                );
+                assert_eq!(
+                    d.decide(0.0),
+                    Decision::Detected(wrong),
+                    "map {t} phase ({dx}, {dy})"
+                );
                 if t != 0 {
-                    assert_eq!(l.detect(&kb, &turned, n, n, 3).0.decide(0.0), Decision::NotDetected, "map {t}: B's reader does not turn the tile");
+                    assert_eq!(
+                        l.detect(&kb, &turned, n, n, 3).0.decide(0.0),
+                        Decision::NotDetected,
+                        "map {t}: B's reader does not turn the tile"
+                    );
                 }
             }
         }
-        assert_eq!(seen, [2; 8], "two shifts of the image as embedded, and two phases of every turn and mirror");
+        assert_eq!(
+            seen, [2; 8],
+            "two shifts of the image as embedded, and two phases of every turn and mirror"
+        );
     }
 }

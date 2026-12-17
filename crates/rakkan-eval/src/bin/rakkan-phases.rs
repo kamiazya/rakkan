@@ -111,10 +111,13 @@
 
 mod gf2;
 
-use rakkan_kernels::random::xorshift32::xorshift32_step;
-use gf2::{aliases, apply, columns, combinations, expand, id_span, mask, nearest_packet, perms, phase_risk, Basis, Perm, Span};
+use gf2::{
+    aliases, apply, columns, combinations, expand, id_span, mask, nearest_packet, perms,
+    phase_risk, Basis, Perm, Span,
+};
 use rakkan_detect::{smoothness, syndrome};
 use rakkan_format::{packet_coded, Code, TILE};
+use rakkan_kernels::random::xorshift32::xorshift32_step;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -139,7 +142,10 @@ pub fn read_model(g: u64, p: u64, chip: usize, dx: usize, dy: usize) -> (u64, u6
     let s: [i32; 64] = core::array::from_fn(|j| if bit(p ^ g, j) == 0 { 1 } else { -1 });
     let total: i32 = s.iter().sum();
     let (qx, px, qy, py) = (dx % chip, dx / chip, dy % chip, dy / chip);
-    let (wx, wy) = ([(chip - qx) as i32, qx as i32], [(chip - qy) as i32, qy as i32]);
+    let (wx, wy) = (
+        [(chip - qx) as i32, qx as i32],
+        [(chip - qy) as i32, qy as i32],
+    );
     let (mut w, mut weak) = (0u64, 0u64);
     for v in 0..TILE {
         for u in 0..TILE {
@@ -185,7 +191,12 @@ pub struct Risk {
 pub fn id_risk(g: u64, id: u32, chip: usize, t: u32, cols: &[u32; 64]) -> Risk {
     let p = packet(id);
     let n = TILE * chip;
-    let mut r = Risk { sum: 0.0, max: 0.0, at: (0, 0), whole: 0 };
+    let mut r = Risk {
+        sum: 0.0,
+        max: 0.0,
+        at: (0, 0),
+        whole: 0,
+    };
     for dy in 0..n {
         for dx in 0..n {
             if (dx, dy) == (0, 0) {
@@ -196,7 +207,11 @@ pub fn id_risk(g: u64, id: u32, chip: usize, t: u32, cols: &[u32; 64]) -> Risk {
             r.sum += x;
             r.whole += u32::from(whole_word_other(w, p, t, cols).is_some());
             if x > r.max {
-                r = Risk { max: x, at: (dx, dy), ..r };
+                r = Risk {
+                    max: x,
+                    at: (dx, dy),
+                    ..r
+                };
             }
         }
     }
@@ -216,7 +231,10 @@ fn stream(seed: u32) -> impl Iterator<Item = u32> {
 fn par_map<T: Send>(ids: &[u32], threads: usize, f: impl Fn(u32) -> T + Sync) -> Vec<T> {
     let chunk = ids.len().div_ceil(threads.max(1)).max(1);
     std::thread::scope(|sc| {
-        let hs: Vec<_> = ids.chunks(chunk).map(|c| sc.spawn(|| c.iter().map(|&id| f(id)).collect::<Vec<T>>())).collect();
+        let hs: Vec<_> = ids
+            .chunks(chunk)
+            .map(|c| sc.spawn(|| c.iter().map(|&id| f(id)).collect::<Vec<T>>()))
+            .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     })
 }
@@ -248,8 +266,16 @@ fn sample(n: usize, seed: u32, threads: usize) {
         let total: f64 = risks.iter().map(|r| r.sum).sum();
         let mut sums: Vec<f64> = risks.iter().map(|r| r.sum).collect();
         sums.sort_by(|a, b| b.total_cmp(a));
-        let top = |q: f64| sums[..((n as f64 * q).ceil() as usize).max(1)].iter().sum::<f64>() / total;
-        println!("## Level {name} (`c = {chip}`, `t = {t}`, {} phases off the embedding)\n", (TILE * chip).pow(2) - 1);
+        let top = |q: f64| {
+            sums[..((n as f64 * q).ceil() as usize).max(1)]
+                .iter()
+                .sum::<f64>()
+                / total
+        };
+        println!(
+            "## Level {name} (`c = {chip}`, `t = {t}`, {} phases off the embedding)\n",
+            (TILE * chip).pow(2) - 1
+        );
         println!(
             "- Time: {secs:.1} s on {threads} threads, {:.2} ms of one thread per ID.",
             secs * threads as f64 / n as f64 * 1e3
@@ -269,8 +295,13 @@ fn sample(n: usize, seed: u32, threads: usize) {
             "- IDs with a phase of risk at least 1 (a strong word within `t` bits of another packet, read at every trial): {certain} ({:.2e}, 95 % interval {lo:.2e}–{hi:.2e}).\n",
             certain as f64 / n as f64
         );
-        let listed: Vec<String> =
-            ids.iter().zip(&risks).filter(|(_, r)| r.max >= 1.0).take(8).map(|(id, r)| format!("{id} at {:?}", r.at)).collect();
+        let listed: Vec<String> = ids
+            .iter()
+            .zip(&risks)
+            .filter(|(_, r)| r.max >= 1.0)
+            .take(8)
+            .map(|(id, r)| format!("{id} at {:?}", r.at))
+            .collect();
         if !listed.is_empty() {
             println!("  The first of them: {}.\n", listed.join(", "));
         }
@@ -289,7 +320,11 @@ fn sample(n: usize, seed: u32, threads: usize) {
             let k = risks.iter().filter(avoided).count();
             let removed: f64 = risks.iter().filter(avoided).map(|r| r.sum).sum();
             let (lo, hi) = wilson(k, n);
-            let rest = if k < n { (total - removed) / (n - k) as f64 / fair(chip, t) } else { f64::NAN };
+            let rest = if k < n {
+                (total - removed) / (n - k) as f64 / fair(chip, t)
+            } else {
+                f64::NAN
+            };
             println!("| {theta:.0e} | {by_risk} | {k} | {:.2e} ({lo:.2e}–{hi:.2e}) | {:.3} | {rest:.3} |", k as f64 / n as f64, removed / total);
         }
         // Both rules: the smooth sign patterns as well (`docs/contributing/results/2026-12-04-smooth-packets.md`).
@@ -297,9 +332,18 @@ fn sample(n: usize, seed: u32, threads: usize) {
         println!("\nIDs avoided with a smoothness at least T as well:\n\n| T | θ | IDs avoided | Fraction avoided (95 % interval) |\n|---|---|---|---|");
         for t_min in [129, 92, 88, 84] {
             for theta in [f64::INFINITY, 1e-3, 1e-4] {
-                let k = risks.iter().zip(&smooth).filter(|(r, &e)| e >= t_min || r.sum >= theta || (theta.is_finite() && r.whole > 0)).count();
+                let k = risks
+                    .iter()
+                    .zip(&smooth)
+                    .filter(|(r, &e)| {
+                        e >= t_min || r.sum >= theta || (theta.is_finite() && r.whole > 0)
+                    })
+                    .count();
                 let (lo, hi) = wilson(k, n);
-                println!("| {t_min} | {theta:.0e} | {k} | {:.2e} ({lo:.2e}–{hi:.2e}) |", k as f64 / n as f64);
+                println!(
+                    "| {t_min} | {theta:.0e} | {k} | {:.2e} ({lo:.2e}–{hi:.2e}) |",
+                    k as f64 / n as f64
+                );
             }
         }
         if chip > 1 {
@@ -323,8 +367,16 @@ fn sample(n: usize, seed: u32, threads: usize) {
             });
             println!("\nPer sub-chip offset, over the first {} IDs:\n\n| Offset | Mean weak positions | Mean risk per phase, against `65 · 2⁻³²` |\n|---|---|---|", n.min(2000));
             for q in 0..chip * chip {
-                let (a, b, c) = classes.iter().fold((0.0, 0.0, 0.0), |acc, cl| (acc.0 + cl[q][0], acc.1 + cl[q][1], acc.2 + cl[q][2]));
-                println!("| ({}, {}) | {:.2} | {:.3} |", q % chip, q / chip, b / a, c / a / (65.0 / 4_294_967_296.0));
+                let (a, b, c) = classes.iter().fold((0.0, 0.0, 0.0), |acc, cl| {
+                    (acc.0 + cl[q][0], acc.1 + cl[q][1], acc.2 + cl[q][2])
+                });
+                println!(
+                    "| ({}, {}) | {:.2} | {:.3} |",
+                    q % chip,
+                    q / chip,
+                    b / a,
+                    c / a / (65.0 / 4_294_967_296.0)
+                );
             }
         }
         println!();
@@ -335,10 +387,15 @@ fn sample(n: usize, seed: u32, threads: usize) {
 /// `t` as the packet of another ID: by the algebra of `rakkan-separation`, all 2³² IDs.
 fn exact() {
     let (g, cols) = (mask(POC), columns());
-    println!("# IDs whose tile, shifted by whole chips, reads as another valid packet (all 2³² IDs)\n");
+    println!(
+        "# IDs whose tile, shifted by whole chips, reads as another valid packet (all 2³² IDs)\n"
+    );
     println!("| Radius `t` | Level | IDs | Fraction |\n|---|---|---|---|");
     let mut listed = Vec::new();
-    for (t, level) in [(0, "L (all its phases)"), (1, "M and H (the 63 phases at sub-chip offset (0, 0))")] {
+    for (t, level) in [
+        (0, "L (all its phases)"),
+        (1, "M and H (the 63 phases at sub-chip offset (0, 0))"),
+    ] {
         let mut ids = BTreeSet::new();
         for (sym, _, _, pi) in perms().iter().skip(1).take(63) {
             assert_eq!(*sym, 0);
@@ -352,43 +409,94 @@ fn exact() {
         let before = ids.len();
         ids.retain(|&id| {
             let r = id_risk(g, id, 1, t, &cols).max;
-            assert!(r == 0.0 || r >= 1.0, "ID {id}: a whole-chip shift has no weak position");
+            assert!(
+                r == 0.0 || r >= 1.0,
+                "ID {id}: a whole-chip shift has no weak position"
+            );
             r >= 1.0
         });
-        println!("| {t} | {level} | {} | {:.2e} |", ids.len(), ids.len() as f64 / 4_294_967_296.0);
+        println!(
+            "| {t} | {level} | {} | {:.2e} |",
+            ids.len(),
+            ids.len() as f64 / 4_294_967_296.0
+        );
         if before > ids.len() {
-            println!("| | (read as their own packet, not counted) | {} | |", before - ids.len());
+            println!(
+                "| | (read as their own packet, not counted) | {} | |",
+                before - ids.len()
+            );
         }
         listed.push(ids);
     }
-    assert_eq!(listed[0], listed[1], "no shifted tile is one bit from a packet: shifts keep the weight parity");
-    let smooth: Vec<u32> = listed[0].iter().map(|&id| smoothness(packet(id) ^ g)).collect();
+    assert_eq!(
+        listed[0], listed[1],
+        "no shifted tile is one bit from a packet: shifts keep the weight parity"
+    );
+    let smooth: Vec<u32> = listed[0]
+        .iter()
+        .map(|&id| smoothness(packet(id) ^ g))
+        .collect();
     for t_min in [84, 88, 92] {
-        println!("\nOf them, with a smoothness at least {t_min}: {}", smooth.iter().filter(|&&e| e >= t_min).count());
+        println!(
+            "\nOf them, with a smoothness at least {t_min}: {}",
+            smooth.iter().filter(|&&e| e >= t_min).count()
+        );
     }
-    println!("\nLargest smoothness among them: {}", smooth.iter().max().unwrap_or(&0));
+    println!(
+        "\nLargest smoothness among them: {}",
+        smooth.iter().max().unwrap_or(&0)
+    );
     let maps = moved_maps(Code::Parity);
     let shifts: Vec<&Moved> = maps.iter().filter(|m| m.sym == 0).collect();
     let f = shift_fails(Code::Parity, g, &shifts, &layers(Code::Parity, 0), 0);
-    assert!(f.reads.keys().eq(listed[0].iter()), "moved_reads and aliases give the same IDs");
+    assert!(
+        f.reads.keys().eq(listed[0].iter()),
+        "moved_reads and aliases give the same IDs"
+    );
     let (closed, symmetric, groups) = partner_groups(&f.reads, |y| y);
-    println!("\nPartner groups (`x → y`, `y` the ID read): {}; closed: {closed}; symmetric: {symmetric}", groups_text(&groups));
+    println!(
+        "\nPartner groups (`x → y`, `y` the ID read): {}; closed: {closed}; symmetric: {symmetric}",
+        groups_text(&groups)
+    );
     let pairs: Vec<String> = f
         .reads
         .iter()
-        .filter_map(|(&x, ys)| ys.iter().find(|&&(_, _, y)| x < y).map(|&(dx, dy, y)| format!("{x} {y} ({dx}, {dy})")))
+        .filter_map(|(&x, ys)| {
+            ys.iter()
+                .find(|&&(_, _, y)| x < y)
+                .map(|&(dx, dy, y)| format!("{x} {y} ({dx}, {dy})"))
+        })
         .collect();
-    println!("\nEach ID with a larger partner, the partner and the shift: {}", pairs.join("; "));
-    println!("\nThe IDs: {}", listed[0].iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
+    println!(
+        "\nEach ID with a larger partner, the partner and the shift: {}",
+        pairs.join("; ")
+    );
+    println!(
+        "\nThe IDs: {}",
+        listed[0]
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
 }
 
 fn one(id: u32) {
     let (g, cols) = (mask(POC), columns());
     let p = packet(id);
-    println!("ID {id}, packet {p:#018x}, smoothness of its sign pattern {}", smoothness(p ^ g));
+    println!(
+        "ID {id}, packet {p:#018x}, smoothness of its sign pattern {}",
+        smoothness(p ^ g)
+    );
     for (chip, t) in [(1, 0), (4, 1)] {
         let r = id_risk(g, id, chip, t, &cols);
-        println!("c = {chip}, t = {t}: risk {:.3e} (fair coins {:.3e}), largest {:.3e} at {:?}", r.sum, fair(chip, t), r.max, r.at);
+        println!(
+            "c = {chip}, t = {t}: risk {:.3e} (fair coins {:.3e}), largest {:.3e} at {:?}",
+            r.sum,
+            fair(chip, t),
+            r.max,
+            r.at
+        );
         let mut rows = Vec::new();
         for dy in 0..TILE * chip {
             for dx in 0..TILE * chip {
@@ -419,17 +527,29 @@ fn select(seed: u32, count: usize, keep: Option<bool>, theta: f64, threads: usiz
     let (mut out, mut ids) = (Vec::new(), stream(seed));
     let mut seen = 0usize;
     while out.len() < count {
-        let batch: Vec<u32> = ids.by_ref().take(if keep.is_none() { count } else { 4096 }).collect();
+        let batch: Vec<u32> = ids
+            .by_ref()
+            .take(if keep.is_none() { count } else { 4096 })
+            .collect();
         seen += batch.len();
         let r = par_map(&batch, threads, |id| id_risk(g, id, 4, 1, &cols));
-        out.extend(batch.iter().copied().zip(r).filter(|(_, r)| keep.is_none_or(|k| (r.sum >= theta || r.whole > 0) == k)));
+        out.extend(
+            batch
+                .iter()
+                .copied()
+                .zip(r)
+                .filter(|(_, r)| keep.is_none_or(|k| (r.sum >= theta || r.whole > 0) == k)),
+        );
     }
     out.truncate(count);
     match keep {
         None => {
             println!("# The first {count} IDs of the stream from {seed:#010x}: ID, risk at level M, largest phase risk, its phase, whole-word phases");
             for (id, r) in out {
-                println!("{id} {:.6e} {:.6e} {} {} {}", r.sum, r.max, r.at.0, r.at.1, r.whole);
+                println!(
+                    "{id} {:.6e} {:.6e} {} {} {}",
+                    r.sum, r.max, r.at.0, r.at.1, r.whole
+                );
             }
         }
         Some(k) => {
@@ -438,7 +558,10 @@ fn select(seed: u32, count: usize, keep: Option<bool>, theta: f64, threads: usiz
             } else {
                 format!("with risk at level M below {theta:e} and no whole-word phase")
             };
-            println!("# {} IDs of the stream from {seed:#010x} {rel} (of the first {seen} drawn)", out.len());
+            println!(
+                "# {} IDs of the stream from {seed:#010x} {rel} (of the first {seen} drawn)",
+                out.len()
+            );
             for (id, _) in out {
                 println!("{id}");
             }
@@ -450,23 +573,43 @@ fn select(seed: u32, count: usize, keep: Option<bool>, theta: f64, threads: usiz
 /// smoothness below `t_min`, and no risk (level `L`: `chip` 1, no shifted tile read as another
 /// packet; `M` and `H`: risk below `theta` and no whole-word phase). `theta` `None`: no risk
 /// rule.
-fn issue(chip: usize, t: u32, seed: u32, count: usize, t_min: u32, theta: Option<f64>, threads: usize) {
+fn issue(
+    chip: usize,
+    t: u32,
+    seed: u32,
+    count: usize,
+    t_min: u32,
+    theta: Option<f64>,
+    threads: usize,
+) {
     let (g, cols) = (mask(POC), columns());
     let (mut out, mut ids) = (Vec::new(), stream(seed));
     let (mut seen, mut smooth, mut risky) = (0usize, 0usize, 0usize);
     while out.len() < count {
         let batch: Vec<u32> = ids.by_ref().take(4096).collect();
         seen += batch.len();
-        let kept: Vec<u32> = batch.into_iter().filter(|&id| smoothness(packet(id) ^ g) < t_min).collect();
+        let kept: Vec<u32> = batch
+            .into_iter()
+            .filter(|&id| smoothness(packet(id) ^ g) < t_min)
+            .collect();
         smooth += 4096 - kept.len();
         let ok = par_map(&kept, threads, |id| {
             theta.is_none_or(|theta| {
                 let r = id_risk(g, id, chip, t, &cols);
-                if chip == 1 { r.max == 0.0 } else { r.sum < theta && r.whole == 0 }
+                if chip == 1 {
+                    r.max == 0.0
+                } else {
+                    r.sum < theta && r.whole == 0
+                }
             })
         });
         risky += ok.iter().filter(|&&o| !o).count();
-        out.extend(kept.into_iter().zip(ok).filter(|&(_, o)| o).map(|(id, _)| id));
+        out.extend(
+            kept.into_iter()
+                .zip(ok)
+                .filter(|&(_, o)| o)
+                .map(|(id, _)| id),
+        );
     }
     out.truncate(count);
     let rule = match theta {
@@ -510,10 +653,12 @@ fn smooth_all(g: u64, code: Code, list_from: u32, threads: usize) -> ([u64; 129]
         assert_eq!(x, packet_coded(id, code) ^ g, "Gray-code walk of {code:?}");
         (hist, listed)
     });
-    parts.into_iter().fold(([0u64; 129], Vec::new()), |(a, mut l), (h, m)| {
-        l.extend(m);
-        (core::array::from_fn(|e| a[e] + h[e]), l)
-    })
+    parts
+        .into_iter()
+        .fold(([0u64; 129], Vec::new()), |(a, mut l), (h, m)| {
+            l.extend(m);
+            (core::array::from_fn(|e| a[e] + h[e]), l)
+        })
 }
 
 fn smooth() {
@@ -526,16 +671,41 @@ fn smooth() {
         println!("| {e} | {n} | {:.2e} |", n as f64 / 4_294_967_296.0);
     }
     let top = (0..129).rev().find(|&e| hist[e] > 0).unwrap();
-    println!("\nLargest smoothness: {top}. Histogram (smoothness: IDs): {}.", (0..129).filter(|&e| hist[e] > 0).map(|e| format!("{e}: {}", hist[e])).collect::<Vec<_>>().join(", "));
-    println!("IDs at 100 or more: {}", listed.iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
+    println!(
+        "\nLargest smoothness: {top}. Histogram (smoothness: IDs): {}.",
+        (0..129)
+            .filter(|&e| hist[e] > 0)
+            .map(|e| format!("{e}: {}", hist[e]))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    println!(
+        "IDs at 100 or more: {}",
+        listed
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
 }
 
 /// The generators of the seed family (`docs/reference/formats.md`, "Seed family and registry").
-const FAMILY: [u32; 8] = [0xd02c_b81c, 0xa2cc_6aeb, 0xddb2_b943, 0x146b_19c0, 0xed3d_59d5, 0x8652_d53e, 0xab81_3350, 0x9cae_6756];
+const FAMILY: [u32; 8] = [
+    0xd02c_b81c,
+    0xa2cc_6aeb,
+    0xddb2_b943,
+    0x146b_19c0,
+    0xed3d_59d5,
+    0x8652_d53e,
+    0xab81_3350,
+    0x9cae_6756,
+];
 
 /// The seed of family member `n`.
 fn member(n: usize) -> u32 {
-    (0..8).filter(|k| n >> k & 1 == 1).fold(POC, |a, k| a ^ FAMILY[k])
+    (0..8)
+        .filter(|k| n >> k & 1 == 1)
+        .fold(POC, |a, k| a ^ FAMILY[k])
 }
 
 /// The linear part of the syndrome of `code` (the module `gf2` fixes the parity code).
@@ -574,8 +744,16 @@ fn moved_maps(code: Code) -> Vec<Moved> {
         .into_iter()
         .skip(1)
         .map(|(sym, dx, dy, perm)| {
-            let cols: Vec<u32> = (0..32).map(|j| syn_lin(apply(&perm, packet_coded(1 << j, code) ^ p0), code)).collect();
-            Moved { sym, dx, dy, span: Span::new(&cols), perm }
+            let cols: Vec<u32> = (0..32)
+                .map(|j| syn_lin(apply(&perm, packet_coded(1 << j, code) ^ p0), code))
+                .collect();
+            Moved {
+                sym,
+                dx,
+                dy,
+                span: Span::new(&cols),
+                perm,
+            }
         })
         .collect()
 }
@@ -585,7 +763,13 @@ fn moved_maps(code: Code) -> Vec<Moved> {
 /// `other` is false when that packet is `x`'s own. These IDs are the solutions of
 /// `A_σ x = s_lin((I ⊕ σ)(packet(0) ⊕ g)) ⊕ s_lin(e)`; every one is checked by computing the
 /// read word.
-fn moved_reads(code: Code, g: u64, maps: &[&Moved], layer: &[(u64, u32)], mut f: impl FnMut(&Moved, u32, u64, bool)) {
+fn moved_reads(
+    code: Code,
+    g: u64,
+    maps: &[&Moved],
+    layer: &[(u64, u32)],
+    mut f: impl FnMut(&Moved, u32, u64, bool),
+) {
     let m0 = packet_coded(0, code) ^ g;
     for mv in maps {
         let c = syn_lin(apply(&mv.perm, m0) ^ m0, code);
@@ -614,7 +798,10 @@ impl IdSet {
         self.0[(x >> 6) as usize].fetch_or(1 << (x & 63), Ordering::Relaxed);
     }
     fn len(&self) -> u64 {
-        self.0.iter().map(|w| w.load(Ordering::Relaxed).count_ones() as u64).sum()
+        self.0
+            .iter()
+            .map(|w| w.load(Ordering::Relaxed).count_ones() as u64)
+            .sum()
     }
     fn clear(&self) {
         self.0.iter().for_each(|w| w.store(0, Ordering::Relaxed));
@@ -630,8 +817,17 @@ struct ShiftFails {
     own: BTreeSet<u32>,
 }
 
-fn shift_fails(code: Code, g: u64, shifts: &[&Moved], layers: &[Vec<(u64, u32)>], t: usize) -> ShiftFails {
-    let mut out = ShiftFails { reads: BTreeMap::new(), own: BTreeSet::new() };
+fn shift_fails(
+    code: Code,
+    g: u64,
+    shifts: &[&Moved],
+    layers: &[Vec<(u64, u32)>],
+    t: usize,
+) -> ShiftFails {
+    let mut out = ShiftFails {
+        reads: BTreeMap::new(),
+        own: BTreeSet::new(),
+    };
     for layer in &layers[..=t] {
         moved_reads(code, g, shifts, layer, |mv, x, e, other| {
             if other {
@@ -648,7 +844,10 @@ fn shift_fails(code: Code, g: u64, shifts: &[&Moved], layers: &[Vec<(u64, u32)>]
 /// The partner relation `x → partner(y)` over the failures `reads`: whether every partner is
 /// itself a failure (closed), whether every `x → y` has some `y → x` (symmetric), and the
 /// sizes of the connected components as size: count.
-fn partner_groups(reads: &BTreeMap<u32, BTreeSet<(usize, usize, u32)>>, partner: impl Fn(u32) -> u32) -> (bool, bool, BTreeMap<usize, usize>) {
+fn partner_groups(
+    reads: &BTreeMap<u32, BTreeSet<(usize, usize, u32)>>,
+    partner: impl Fn(u32) -> u32,
+) -> (bool, bool, BTreeMap<usize, usize>) {
     fn root(p: &mut [usize], mut i: usize) -> usize {
         while p[i] != i {
             p[i] = p[p[i]];
@@ -687,7 +886,11 @@ fn groups_text(groups: &BTreeMap<usize, usize>) -> String {
     if groups.is_empty() {
         return "none".into();
     }
-    groups.iter().map(|(s, n)| format!("{n} of size {s}")).collect::<Vec<_>>().join(", ")
+    groups
+        .iter()
+        .map(|(s, n)| format!("{n} of size {s}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The two structural criteria of `docs/reference/valid-id-space.md`, counted over all 2³² IDs
@@ -695,7 +898,11 @@ fn groups_text(groups: &BTreeMap<usize, usize>) -> String {
 /// (`docs/contributing/results/2026-12-12-structural-counts.md`).
 fn structural(members: &[usize], threads: usize) {
     const T: u32 = 88;
-    let radii = [(Code::Parity, 0usize, "`L`"), (Code::Parity, 1, "`M`, `H`"), (Code::Plain, 0, "plain (legacy)")];
+    let radii = [
+        (Code::Parity, 0usize, "`L`"),
+        (Code::Parity, 1, "`M`, `H`"),
+        (Code::Plain, 0, "plain (legacy)"),
+    ];
     println!("# Structural criteria: exact counts over all 2³² IDs\n");
     println!("Shift: some of the 63 whole-chip shifts reads the mark within `t` bits of another ID's packet. Smoothness: `smoothness(p(x) ⊕ g) ≥ {T}`. Partner groups: the connected components of `x → y`, `y` the ID read.\n");
     println!("| Code | Level | `t` | Member | Shift fails | Smoothness fails | Both | Either | Partner groups | Closed | Symmetric |\n|---|---|---|---|---|---|---|---|---|---|---|");
@@ -715,33 +922,67 @@ fn structural(members: &[usize], threads: usize) {
             for &(_, t, level) in radii.iter().filter(|r| r.0 == code) {
                 let f = shift_fails(code, g, &shifts, &lay, t);
                 let both = f.reads.keys().filter(|x| listed.contains(x)).count();
-                let direct = f.reads.keys().filter(|&&x| smoothness(packet_coded(x, code) ^ g) >= T).count();
+                let direct = f
+                    .reads
+                    .keys()
+                    .filter(|&&x| smoothness(packet_coded(x, code) ^ g) >= T)
+                    .count();
                 assert_eq!(both, direct, "the overlap, by the list and directly");
                 let (closed, symmetric, groups) = partner_groups(&f.reads, |y| y);
                 let either = f.reads.len() as u64 + smooth - both as u64;
                 println!("| {} | {level} | {t} | {n} | {} | {smooth} | {both} | {either} | {} | {closed} | {symmetric} |", code.name(), f.reads.len(), groups_text(&groups));
 
                 // Negative controls: each breaks one part of a criterion.
-                let verdict = |a: u64, b: u64| if a == b { format!("{a} → {b}, WITHOUT POWER") } else { format!("{a} → {b}") };
+                let verdict = |a: u64, b: u64| {
+                    if a == b {
+                        format!("{a} → {b}, WITHOUT POWER")
+                    } else {
+                        format!("{a} → {b}")
+                    }
+                };
                 let at = |t: u32| hist[t as usize..].iter().sum::<u64>();
                 // `popcount(x ⊕ π x)` is even for a permutation `π`, so every smoothness is even
                 // and the threshold 87 counts what 88 does; 86 is the nearest that can differ.
                 let odd: u64 = hist.iter().skip(1).step_by(2).sum();
-                let with_own = f.reads.keys().chain(f.own.iter()).collect::<BTreeSet<_>>().len() as u64;
+                let with_own = f
+                    .reads
+                    .keys()
+                    .chain(f.own.iter())
+                    .collect::<BTreeSet<_>>()
+                    .len() as u64;
                 let wrong = shift_fails(code, mask(member(n ^ 1)), &shifts, &lay, t);
                 let wrong_text = if wrong.reads.keys().eq(f.reads.keys()) {
                     "same set, WITHOUT POWER".to_string()
                 } else {
-                    format!("{} IDs, {} shared", wrong.reads.len(), wrong.reads.keys().filter(|x| f.reads.contains_key(x)).count())
+                    format!(
+                        "{} IDs, {} shared",
+                        wrong.reads.len(),
+                        wrong
+                            .reads
+                            .keys()
+                            .filter(|x| f.reads.contains_key(x))
+                            .count()
+                    )
                 };
                 let mut per: BTreeMap<(usize, usize), usize> = BTreeMap::new();
                 for ys in f.reads.values() {
-                    for s in ys.iter().map(|&(dx, dy, _)| (dx, dy)).collect::<BTreeSet<_>>() {
+                    for s in ys
+                        .iter()
+                        .map(|&(dx, dy, _)| (dx, dy))
+                        .collect::<BTreeSet<_>>()
+                    {
                         *per.entry(s).or_insert(0) += 1;
                     }
                 }
-                let top = per.iter().max_by_key(|&(s, c)| (*c, std::cmp::Reverse(*s))).map(|(s, _)| *s);
-                let without_top = f.reads.values().filter(|ys| ys.iter().any(|&(dx, dy, _)| Some((dx, dy)) != top)).count() as u64;
+                let top = per
+                    .iter()
+                    .max_by_key(|&(s, c)| (*c, std::cmp::Reverse(*s)))
+                    .map(|(s, _)| *s);
+                let without_top = f
+                    .reads
+                    .values()
+                    .filter(|ys| ys.iter().any(|&(dx, dy, _)| Some((dx, dy)) != top))
+                    .count() as u64;
                 let (broken_closed, _, _) = partner_groups(&f.reads, |y| y ^ 1);
                 controls.push(format!(
                     "| {} | {t} | {n} | {} ({odd} odd values) | {} | {} | {wrong_text} | {} | {} |",
@@ -749,8 +990,17 @@ fn structural(members: &[usize], threads: usize) {
                     verdict(smooth, at(T - 1)),
                     verdict(smooth, at(T - 2)),
                     verdict(f.reads.len() as u64, with_own),
-                    top.map_or("none, WITHOUT POWER".into(), |(dx, dy)| format!("({dx}, {dy}): {}", verdict(f.reads.len() as u64, without_top))),
-                    if f.reads.is_empty() { "no failures, WITHOUT POWER".to_string() } else if broken_closed { "closed, WITHOUT POWER".into() } else { "not closed".into() },
+                    top.map_or("none, WITHOUT POWER".into(), |(dx, dy)| format!(
+                        "({dx}, {dy}): {}",
+                        verdict(f.reads.len() as u64, without_top)
+                    )),
+                    if f.reads.is_empty() {
+                        "no failures, WITHOUT POWER".to_string()
+                    } else if broken_closed {
+                        "closed, WITHOUT POWER".into()
+                    } else {
+                        "not closed".into()
+                    },
                 ));
             }
         }
@@ -761,7 +1011,10 @@ fn structural(members: &[usize], threads: usize) {
     for c in controls {
         println!("{c}");
     }
-    eprintln!("{:.0} s on {threads} threads", start.elapsed().as_secs_f64());
+    eprintln!(
+        "{:.0} s on {threads} threads",
+        start.elapsed().as_secs_f64()
+    );
 }
 
 fn median(mut v: Vec<u64>) -> u64 {
@@ -773,7 +1026,8 @@ fn median(mut v: Vec<u64>) -> u64 {
 fn shifts(max_r: usize, threads: usize, members: &[usize]) {
     let codes = [Code::Parity, Code::Plain];
     let maps: Vec<Vec<Moved>> = codes.iter().map(|&c| moved_maps(c)).collect();
-    let layers: Vec<Vec<Vec<(u64, u32)>>> = codes.iter().map(|&c| layers(c, max_r.max(2))).collect();
+    let layers: Vec<Vec<Vec<(u64, u32)>>> =
+        codes.iter().map(|&c| layers(c, max_r.max(2))).collect();
     println!("# Moved marks read as another packet: whole-chip maps, all 2³² IDs\n");
     println!("Rank of `A_σ` (32 at most) over the maps, as rank: maps.\n");
     println!("| Code | 63 shifts | 448 maps with a turn or mirror |\n|---|---|---|");
@@ -783,7 +1037,10 @@ fn shifts(max_r: usize, threads: usize, members: &[usize]) {
             for m in maps[ci].iter().filter(|m| (m.sym == 0) == shift) {
                 *h.entry(m.span.rank()).or_insert(0) += 1;
             }
-            h.iter().map(|(r, n)| format!("{r}: {n}")).collect::<Vec<_>>().join(", ")
+            h.iter()
+                .map(|(r, n)| format!("{r}: {n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
         };
         println!("| {} | {} | {} |", code.name(), hist(true), hist(false));
     }
@@ -808,9 +1065,22 @@ fn shifts(max_r: usize, threads: usize, members: &[usize]) {
     for mv in maps[0].iter().filter(|m| m.sym == 0) {
         let mut n = [0u64; 3];
         for r in 0..=2 {
-            moved_reads(Code::Parity, mask(member(0)), &[mv], &layers[0][r], |_, _, _, other| n[r] += u64::from(other));
+            moved_reads(
+                Code::Parity,
+                mask(member(0)),
+                &[mv],
+                &layers[0][r],
+                |_, _, _, other| n[r] += u64::from(other),
+            );
         }
-        println!("| ({}, {}) | {} | {} | {} |", mv.dx, mv.dy, mv.span.rank(), n[0], n[0] + n[1] + n[2]);
+        println!(
+            "| ({}, {}) | {} | {} | {} |",
+            mv.dx,
+            mv.dy,
+            mv.span.rank(),
+            n[0],
+            n[0] + n[1] + n[2]
+        );
     }
     if max_r > 2 {
         return shifts_far(max_r, threads, members, &codes, &maps, &layers);
@@ -839,45 +1109,93 @@ fn shifts(max_r: usize, threads: usize, members: &[usize]) {
         }
         counts
     });
-    println!("\n## Every family member, parity code, `r ≤ 2` ({:.0} s on {threads} threads)\n", start.elapsed().as_secs_f64());
+    println!(
+        "\n## Every family member, parity code, `r ≤ 2` ({:.0} s on {threads} threads)\n",
+        start.elapsed().as_secs_f64()
+    );
     println!("IDs with some map reading their mark within `r` bits of another ID's packet (own: of their own packet).\n");
     println!("| Members | Maps | r ≤ 0 | r ≤ 1 | r ≤ 2 | own, r ≤ 2 |\n|---|---|---|---|---|---|");
-    for (name, sel) in [("member 0", vec![0usize]), ("member 11", vec![11]), ("member 38", vec![38]), ("all 256: min / median / max", (0..256).collect())] {
+    for (name, sel) in [
+        ("member 0", vec![0usize]),
+        ("member 11", vec![11]),
+        ("member 38", vec![38]),
+        ("all 256: min / median / max", (0..256).collect()),
+    ] {
         for (mi, maps_name) in [(0usize, "63 shifts"), (2, "511 maps")] {
             let col = |i: usize, r: usize| -> String {
                 let v: Vec<u64> = sel.iter().map(|&n| rows[n][i][r]).collect();
                 if v.len() == 1 {
                     v[0].to_string()
                 } else {
-                    format!("{} / {} / {}", v.iter().min().unwrap(), median(v.clone()), v.iter().max().unwrap())
+                    format!(
+                        "{} / {} / {}",
+                        v.iter().min().unwrap(),
+                        median(v.clone()),
+                        v.iter().max().unwrap()
+                    )
                 }
             };
-            println!("| {name} | {maps_name} | {} | {} | {} | {} |", col(mi, 0), col(mi, 1), col(mi, 2), col(mi + 1, 2));
+            println!(
+                "| {name} | {maps_name} | {} | {} | {} | {} |",
+                col(mi, 0),
+                col(mi, 1),
+                col(mi, 2),
+                col(mi + 1, 2)
+            );
         }
     }
     let by = |i: usize, r: usize| -> String {
         let mut v: Vec<(u64, usize)> = rows.iter().enumerate().map(|(n, c)| (c[i][r], n)).collect();
         v.sort_unstable_by(|a, b| b.cmp(a));
-        v.iter().take(5).map(|(c, n)| format!("{n} ({c})")).collect::<Vec<_>>().join(", ")
+        v.iter()
+            .take(5)
+            .map(|(c, n)| format!("{n} ({c})"))
+            .collect::<Vec<_>>()
+            .join(", ")
     };
-    println!("\nMost IDs, shifts, r ≤ 0: {}. r ≤ 2: {}.", by(0, 0), by(0, 2));
-    println!("Most IDs, 511 maps, r ≤ 0: {}. r ≤ 2: {}.", by(2, 0), by(2, 2));
+    println!(
+        "\nMost IDs, shifts, r ≤ 0: {}. r ≤ 2: {}.",
+        by(0, 0),
+        by(0, 2)
+    );
+    println!(
+        "Most IDs, 511 maps, r ≤ 0: {}. r ≤ 2: {}.",
+        by(2, 0),
+        by(2, 2)
+    );
 
     shifts_far(max_r, threads, members, &codes, &maps, &layers);
 }
 
 /// `members`, both codes, every radius up to `max_r`, in one set of all IDs.
-fn shifts_far(max_r: usize, threads: usize, members: &[usize], codes: &[Code], maps: &[Vec<Moved>], layers: &[Vec<Vec<(u64, u32)>>]) {
+fn shifts_far(
+    max_r: usize,
+    threads: usize,
+    members: &[usize],
+    codes: &[Code],
+    maps: &[Vec<Moved>],
+    layers: &[Vec<Vec<(u64, u32)>>],
+) {
     let set = IdSet::new();
     for (ci, code) in codes.iter().enumerate() {
         println!("\n## Code {}, `r ≤ {max_r}`\n", code.name());
-        println!("| Member | Maps | {} | own, r ≤ {max_r} | Time |\n|---|---|{}---|---|", (0..=max_r).map(|r| format!("r ≤ {r}")).collect::<Vec<_>>().join(" | "), "---|".repeat(max_r + 1));
+        println!(
+            "| Member | Maps | {} | own, r ≤ {max_r} | Time |\n|---|---|{}---|---|",
+            (0..=max_r)
+                .map(|r| format!("r ≤ {r}"))
+                .collect::<Vec<_>>()
+                .join(" | "),
+            "---|".repeat(max_r + 1)
+        );
         for &n in members {
             let g = mask(member(n));
             for (shift_only, maps_name) in [(true, "63 shifts"), (false, "511 maps")] {
                 let start = Instant::now();
                 set.clear();
-                let sel: Vec<&Moved> = maps[ci].iter().filter(|m| !shift_only || m.sym == 0).collect();
+                let sel: Vec<&Moved> = maps[ci]
+                    .iter()
+                    .filter(|m| !shift_only || m.sym == 0)
+                    .collect();
                 let chunk = sel.len().div_ceil(threads.max(1));
                 let mut counts = Vec::new();
                 let own = std::sync::Mutex::new(BTreeSet::new());
@@ -888,7 +1206,13 @@ fn shifts_far(max_r: usize, threads: usize, members: &[usize], codes: &[Code], m
                             let (set, own) = (&set, &own);
                             sc.spawn(move || {
                                 let mut mine = Vec::new();
-                                moved_reads(*code, g, part, layer, |_, x, _, other| if other { set.insert(x) } else { mine.push(x) });
+                                moved_reads(*code, g, part, layer, |_, x, _, other| {
+                                    if other {
+                                        set.insert(x)
+                                    } else {
+                                        mine.push(x)
+                                    }
+                                });
                                 own.lock().unwrap().extend(mine);
                             });
                         }
@@ -897,7 +1221,11 @@ fn shifts_far(max_r: usize, threads: usize, members: &[usize], codes: &[Code], m
                 }
                 println!(
                     "| {n} | {maps_name} | {} | {} | {:.0} s |",
-                    counts.iter().map(u64::to_string).collect::<Vec<_>>().join(" | "),
+                    counts
+                        .iter()
+                        .map(u64::to_string)
+                        .collect::<Vec<_>>()
+                        .join(" | "),
                     own.lock().unwrap().len(),
                     start.elapsed().as_secs_f64()
                 );
@@ -943,17 +1271,29 @@ fn sample_flags(g: u64, id: u32, ball: &HashMap<u32, u64>, cols: &[u32; 64]) -> 
             }
             let free = weak.count_ones() - rank;
             let big = basis.reduce(s0);
-            let mut rs: Vec<u32> = (0..64).filter(|&k| bit(weak, k) == 0).map(|k| basis.reduce(cols[k])).collect();
+            let mut rs: Vec<u32> = (0..64)
+                .filter(|&k| bit(weak, k) == 0)
+                .map(|k| basis.reduce(cols[k]))
+                .collect();
             rs.sort_unstable();
-            let count = |v: u32| (rs.partition_point(|&x| x <= v) - rs.partition_point(|&x| x < v)) as u64;
+            let count =
+                |v: u32| (rs.partition_point(|&x| x <= v) - rs.partition_point(|&x| x < v)) as u64;
             let c0 = u64::from(big == 0);
             let c1 = count(big);
-            let c2 = (rs.iter().map(|&a| count(a ^ big)).sum::<u64>() - if big == 0 { rs.len() as u64 } else { 0 }) / 2;
+            let c2 = (rs.iter().map(|&a| count(a ^ big)).sum::<u64>()
+                - if big == 0 { rs.len() as u64 } else { 0 })
+                / 2;
             let d_own = ((own ^ w) & !weak).count_ones() as usize;
             let mut cum = 0;
             for (r, c) in [c0, c1, c2].into_iter().enumerate() {
                 cum += c;
-                let packets = if cum == 0 { 0 } else if free >= 1 { 2 } else { cum };
+                let packets = if cum == 0 {
+                    0
+                } else if free >= 1 {
+                    2
+                } else {
+                    cum
+                };
                 if packets > u64::from(d_own <= r) {
                     flags |= flag(sub, 1, r);
                 }
@@ -966,8 +1306,16 @@ fn sample_flags(g: u64, id: u32, ball: &HashMap<u32, u64>, cols: &[u32; 64]) -> 
 fn shift_sample(n: usize, seed: u32, threads: usize, members: &[usize], hits: bool) {
     let mut listed: Vec<(usize, u32)> = Vec::new();
     let cols = columns();
-    let ball: HashMap<u32, u64> = layers(Code::Parity, 2).into_iter().flatten().map(|(e, s)| (s, e)).collect();
-    assert_eq!(ball.len(), 2081, "patterns of weight ≤ 2 have distinct syndromes");
+    let ball: HashMap<u32, u64> = layers(Code::Parity, 2)
+        .into_iter()
+        .flatten()
+        .map(|(e, s)| (s, e))
+        .collect();
+    assert_eq!(
+        ball.len(),
+        2081,
+        "patterns of weight ≤ 2 have distinct syndromes"
+    );
     let ids: Vec<u32> = stream(seed).take(n).collect();
     println!("# Phases of `c = 4` read within `r` bits of another packet: {n} IDs from the xorshift32 stream of `{seed:#010x}`\n");
     let fair = |r: usize, phases: f64| phases * [1.0, 65.0, 2081.0][r] / 4_294_967_296.0;
@@ -979,7 +1327,12 @@ fn shift_sample(n: usize, seed: u32, threads: usize, members: &[usize], hits: bo
         let flags = par_map(&ids, threads, |id| sample_flags(g, id, &ball, &cols));
         let secs = start.elapsed().as_secs_f64();
         if hits {
-            listed.extend(ids.iter().zip(&flags).filter(|&(_, &f)| f & flag(1, 0, 2) != 0).map(|(&id, _)| (m, id)));
+            listed.extend(
+                ids.iter()
+                    .zip(&flags)
+                    .filter(|&(_, &f)| f & flag(1, 0, 2) != 0)
+                    .map(|(&id, _)| (m, id)),
+            );
         }
         for (sub, phases) in [(0usize, "whole-chip"), (1, "sub-chip"), (2, "all")] {
             for (strong, word) in [(0usize, "whole"), (1, "strong")] {
@@ -997,9 +1350,17 @@ fn shift_sample(n: usize, seed: u32, threads: usize, members: &[usize], hits: bo
                 println!("| {m} | {phases} | {word} | {} |", cells.join(" | "));
             }
         }
-        eprintln!("member {m}: {secs:.0} s, {:.2} ms of one thread per ID", secs * threads as f64 / n as f64 * 1e3);
+        eprintln!(
+            "member {m}: {secs:.0} s, {:.2} ms of one thread per ID",
+            secs * threads as f64 / n as f64 * 1e3
+        );
     }
-    println!("\nFair-coin fraction per ID (all 1,023 phases): r ≤ 0 {:.1e}, r ≤ 1 {:.1e}, r ≤ 2 {:.1e}.", fair(0, 1023.0), fair(1, 1023.0), fair(2, 1023.0));
+    println!(
+        "\nFair-coin fraction per ID (all 1,023 phases): r ≤ 0 {:.1e}, r ≤ 1 {:.1e}, r ≤ 2 {:.1e}.",
+        fair(0, 1023.0),
+        fair(1, 1023.0),
+        fair(2, 1023.0)
+    );
     if hits {
         println!("\n## Hits: sub-chip phases, whole word, r ≤ 2\n\n| Member | ID |\n|---|---|");
         for (m, id) in listed {
@@ -1032,7 +1393,9 @@ impl Lin {
         if w == 0 {
             return false;
         }
-        let at = self.0.partition_point(|&r| r.leading_zeros() < w.leading_zeros());
+        let at = self
+            .0
+            .partition_point(|&r| r.leading_zeros() < w.leading_zeros());
         self.0.insert(at, w);
         true
     }
@@ -1076,7 +1439,9 @@ fn min_distance(k: &Lin, n: usize, max_w: usize) -> Option<u32> {
     let mut best = u32::MAX;
     for e in patterns(n, max_w) {
         match t.entry(k.reduce(e)) {
-            std::collections::hash_map::Entry::Occupied(o) => best = best.min((e ^ *o.get()).count_ones()),
+            std::collections::hash_map::Entry::Occupied(o) => {
+                best = best.min((e ^ *o.get()).count_ones())
+            }
             std::collections::hash_map::Entry::Vacant(v) => {
                 v.insert(e);
             }
@@ -1088,7 +1453,9 @@ fn min_distance(k: &Lin, n: usize, max_w: usize) -> Option<u32> {
 /// The tile word of `(x + 1)^i (y + 1)^j` on the 8 × 8 torus (position `u + 8v` at bit
 /// `63 − u − 8v`): by Lucas's theorem its ones are the `(u, v)` with `u ⊆ i`, `v ⊆ j` bitwise.
 fn monomial(i: usize, j: usize) -> u64 {
-    (0..64).filter(|k| (k % 8) & !i == 0 && (k / 8) & !j == 0).fold(0, |w, k| w | 1 << (63 - k))
+    (0..64)
+        .filter(|k| (k % 8) & !i == 0 && (k / 8) & !j == 0)
+        .fold(0, |w, k| w | 1 << (63 - k))
 }
 
 /// `2^(popcount i + popcount j)`, the weight of [`monomial`] `(i, j)`.
@@ -1099,7 +1466,10 @@ fn mono_weight(i: usize, j: usize) -> u32 {
 /// The least weight of the monomials `(i', j')` with `i' ≥ i`, `j' ≥ j`: the minimum distance
 /// of the ideal generated by `a^i b^j` (section B; it is monotone, unlike [`mono_weight`]).
 fn mono_d(i: usize, j: usize) -> u32 {
-    (i..8).flat_map(|i2| (j..8).map(move |j2| mono_weight(i2, j2))).min().unwrap()
+    (i..8)
+        .flat_map(|i2| (j..8).map(move |j2| mono_weight(i2, j2)))
+        .min()
+        .unwrap()
 }
 
 /// The span of the monomials of the cells in `cells`, an ideal when `cells` is an upper set.
@@ -1125,12 +1495,21 @@ fn ideal88(gens: &[u64], maps: &[(usize, usize, usize, Perm)]) -> Lin {
 /// The fraction of uniform keys `g` for which `(I ⊕ σ) g` lies within `r` of the code `k`,
 /// exactly: `g ↦ reduce((I ⊕ σ) g)` is linear, so its value is uniform on its image `V`, and the
 /// fraction is the share of `V` taken by the cosets of weight `≤ r`.
-fn key_fail(k: &Lin, n: usize, sigma: impl Fn(u64) -> u64, low: &HashMap<u64, u32>, r: u32) -> (usize, f64) {
+fn key_fail(
+    k: &Lin,
+    n: usize,
+    sigma: impl Fn(u64) -> u64,
+    low: &HashMap<u64, u32>,
+    r: u32,
+) -> (usize, f64) {
     let mut image = Lin::new();
     for i in 0..n {
         image.insert(k.reduce((1u64 << i) ^ sigma(1 << i)));
     }
-    let hits = low.iter().filter(|&(&s, &w)| w <= r && image.reduce(s) == 0).count();
+    let hits = low
+        .iter()
+        .filter(|&(&s, &w)| w <= r && image.reduce(s) == 0)
+        .count();
     (image.dim(), hits as f64 / 2f64.powi(image.dim() as i32))
 }
 
@@ -1185,11 +1564,15 @@ fn gf64_pow(a: u8, e: usize) -> u8 {
 
 /// A binary polynomial at a point of GF(64).
 fn gf64_eval(p: u64, x: u8) -> u8 {
-    (0..64).rev().fold(0, |r, i| gf64_mul(r, x) ^ (p >> i & 1) as u8)
+    (0..64)
+        .rev()
+        .fold(0, |r, i| gf64_mul(r, x) ^ (p >> i & 1) as u8)
 }
 
 fn clmul(a: u64, b: u64) -> u64 {
-    (0..64).filter(|i| b >> i & 1 == 1).fold(0, |r, i| r ^ a << i)
+    (0..64)
+        .filter(|i| b >> i & 1 == 1)
+        .fold(0, |r, i| r ^ a << i)
 }
 
 /// The cyclotomic cosets of 2 modulo 63.
@@ -1265,18 +1648,28 @@ fn bch_bound(zeros: &[bool; 63]) -> usize {
 
 /// Positions of the 8 × 8 tile in the columns `cols`.
 fn column_mask(cols: impl Iterator<Item = usize> + Clone) -> u64 {
-    (0..8).flat_map(|v| cols.clone().map(move |u| 1u64 << (63 - u - 8 * v))).fold(0, |a, b| a | b)
+    (0..8)
+        .flat_map(|v| cols.clone().map(move |u| 1u64 << (63 - u - 8 * v)))
+        .fold(0, |a, b| a | b)
 }
 
 fn invariant(threads: usize) {
     let maps = perms();
     let shift = |dx: usize, dy: usize| &maps[dy * 8 + dx].3;
-    println!("# Shift-invariant codes on the tile, and the rank of the shifts of the packet code\n");
+    println!(
+        "# Shift-invariant codes on the tile, and the rank of the shifts of the packet code\n"
+    );
 
     // A. Why the horizontal shifts have low rank.
     println!("## A. Ranks of `A_σ` and the columns that wrap\n");
-    for (name, p) in [("C (CRC-16/CCITT)", 0x1_1021u64), ("G (parity, 0x13D65)", 0x1_3D65)] {
-        let f: Vec<String> = factor(p).iter().map(|f| format!("{f:#x} (deg {})", 63 - f.leading_zeros())).collect();
+    for (name, p) in [
+        ("C (CRC-16/CCITT)", 0x1_1021u64),
+        ("G (parity, 0x13D65)", 0x1_3D65),
+    ] {
+        let f: Vec<String> = factor(p)
+            .iter()
+            .map(|f| format!("{f:#x} (deg {})", 63 - f.leading_zeros()))
+            .collect();
         println!("- factors of {name}: {}", f.join(" · "));
     }
     println!("\n| Shift | rank `A_σ` | rank on cols `0..s` | kernel ⊆ by cols `0..s` | rank on cols `s..8` | kernel ⊆ by cols `s..8` |\n|---|---|---|---|---|---|");
@@ -1300,7 +1693,10 @@ fn invariant(threads: usize) {
                 sp.sort_by_key(|r| std::cmp::Reverse(r.0));
             }
         }
-        (sp.len(), kernel.iter().all(|&x| gf2::s_lin(apply(p, ell(x))) == 0))
+        (
+            sp.len(),
+            kernel.iter().all(|&x| gf2::s_lin(apply(p, ell(x))) == 0),
+        )
     };
     for (dx, dy) in (1..8).map(|s| (s, 0)).chain((1..8).map(|s| (0, s))) {
         let p = shift(dx, dy);
@@ -1333,7 +1729,10 @@ fn invariant(threads: usize) {
     stairs(0, 8, &mut [0; 8], &mut |h| {
         count += 1;
         let dim: usize = h.iter().map(|&s| 8 - s).sum();
-        let d = (0..8).flat_map(|j| (h[j]..8).map(move |i| mono_weight(i, j))).min().unwrap_or(0);
+        let d = (0..8)
+            .flat_map(|j| (h[j]..8).map(move |i| mono_weight(i, j)))
+            .min()
+            .unwrap_or(0);
         if dim > 0 {
             let e = best.entry(d).or_insert(0);
             if dim > *e {
@@ -1346,23 +1745,36 @@ fn invariant(threads: usize) {
     println!("| d (formula) | largest dim | rows `j`: first `i` | d (search, exact ≤ 8) | invariant under the 512 maps |\n|---|---|---|---|---|");
     let check_code = |k: &Lin| -> (String, bool) {
         let d = min_distance(k, 64, 4).map_or("> 8".to_string(), |d| d.to_string());
-        let inv = k.0.iter().all(|&w| maps.iter().all(|m| k.reduce(apply(&m.3, w)) == 0));
+        let inv =
+            k.0.iter()
+                .all(|&w| maps.iter().all(|m| k.reduce(apply(&m.3, w)) == 0));
         (d, inv)
     };
     for (&d, &dim) in &best {
         let h = frontier[&d];
         let k = monomial_code((0..8).flat_map(|j| (h[j]..8).map(move |i| (i, j))));
         assert_eq!(k.dim(), dim);
-        let (ds, inv) = if dim >= 8 { check_code(&k) } else { ("-".into(), true) };
+        let (ds, inv) = if dim >= 8 {
+            check_code(&k)
+        } else {
+            ("-".into(), true)
+        };
         println!("| {d} | {dim} | {h:?} | {ds} | {inv} |");
     }
     let even = monomial_code((1..8).flat_map(|j| (1..8).map(move |i| (i, j))));
     let (ds, inv) = check_code(&even);
-    println!("| even rows and columns, `(a b)` | {} | | {ds} | {inv} |", even.dim());
+    println!(
+        "| even rows and columns, `(a b)` | {} | | {ds} | {inv} |",
+        even.dim()
+    );
 
     // C. A sample of other ideals.
     println!("\n## C. A sample of ideals with 1 to 3 random generators (not exhaustive)\n");
-    let k35 = monomial_code((0..8).flat_map(|j| (0..8).map(move |i| (i, j))).filter(|&(i, j)| mono_d(i, j) >= 8));
+    let k35 = monomial_code(
+        (0..8)
+            .flat_map(|j| (0..8).map(move |i| (i, j)))
+            .filter(|&(i, j)| mono_d(i, j) >= 8),
+    );
     assert_eq!(k35.dim(), 35);
     let mut state = 0x7215_0006u64;
     let mut rnd = move || {
@@ -1377,7 +1789,12 @@ fn invariant(threads: usize) {
         // Generators: random sums of monomials of total degree at least `lo`.
         let lo = 2 + (rnd() % 7) as usize;
         let gens: Vec<u64> = (0..1 + rnd() % 3)
-            .map(|_| (0..64).filter(|c| c % 8 + c / 8 >= lo).filter(|_| rnd() & 1 == 1).fold(0, |w, c| w ^ monomial(c % 8, c / 8)))
+            .map(|_| {
+                (0..64)
+                    .filter(|c| c % 8 + c / 8 >= lo)
+                    .filter(|_| rnd() & 1 == 1)
+                    .fold(0, |w, c| w ^ monomial(c % 8, c / 8))
+            })
             .collect();
         jobs.push(gens);
     }
@@ -1392,7 +1809,11 @@ fn invariant(threads: usize) {
                     ch.iter()
                         .map(|gens| {
                             let k = ideal88(gens, maps);
-                            let d = if k.dim() >= 32 && k.dim() < 64 { min_distance(&k, 64, 4) } else { None };
+                            let d = if k.dim() >= 32 && k.dim() < 64 {
+                                min_distance(&k, 64, 4)
+                            } else {
+                                None
+                            };
                             (k.dim(), d)
                         })
                         .collect::<Vec<_>>()
@@ -1401,7 +1822,8 @@ fn invariant(threads: usize) {
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
-    let mut by_dim: std::collections::BTreeMap<usize, (usize, u32)> = std::collections::BTreeMap::new();
+    let mut by_dim: std::collections::BTreeMap<usize, (usize, u32)> =
+        std::collections::BTreeMap::new();
     for &(dim, d) in &results {
         if (32..64).contains(&dim) {
             let e = by_dim.entry(dim).or_insert((0, 0));
@@ -1415,13 +1837,22 @@ fn invariant(threads: usize) {
         println!("| {dim} | {n} | {d} |");
     }
     // The largest ideal of distance 8 in the sample, kept for section D.
-    let (bi, &(bdim, _)) = results.iter().enumerate().filter(|r| r.1 .1 == Some(8)).max_by_key(|r| (r.1 .0, std::cmp::Reverse(r.0))).expect("an ideal of distance 8");
+    let (bi, &(bdim, _)) = results
+        .iter()
+        .enumerate()
+        .filter(|r| r.1 .1 == Some(8))
+        .max_by_key(|r| (r.1 .0, std::cmp::Reverse(r.0)))
+        .expect("an ideal of distance 8");
     let kbest = ideal88(&jobs[bi], &maps);
-    let dihedral = kbest.0.iter().all(|&w| maps.iter().all(|m| kbest.reduce(apply(&m.3, w)) == 0));
+    let dihedral = kbest
+        .0
+        .iter()
+        .all(|&w| maps.iter().all(|m| kbest.reduce(apply(&m.3, w)) == 0));
     let gens: Vec<String> = jobs[bi].iter().map(|g| format!("{g:#018x}")).collect();
     println!("\nThe largest of distance 8: dim {bdim}, generated by {} (bit `63 − u − 8v` for position `(u, v)`); invariant under the 8 turns and mirrors as well: {dihedral}.", gens.join(", "));
     // The [64, 35, 8] ideal plus one more even word: does any keep distance 8?
-    let mut ext: std::collections::BTreeMap<usize, (usize, u32)> = std::collections::BTreeMap::new();
+    let mut ext: std::collections::BTreeMap<usize, (usize, u32)> =
+        std::collections::BTreeMap::new();
     for &f in &extra {
         let f = if f.count_ones() % 2 == 1 { f ^ 1 } else { f };
         let mut gens: Vec<u64> = k35.0.clone();
@@ -1452,24 +1883,52 @@ fn invariant(threads: usize) {
         keys.push(w);
     }
     let family: Vec<u64> = (0..256).map(|m| mask(member(m))).collect();
-    let k55 = monomial_code((0..8).flat_map(|j| (0..8).map(move |i| (i, j))).filter(|&(i, j)| mono_d(i, j) >= 4));
+    let k55 = monomial_code(
+        (0..8)
+            .flat_map(|j| (0..8).map(move |i| (i, j)))
+            .filter(|&(i, j)| mono_d(i, j) >= 4),
+    );
     let best_name = format!("[64, {bdim}, 8] (section C)");
-    for (name, k) in [("[64, 35, 8]", &k35), (best_name.as_str(), &kbest), ("[64, 55, 4]", &k55), ("[64, 49, 4] even rows/cols", &even)] {
+    for (name, k) in [
+        ("[64, 35, 8]", &k35),
+        (best_name.as_str(), &kbest),
+        ("[64, 55, 4]", &k55),
+        ("[64, 49, 4] even rows/cols", &even),
+    ] {
         // Code representatives of weight ≤ 4 (for coset weights in place of distances).
         let pats: &[u64] = if k.dim() > 40 { &pats4[..2081] } else { &pats4 };
         let low = low_cosets(k, pats);
         // The bound needs `σ(K) = K`; with turns and mirrors only for codes invariant under them.
-        let dihedral = k.0.iter().all(|&w| maps.iter().all(|m| k.reduce(apply(&m.3, w)) == 0));
-        for (mname, sel) in [("63 shifts", 1usize), ("511 maps", 2)].into_iter().filter(|m| dihedral || m.1 == 1) {
-            let ms: Vec<&Perm> = maps.iter().skip(1).filter(|m| sel == 2 || m.0 == 0).map(|m| &m.3).collect();
+        let dihedral =
+            k.0.iter()
+                .all(|&w| maps.iter().all(|m| k.reduce(apply(&m.3, w)) == 0));
+        for (mname, sel) in [("63 shifts", 1usize), ("511 maps", 2)]
+            .into_iter()
+            .filter(|m| dihedral || m.1 == 1)
+        {
+            let ms: Vec<&Perm> = maps
+                .iter()
+                .skip(1)
+                .filter(|m| sel == 2 || m.0 == 0)
+                .map(|m| &m.3)
+                .collect();
             for r in [2u32, 4] {
                 if k.dim() > 40 && r == 4 {
                     continue;
                 }
-                let per: Vec<(usize, f64)> = ms.iter().map(|p| key_fail(k, 64, |w| apply(p, w), &low, r)).collect();
+                let per: Vec<(usize, f64)> = ms
+                    .iter()
+                    .map(|p| key_fail(k, 64, |w| apply(p, w), &low, r))
+                    .collect();
                 let sum: f64 = per.iter().map(|p| p.1).sum();
-                let worst = per.iter().cloned().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
-                let pass = |g: &u64| ms.iter().all(|p| low.get(&k.reduce(g ^ apply(p, *g))).is_none_or(|&w| w > r));
+                let worst = per
+                    .iter()
+                    .cloned()
+                    .fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+                let pass = |g: &u64| {
+                    ms.iter()
+                        .all(|p| low.get(&k.reduce(g ^ apply(p, *g))).is_none_or(|&w| w > r))
+                };
                 let fam = family.iter().filter(|g| pass(g)).count();
                 let st = keys.iter().filter(|g| pass(g)).count();
                 println!("| {name} | {mname} | {r} | {sum:.3e} | {}, {:.3e} | {fam} / 256 | {st} / 100000 |", worst.0, worst.1);
@@ -1477,7 +1936,11 @@ fn invariant(threads: usize) {
         }
     }
     // Words of K with a period (fixed by a shift of order 2), and the orbit count bound.
-    for (name, k) in [("[64, 35, 8]", &k35), (best_name.as_str(), &kbest), ("[64, 55, 4]", &k55)] {
+    for (name, k) in [
+        ("[64, 35, 8]", &k35),
+        (best_name.as_str(), &kbest),
+        ("[64, 55, 4]", &k55),
+    ] {
         let dims: Vec<usize> = [(4, 0), (0, 4), (4, 4)]
             .iter()
             .map(|&(dx, dy)| {
@@ -1496,10 +1959,17 @@ fn invariant(threads: usize) {
     println!("\n## E. The 7 × 9 torus: cyclic codes of length 63\n");
     let cos = cosets63();
     let polys: Vec<u64> = cos.iter().map(|c| min_poly(c)).collect();
-    println!("{} cyclotomic cosets, sizes {:?}.\n", cos.len(), cos.iter().map(Vec::len).collect::<Vec<_>>());
+    println!(
+        "{} cyclotomic cosets, sizes {:?}.\n",
+        cos.len(),
+        cos.iter().map(Vec::len).collect::<Vec<_>>()
+    );
     let subsets: Vec<u32> = (0u32..1 << cos.len())
         .filter(|s| {
-            let z: usize = (0..cos.len()).filter(|i| s >> i & 1 == 1).map(|i| cos[i].len()).sum();
+            let z: usize = (0..cos.len())
+                .filter(|i| s >> i & 1 == 1)
+                .map(|i| cos[i].len())
+                .sum();
             (63 - z) >= 32 && (63 - z) <= 45
         })
         .collect();
@@ -1512,10 +1982,14 @@ fn invariant(threads: usize) {
                 sc.spawn(move || {
                     ch.iter()
                         .map(|&s| {
-                            let gen = (0..cos.len()).filter(|i| s >> i & 1 == 1).fold(1u64, |g, i| clmul(g, polys[i]));
+                            let gen = (0..cos.len())
+                                .filter(|i| s >> i & 1 == 1)
+                                .fold(1u64, |g, i| clmul(g, polys[i]));
                             let k = cyclic63(gen);
                             let mut zeros = [false; 63];
-                            (0..cos.len()).filter(|i| s >> i & 1 == 1).for_each(|i| cos[i].iter().for_each(|&j| zeros[j] = true));
+                            (0..cos.len())
+                                .filter(|i| s >> i & 1 == 1)
+                                .for_each(|i| cos[i].iter().for_each(|&j| zeros[j] = true));
                             (k.dim(), s, min_distance(&k, 63, 4), bch_bound(&zeros))
                         })
                         .collect::<Vec<_>>()
@@ -1533,20 +2007,42 @@ fn invariant(threads: usize) {
         }
         let exact = r.iter().filter_map(|r| r.2).max().unwrap_or(0);
         let big: Vec<_> = r.iter().filter(|r| r.2.is_none()).collect();
-        println!("| {dim} | {} | {exact} | {} | {} |", r.len(), big.len(), big.iter().map(|r| r.3).max().unwrap_or(0));
+        println!(
+            "| {dim} | {} | {exact} | {} | {} |",
+            r.len(),
+            big.len(),
+            big.iter().map(|r| r.3).max().unwrap_or(0)
+        );
     }
     // The BCH codes: zeros the cosets of 1, 3, 5, 7 (d ≥ 9), and also 9 (d ≥ 11).
     let coset_of = |c: usize| cos.iter().position(|v| v.contains(&c)).unwrap();
-    for (name, zs) in [("[63, 39] BCH, zeros α^1..α^8", vec![1, 3, 5, 7]), ("[63, 36] BCH, zeros α^1..α^10", vec![1, 3, 5, 7, 9])] {
+    for (name, zs) in [
+        ("[63, 39] BCH, zeros α^1..α^8", vec![1, 3, 5, 7]),
+        ("[63, 36] BCH, zeros α^1..α^10", vec![1, 3, 5, 7, 9]),
+    ] {
         let gen = zs.iter().fold(1u64, |g, &c| clmul(g, polys[coset_of(c)]));
         let k = cyclic63(gen);
         let d5 = min_distance(&k, 63, 5);
-        let neg = zs.iter().all(|&c| zs.iter().any(|&c2| cos[coset_of(c2)].contains(&((63 - c) % 63))));
+        let neg = zs.iter().all(|&c| {
+            zs.iter()
+                .any(|&c2| cos[coset_of(c2)].contains(&((63 - c) % 63)))
+        });
         let low = low_cosets(&k, &patterns(63, 2));
         let shifts63: Vec<usize> = (1..63).collect();
-        let per: Vec<(usize, f64)> = shifts63.iter().map(|&r| key_fail(&k, 63, |w| rot63(w, r), &low, 2)).collect();
+        let per: Vec<(usize, f64)> = shifts63
+            .iter()
+            .map(|&r| key_fail(&k, 63, |w| rot63(w, r), &low, 2))
+            .collect();
         let sum: f64 = per.iter().map(|p| p.1).sum();
-        let fam = family.iter().filter(|&&g| shifts63.iter().all(|&r| low.get(&k.reduce((g >> 1) ^ rot63(g >> 1, r))).is_none_or(|&w| w > 2))).count();
+        let fam = family
+            .iter()
+            .filter(|&&g| {
+                shifts63.iter().all(|&r| {
+                    low.get(&k.reduce((g >> 1) ^ rot63(g >> 1, r)))
+                        .is_none_or(|&w| w > 2)
+                })
+            })
+            .count();
         println!(
             "\n{name}: dim {}, d {} (search to 10), zero set closed under negation (half-turn and mirror invariant): {neg}; keys within 2 of K under some shift: Σ exact {sum:.2e}; family members (first 63 chips) passing all 62 shifts: {fam} / 256",
             k.dim(),
@@ -1555,7 +2051,9 @@ fn invariant(threads: usize) {
     }
     // The shift-recovering encoding of the 2009 construction on [63, 39, 9]: c = gen (q m + 1),
     // q the minimal polynomial of β = α^11, so c(β) / gen(β) = 1 and a shift x^r gives β^r.
-    let gen = [1, 3, 5, 7].iter().fold(1u64, |g, &c| clmul(g, polys[coset_of(c)]));
+    let gen = [1, 3, 5, 7]
+        .iter()
+        .fold(1u64, |g, &c| clmul(g, polys[coset_of(c)]));
     let q = polys[coset_of(11)];
     let beta = gf64_pow(2, 11);
     let gb = gf64_eval(gen, beta);
@@ -1568,14 +2066,15 @@ fn invariant(threads: usize) {
         assert!(c <= M63);
         let w = rot63(c, r);
         let v = gf64_eval(w, beta);
-        let found = (0..63).find(|&s| gf64_mul(gf64_pow(beta, s), gb) == v).unwrap();
+        let found = (0..63)
+            .find(|&s| gf64_mul(gf64_pow(beta, s), gb) == v)
+            .unwrap();
         if found == r && rot63(w, 63 - found) == c {
             ok += 1;
         }
     }
     println!("\nShift recovery (2009 form) on [63, 39, 9] with 33 message bits: {ok} of 10000 random (message, shift) pairs recovered the shift and the word.");
 }
-
 
 // Conflict graphs between IDs at whole-chip maps, over all 2³² IDs without visiting them:
 // `rakkan-phases conflicts`, `stream-bounds` and `conflict-controls`, the research commands of
@@ -1606,11 +2105,18 @@ fn conflict_maps<'a>(maps: &[&'a Moved], g: u64) -> Vec<ConflictMap<'a>> {
     let index: HashMap<Perm, usize> = maps.iter().enumerate().map(|(i, m)| (m.perm, i)).collect();
     maps.iter()
         .map(|&mv| {
-            let col: Vec<u32> = (0..32).map(|j| idbits(apply(&mv.perm, ell(1 << j)))).collect();
-            let lin = |x: u32| (0..32).filter(|j| x >> j & 1 == 1).fold(0, |a, j| a ^ col[j]);
+            let col: Vec<u32> = (0..32)
+                .map(|j| idbits(apply(&mv.perm, ell(1 << j))))
+                .collect();
+            let lin = |x: u32| {
+                (0..32)
+                    .filter(|j| x >> j & 1 == 1)
+                    .fold(0, |a, j| a ^ col[j])
+            };
             let kernel = combinations(&mv.span.kernel);
             let kernel_y = kernel.iter().map(|&k| lin(k)).collect();
-            let by_byte = core::array::from_fn(|b| core::array::from_fn(|v| lin((v as u32) << (8 * b))));
+            let by_byte =
+                core::array::from_fn(|b| core::array::from_fn(|v| lin((v as u32) << (8 * b))));
             let m0 = p0 ^ g;
             let mut inv = [0usize; 64];
             for k in 0..64 {
@@ -1618,7 +2124,15 @@ fn conflict_maps<'a>(maps: &[&'a Moved], g: u64) -> Vec<ConflictMap<'a>> {
             }
             // usize::MAX: the set is not closed under inverses (negative control NC2).
             let inverse = index.get(&inv).copied().unwrap_or(usize::MAX);
-            ConflictMap { mv, kernel, kernel_y, by_byte, c: syn_lin(apply(&mv.perm, m0) ^ m0, Code::Parity), k: idbits(apply(&mv.perm, m0) ^ g), inverse }
+            ConflictMap {
+                mv,
+                kernel,
+                kernel_y,
+                by_byte,
+                c: syn_lin(apply(&mv.perm, m0) ^ m0, Code::Parity),
+                k: idbits(apply(&mv.perm, m0) ^ g),
+                inverse,
+            }
         })
         .collect()
 }
@@ -1635,7 +2149,14 @@ fn map_set<'a>(maps: &'a [Moved], set: &str) -> Vec<&'a Moved> {
 /// Calls `f(pattern, its linear syndrome)` for every pattern of weight `w` whose first set
 /// position is `first` (for `w = 0`: the zero pattern, when `first` is 0).
 fn each_pattern(cols: &[u32; 64], w: usize, first: usize, f: &mut impl FnMut(u64, u32)) {
-    fn rec(cols: &[u32; 64], from: usize, left: usize, e: u64, s: u32, f: &mut impl FnMut(u64, u32)) {
+    fn rec(
+        cols: &[u32; 64],
+        from: usize,
+        left: usize,
+        e: u64,
+        s: u32,
+        f: &mut impl FnMut(u64, u32),
+    ) {
         if left == 0 {
             return f(e, s);
         }
@@ -1664,19 +2185,32 @@ fn enumerate<S: Send>(
     f: impl Fn(&mut S, usize, u32, u32, u64) + Sync,
 ) -> Vec<S> {
     let cols: [u32; 64] = core::array::from_fn(|k| syn_lin(1 << (63 - k), Code::Parity));
-    let tasks: Vec<(usize, usize, usize)> =
-        sel.iter().flat_map(|&m| weights.iter().flat_map(move |&w| (0..if w == 0 { 1 } else { 64 }).map(move |first| (m, w, first)))).collect();
+    let tasks: Vec<(usize, usize, usize)> = sel
+        .iter()
+        .flat_map(|&m| {
+            weights.iter().flat_map(move |&w| {
+                (0..if w == 0 { 1 } else { 64 }).map(move |first| (m, w, first))
+            })
+        })
+        .collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|sc| {
         let hs: Vec<_> = (0..threads.max(1))
             .map(|_| {
                 sc.spawn(|| {
                     let mut st = init();
-                    while let Some(&(m, w, first)) = tasks.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    while let Some(&(m, w, first)) = tasks.get(next.fetch_add(1, Ordering::Relaxed))
+                    {
                         let c = &cm[m];
                         each_pattern(&cols, w, first, &mut |e, se| {
                             if let Some(x0) = c.mv.span.solve(c.c ^ se) {
-                                let y0 = c.by_byte.iter().enumerate().fold(c.k ^ (e >> 16) as u32, |a, (b, t)| a ^ t[(x0 >> (8 * b) & 255) as usize]);
+                                let y0 = c
+                                    .by_byte
+                                    .iter()
+                                    .enumerate()
+                                    .fold(c.k ^ (e >> 16) as u32, |a, (b, t)| {
+                                        a ^ t[(x0 >> (8 * b) & 255) as usize]
+                                    });
                                 for (&kx, &ky) in c.kernel.iter().zip(&c.kernel_y) {
                                     f(&mut st, m, x0 ^ kx, y0 ^ ky, e);
                                 }
@@ -1695,7 +2229,10 @@ fn enumerate<S: Send>(
 /// directly: it must be the packet of `y`.
 fn check_read(c: &ConflictMap, g: u64, x: u32, y: u32, e: u64) {
     let read = apply(&c.mv.perm, packet(x) ^ g) ^ g ^ e;
-    assert!(syndrome(read, Code::Parity) == 0 && (read >> 16) as u32 == y, "the algebra of conflicts: x {x} y {y} e {e:#x}");
+    assert!(
+        syndrome(read, Code::Parity) == 0 && (read >> 16) as u32 == y,
+        "the algebra of conflicts: x {x} y {y} e {e:#x}"
+    );
 }
 
 /// The undirected edge `{x, y}` as one number, the smaller ID high.
@@ -1777,7 +2314,11 @@ fn canonical(k: usize, edges: &[(usize, usize)]) -> u64 {
     // Heap's algorithm over the k! relabellings.
     let mut c = vec![0usize; k];
     let mut i = 0;
-    let eval = |p: &[usize]| edges.iter().fold(0u64, |a, &(u, v)| a | 1 << pair(p[u], p[v]));
+    let eval = |p: &[usize]| {
+        edges
+            .iter()
+            .fold(0u64, |a, &(u, v)| a | 1 << pair(p[u], p[v]))
+    };
     let mut best = eval(&perm);
     while i < k {
         if c[i] < i {
@@ -1822,7 +2363,10 @@ struct Analysis {
 }
 
 fn analyse(edges: &[u64], keep_removed: bool) -> Analysis {
-    let mut a = Analysis { edges: edges.len() as u64, ..Analysis::default() };
+    let mut a = Analysis {
+        edges: edges.len() as u64,
+        ..Analysis::default()
+    };
     let (mut once, mut twice) = (Bits::new(), Bits::new());
     for &e in edges {
         for v in [(e >> 32) as u32, e as u32] {
@@ -1848,7 +2392,10 @@ fn analyse(edges: &[u64], keep_removed: bool) -> Analysis {
         }
     }
     drop((once, twice));
-    let mut verts: Vec<u32> = rest.iter().flat_map(|&e| [(e >> 32) as u32, e as u32]).collect();
+    let mut verts: Vec<u32> = rest
+        .iter()
+        .flat_map(|&e| [(e >> 32) as u32, e as u32])
+        .collect();
     verts.sort_unstable();
     verts.dedup();
     a.non_isolated = 2 * pairs + verts.len() as u64;
@@ -1878,23 +2425,39 @@ fn analyse(edges: &[u64], keep_removed: bool) -> Analysis {
         parent[i as usize] = j;
     }
     drop(matched);
-    let mut by_root: Vec<(u32, u32)> = (0..rest.len()).map(|i| (root(&mut parent, idx((rest[i] >> 32) as u32)), i as u32)).collect();
+    let mut by_root: Vec<(u32, u32)> = (0..rest.len())
+        .map(|i| (root(&mut parent, idx((rest[i] >> 32) as u32)), i as u32))
+        .collect();
     drop(parent);
     by_root.sort_unstable();
     for group in by_root.chunk_by(|a, b| a.0 == b.0) {
         let group: Vec<u64> = group.iter().map(|&(_, i)| rest[i as usize]).collect();
-        let mut ids: Vec<u32> = group.iter().flat_map(|&e| [(e >> 32) as u32, e as u32]).collect();
+        let mut ids: Vec<u32> = group
+            .iter()
+            .flat_map(|&e| [(e >> 32) as u32, e as u32])
+            .collect();
         ids.sort_unstable();
         ids.dedup();
         let k = ids.len();
-        let local: Vec<(usize, usize)> = group.iter().map(|&e| (ids.binary_search(&((e >> 32) as u32)).unwrap(), ids.binary_search(&(e as u32)).unwrap())).collect();
+        let local: Vec<(usize, usize)> = group
+            .iter()
+            .map(|&e| {
+                (
+                    ids.binary_search(&((e >> 32) as u32)).unwrap(),
+                    ids.binary_search(&(e as u32)).unwrap(),
+                )
+            })
+            .collect();
         *a.sizes.entry(k).or_insert(0) += 1;
         if k >= 4 {
             a.largest.push(ids.clone());
             a.largest.sort_by_key(|c| std::cmp::Reverse(c.len()));
             a.largest.truncate(3);
         }
-        assert!(k <= 64, "a component of {k} IDs: beyond the exact solver of this tool");
+        assert!(
+            k <= 64,
+            "a component of {k} IDs: beyond the exact solver of this tool"
+        );
         let mut adj = vec![0u64; k];
         for &(u, v) in &local {
             adj[u] |= 1 << v;
@@ -1904,10 +2467,14 @@ fn analyse(edges: &[u64], keep_removed: bool) -> Analysis {
         let alpha = best.count_ones();
         a.deficiency += (k as u32 - alpha) as u64;
         if keep_removed {
-            a.removed.extend((0..k).filter(|&v| best >> v & 1 == 0).map(|v| ids[v]));
+            a.removed
+                .extend((0..k).filter(|&v| best >> v & 1 == 0).map(|v| ids[v]));
         }
         if k <= 8 {
-            let entry = a.classes.entry((k, canonical(k, &local))).or_insert((0, alpha, local));
+            let entry = a
+                .classes
+                .entry((k, canonical(k, &local)))
+                .or_insert((0, alpha, local));
             assert_eq!(entry.1, alpha, "isomorphic components with different α");
             entry.0 += 1;
         } else {
@@ -1921,12 +2488,18 @@ fn analyse(edges: &[u64], keep_removed: bool) -> Analysis {
 /// (negative control NC5).
 fn relabel(edges: &mut [u64]) {
     let h = |x: u32| (x ^ 0x5bd1_e995).wrapping_mul(0x2c1b_3c6d).rotate_left(13) ^ 0x7215_0009;
-    edges.iter_mut().for_each(|e| *e = edge_key(h((*e >> 32) as u32), h(*e as u32)));
+    edges
+        .iter_mut()
+        .for_each(|e| *e = edge_key(h((*e >> 32) as u32), h(*e as u32)));
     edges.sort_unstable();
 }
 
 fn sizes_text(sizes: &BTreeMap<usize, u64>) -> String {
-    sizes.iter().map(|(k, n)| format!("{k}: {n}")).collect::<Vec<_>>().join(", ")
+    sizes
+        .iter()
+        .map(|(k, n)| format!("{k}: {n}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The floor of `log₂(2³² − d)`.
@@ -1943,10 +2516,28 @@ fn write_classes(path: &std::path::Path, a: &Analysis) {
         writeln!(f, "k 2 count {n} alpha 1 edges 0-1").unwrap();
     }
     for ((k, _), (n, alpha, local)) in &a.classes {
-        writeln!(f, "k {k} count {n} alpha {alpha} edges {}", local.iter().map(|(u, v)| format!("{u}-{v}")).collect::<Vec<_>>().join(" ")).unwrap();
+        writeln!(
+            f,
+            "k {k} count {n} alpha {alpha} edges {}",
+            local
+                .iter()
+                .map(|(u, v)| format!("{u}-{v}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
+        .unwrap();
     }
     for (k, alpha, local) in &a.large {
-        writeln!(f, "k {k} count 1 alpha {alpha} edges {}", local.iter().map(|(u, v)| format!("{u}-{v}")).collect::<Vec<_>>().join(" ")).unwrap();
+        writeln!(
+            f,
+            "k {k} count 1 alpha {alpha} edges {}",
+            local
+                .iter()
+                .map(|(u, v)| format!("{u}-{v}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
+        .unwrap();
     }
 }
 
@@ -1955,13 +2546,27 @@ fn write_classes(path: &std::path::Path, a: &Analysis) {
 /// map keeps the arcs with `x < y`), every solution checked by its read word. Odd patterns
 /// are enumerated as well and must have no solution (NC4); their count is returned.
 fn edges_one_per_pair(cm: &[ConflictMap], g: u64, max_r: usize, threads: usize) -> (Vec<u64>, u64) {
-    assert!(cm.iter().all(|c| c.inverse != usize::MAX), "the map set is closed under inverses");
+    assert!(
+        cm.iter().all(|c| c.inverse != usize::MAX),
+        "the map set is closed under inverses"
+    );
     let sel: Vec<usize> = (0..cm.len()).filter(|&i| cm[i].inverse >= i).collect();
     let odd: Vec<usize> = (1..=max_r).step_by(2).collect();
     let even: Vec<usize> = (0..=max_r).step_by(2).collect();
-    let odd_hits: u64 = enumerate(cm, &sel, &odd, threads, || 0u64, |n, _, _, _, _| *n += 1).iter().sum();
+    let odd_hits: u64 = enumerate(cm, &sel, &odd, threads, || 0u64, |n, _, _, _, _| *n += 1)
+        .iter()
+        .sum();
     let keep = |m: usize, x: u32, y: u32| x != y && (cm[m].inverse != m || x < y);
-    let total: usize = enumerate(cm, &sel, &even, threads, || 0usize, |n, m, x, y, _| *n += usize::from(keep(m, x, y))).iter().sum();
+    let total: usize = enumerate(
+        cm,
+        &sel,
+        &even,
+        threads,
+        || 0usize,
+        |n, m, x, y, _| *n += usize::from(keep(m, x, y)),
+    )
+    .iter()
+    .sum();
     let out = std::sync::Mutex::new(Vec::with_capacity(total));
     enumerate(
         cm,
@@ -2020,14 +2625,24 @@ fn conflicts(max_r: usize, sets: &[String], members: &[usize], out: &std::path::
                 // Every map: the arcs with their weights, to check the symmetry.
                 let sel: Vec<usize> = (0..cm.len()).collect();
                 let weights: Vec<usize> = (0..=max_r).collect();
-                let parts = enumerate(&cm, &sel, &weights, o.threads, || (Vec::new(), 0u64), |st: &mut (Vec<(u32, u32, u16, u8)>, u64), m, x, y, e| {
-                    check_read(&cm[m], g, x, y, e);
-                    st.1 += 1;
-                    st.0.push((x, y, m as u16, e.count_ones() as u8));
-                });
+                let parts = enumerate(
+                    &cm,
+                    &sel,
+                    &weights,
+                    o.threads,
+                    || (Vec::new(), 0u64),
+                    |st: &mut (Vec<(u32, u32, u16, u8)>, u64), m, x, y, e| {
+                        check_read(&cm[m], g, x, y, e);
+                        st.1 += 1;
+                        st.0.push((x, y, m as u16, e.count_ones() as u8));
+                    },
+                );
                 let hits_total: u64 = parts.iter().map(|p| p.1).sum();
                 let arcs: Vec<(u32, u32, u16, u8)> = parts.into_iter().flat_map(|p| p.0).collect();
-                assert!(arcs.iter().all(|a| a.3 % 2 == 0), "NC4: a solution at an odd pattern");
+                assert!(
+                    arcs.iter().all(|a| a.3 % 2 == 0),
+                    "NC4: a solution at an odd pattern"
+                );
                 checks.push("NC4 odd 0".to_string());
                 // Symmetry: the least weight of x → y equals that of y → x.
                 let mut least: HashMap<(u32, u32), u8> = HashMap::new();
@@ -2035,27 +2650,43 @@ fn conflicts(max_r: usize, sets: &[String], members: &[usize], out: &std::path::
                     let v = least.entry((x, y)).or_insert(w);
                     *v = (*v).min(w);
                 }
-                let symmetric = least.iter().all(|(&(x, y), &w)| least.get(&(y, x)) == Some(&w));
+                let symmetric = least
+                    .iter()
+                    .all(|(&(x, y), &w)| least.get(&(y, x)) == Some(&w));
                 assert!(symmetric, "member {n} {set}: an arc without its reverse");
                 checks.push("symmetric".into());
                 for r in 0..=max_r {
-                    let mut e: Vec<u64> = least.iter().filter(|&(_, &w)| w as usize <= r).map(|(&(x, y), _)| edge_key(x, y)).collect();
+                    let mut e: Vec<u64> = least
+                        .iter()
+                        .filter(|&(_, &w)| w as usize <= r)
+                        .map(|(&(x, y), _)| edge_key(x, y))
+                        .collect();
                     e.sort_unstable();
                     e.dedup();
                     let hits = arcs.iter().filter(|a| a.3 as usize <= r).count() as u64;
-                    let own = arcs.iter().filter(|a| a.3 as usize <= r && a.0 == a.1).map(|a| a.0).collect::<BTreeSet<_>>().len() as u64;
+                    let own = arcs
+                        .iter()
+                        .filter(|a| a.3 as usize <= r && a.0 == a.1)
+                        .map(|a| a.0)
+                        .collect::<BTreeSet<_>>()
+                        .len() as u64;
                     rows.push((r, e, hits, own));
                 }
                 assert_eq!(hits_total, arcs.len() as u64);
                 // The enumeration used at larger radii gives the same edges.
                 let (pair_edges, odd) = edges_one_per_pair(&cm, g, max_r, o.threads);
                 assert_eq!(odd, 0, "NC4");
-                assert_eq!(pair_edges, rows[max_r].1, "member {n} {set}: one map per inverse pair against every map");
+                assert_eq!(
+                    pair_edges, rows[max_r].1,
+                    "member {n} {set}: one map per inverse pair against every map"
+                );
                 checks.push("one map per inverse pair: same edges".into());
                 if set == "shifts" && (n == 0 || n == 11) {
                     let mut via: HashMap<u64, BTreeSet<usize>> = HashMap::new();
                     for &(x, y, m, _) in arcs.iter().filter(|a| a.0 != a.1) {
-                        via.entry(edge_key(x, y)).or_default().insert(cm[m as usize].mv.span.rank());
+                        via.entry(edge_key(x, y))
+                            .or_default()
+                            .insert(cm[m as usize].mv.span.rank());
                     }
                     nc3.insert(n, (rows[max_r].1.clone(), via, Vec::new()));
                 }
@@ -2065,10 +2696,15 @@ fn conflicts(max_r: usize, sets: &[String], members: &[usize], out: &std::path::
                 checks.push("NC4 odd 0".into());
                 rows.push((max_r, e, 0, 0));
             }
-            let smooth_ids = o.smooth.then(|| smooth_all(g, Code::Parity, 88, o.threads).1);
+            let smooth_ids = o
+                .smooth
+                .then(|| smooth_all(g, Code::Parity, 88, o.threads).1);
             for (r, mut e, hits, own) in rows {
                 let a = analyse(&e, set == "shifts" && n == 0 && r == max_r && max_r <= 2);
-                assert!(a.matching <= a.deficiency && a.deficiency <= a.edges, "N − |E| ≤ α ≤ N − ν");
+                assert!(
+                    a.matching <= a.deficiency && a.deficiency <= a.edges,
+                    "N − |E| ≤ α ≤ N − ν"
+                );
                 let mut c = checks.clone();
                 if r == max_r && o.spot > 0 {
                     c.push(spot_check(&cm, g, &e, r, o.spot));
@@ -2080,16 +2716,32 @@ fn conflicts(max_r: usize, sets: &[String], members: &[usize], out: &std::path::
                 }
                 write_classes(&out.join(format!("classes-m{n}-{set}-r{r}.txt")), &a);
                 for c in &a.largest {
-                    notes.push(format!("- Member {n}, {set}, `r ≤ {r}`: a component of {} IDs: {}.", c.len(), c.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")));
+                    notes.push(format!(
+                        "- Member {n}, {set}, `r ≤ {r}`: a component of {} IDs: {}.",
+                        c.len(),
+                        c.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
+                    ));
                 }
                 if let Some(listed) = &smooth_ids {
                     let smooth: std::collections::HashSet<u32> = listed.iter().copied().collect();
-                    let kept: Vec<u64> = e.iter().copied().filter(|&k| !smooth.contains(&((k >> 32) as u32)) && !smooth.contains(&(k as u32))).collect();
+                    let kept: Vec<u64> = e
+                        .iter()
+                        .copied()
+                        .filter(|&k| {
+                            !smooth.contains(&((k >> 32) as u32)) && !smooth.contains(&(k as u32))
+                        })
+                        .collect();
                     let s = analyse(&kept, false);
-                    let mut ends: Vec<u32> = e.iter().flat_map(|&k| [(k >> 32) as u32, k as u32]).collect();
+                    let mut ends: Vec<u32> = e
+                        .iter()
+                        .flat_map(|&k| [(k >> 32) as u32, k as u32])
+                        .collect();
                     ends.sort_unstable();
                     ends.dedup();
-                    let both = listed.iter().filter(|x| ends.binary_search(x).is_ok()).count() as u64;
+                    let both = listed
+                        .iter()
+                        .filter(|x| ends.binary_search(x).is_ok())
+                        .count() as u64;
                     notes.push(format!(
                         "- Member {n}, {set}, `r ≤ {r}`, smoothness ≥ 88 removed ({} IDs, {both} of them non-isolated): registry `cap = α(G − smooth) = N − {}`, open `cap = N − {}`.",
                         listed.len(),
@@ -2102,7 +2754,13 @@ fn conflicts(max_r: usize, sets: &[String], members: &[usize], out: &std::path::
                 relabel(&mut e);
                 let b = analyse(&e, false);
                 drop(e);
-                assert!(b.sizes == a.sizes && b.deficiency == a.deficiency && b.non_isolated == a.non_isolated && b.edges == a.edges, "NC5: relabelling changed the components or α");
+                assert!(
+                    b.sizes == a.sizes
+                        && b.deficiency == a.deficiency
+                        && b.non_isolated == a.non_isolated
+                        && b.edges == a.edges,
+                    "NC5: relabelling changed the components or α"
+                );
                 c.push("NC5 unchanged".into());
                 println!(
                     "| {n} | {set} ({}) | {r} | {} | {} | {} | {} | {} | {} | {:.4} | `N − {}`, `N − {}` | {}, {} | {} |",
@@ -2121,13 +2779,20 @@ fn conflicts(max_r: usize, sets: &[String], members: &[usize], out: &std::path::
                     c.join("; ")
                 );
             }
-            eprintln!("member {n} {set} r ≤ {max_r}: {:.1} s", start.elapsed().as_secs_f64());
+            eprintln!(
+                "member {n} {set} r ≤ {max_r}: {:.1} s",
+                start.elapsed().as_secs_f64()
+            );
         }
     }
     if let (Some(m0), Some(m11)) = (nc3.get(&0), nc3.get(&11)) {
         // NC3 (i): member 0's maximum independent set under member 11's key.
         let removed: std::collections::HashSet<u32> = m0.2.iter().copied().collect();
-        let inside = m11.0.iter().filter(|&&k| !removed.contains(&((k >> 32) as u32)) && !removed.contains(&(k as u32))).count();
+        let inside = m11
+            .0
+            .iter()
+            .filter(|&&k| !removed.contains(&((k >> 32) as u32)) && !removed.contains(&(k as u32)))
+            .count();
         notes.push(format!(
             "- NC3 (i): member 0's maximum independent set (all IDs but {}) holds {inside} of member 11's {} edges ({:.4}).",
             removed.len(),
@@ -2138,7 +2803,11 @@ fn conflicts(max_r: usize, sets: &[String], members: &[usize], out: &std::path::
         // is found through.
         let e11: std::collections::HashSet<u64> = m11.0.iter().copied().collect();
         let shared = m0.0.iter().filter(|k| e11.contains(k)).count();
-        notes.push(format!("- NC3 (ii): `|E₀ ∩ E₁₁| / |E₀|` = {shared} / {} = {:.4}.", m0.0.len(), shared as f64 / m0.0.len() as f64));
+        notes.push(format!(
+            "- NC3 (ii): `|E₀ ∩ E₁₁| / |E₀|` = {shared} / {} = {:.4}.",
+            m0.0.len(),
+            shared as f64 / m0.0.len() as f64
+        ));
         let mut by_rank: BTreeMap<usize, (u64, u64)> = BTreeMap::new();
         for k in &m0.0 {
             for &rank in &m0.1[k] {
@@ -2168,7 +2837,8 @@ fn spot_check(cm: &[ConflictMap], g: u64, edges: &[u64], r: usize, count: usize)
             match decoder.decode(w, &z) {
                 Some((p, _)) if (p >> 16) as u32 != x => {
                     hits += 1;
-                    missing += u64::from(edges.binary_search(&edge_key(x, (p >> 16) as u32)).is_err());
+                    missing +=
+                        u64::from(edges.binary_search(&edge_key(x, (p >> 16) as u32)).is_err());
                 }
                 _ => {}
             }
@@ -2176,7 +2846,10 @@ fn spot_check(cm: &[ConflictMap], g: u64, edges: &[u64], r: usize, count: usize)
         (hits, missing)
     });
     let (hits, missing) = res.iter().fold((0, 0), |a, r| (a.0 + r.0, a.1 + r.1));
-    assert_eq!(missing, 0, "spot check: a decoded conflict missing from the edges");
+    assert_eq!(
+        missing, 0,
+        "spot check: a decoded conflict missing from the edges"
+    );
     format!("spot check {count} IDs: {hits} decoded other IDs, {missing} missing")
 }
 
@@ -2198,7 +2871,10 @@ impl AtomicBits {
         self.0[(x >> 6) as usize].fetch_and(!(1 << (x & 63)), Ordering::Relaxed);
     }
     fn count(&self) -> u64 {
-        self.0.iter().map(|w| w.load(Ordering::Relaxed).count_ones() as u64).sum()
+        self.0
+            .iter()
+            .map(|w| w.load(Ordering::Relaxed).count_ones() as u64)
+            .sum()
     }
     fn clear(&self) {
         self.0.iter().for_each(|w| w.store(0, Ordering::Relaxed));
@@ -2231,28 +2907,48 @@ fn stream_bounds(max_r: usize, set: &str, n: usize, threads: usize, budget: f64)
     let n_ids = 1u64 << 32;
     let log2 = |v: u64| (v as f64).log2();
     println!("# Streaming bounds: member {n}, {set} ({} maps, {} enumerated, one per inverse pair), `r ≤ {max_r}`\n", maps.len(), sel.len());
-    let deg: Vec<std::sync::atomic::AtomicU8> = (0..n_ids).map(|_| std::sync::atomic::AtomicU8::new(0)).collect();
-    let (alive, in_set, mark_a, mark_b) = (AtomicBits::new(), AtomicBits::new(), AtomicBits::new(), AtomicBits::new());
+    let deg: Vec<std::sync::atomic::AtomicU8> = (0..n_ids)
+        .map(|_| std::sync::atomic::AtomicU8::new(0))
+        .collect();
+    let (alive, in_set, mark_a, mark_b) = (
+        AtomicBits::new(),
+        AtomicBits::new(),
+        AtomicBits::new(),
+        AtomicBits::new(),
+    );
     let bump = |x: u32| {
-        let _ = deg[x as usize].fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1));
+        let _ = deg[x as usize]
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1));
     };
     let lap = |what: &str, t: Instant| {
         let s = t.elapsed().as_secs_f64();
-        eprintln!("{what}: {s:.0} s (total {:.0} s)", start.elapsed().as_secs_f64());
+        eprintln!(
+            "{what}: {s:.0} s (total {:.0} s)",
+            start.elapsed().as_secs_f64()
+        );
         s
     };
 
     // Pass 1: degrees with multiplicity, and the odd patterns.
     let t = Instant::now();
-    let odd_hits: u64 = enumerate(&cm, &sel, &odd, threads, || 0u64, |c, _, _, _, _| *c += 1).iter().sum();
+    let odd_hits: u64 = enumerate(&cm, &sel, &odd, threads, || 0u64, |c, _, _, _, _| *c += 1)
+        .iter()
+        .sum();
     assert_eq!(odd_hits, 0, "NC4: a solution at an odd pattern");
-    let arcs: u64 = enumerate(&cm, &sel, &even, threads, || 0u64, |c, m, x, y, _| {
-        if keep(m, x, y) {
-            *c += 1;
-            bump(x);
-            bump(y);
-        }
-    })
+    let arcs: u64 = enumerate(
+        &cm,
+        &sel,
+        &even,
+        threads,
+        || 0u64,
+        |c, m, x, y, _| {
+            if keep(m, x, y) {
+                *c += 1;
+                bump(x);
+                bump(y);
+            }
+        },
+    )
     .iter()
     .sum();
     let pass = lap("pass 1", t);
@@ -2268,7 +2964,11 @@ fn stream_bounds(max_r: usize, set: &str, n: usize, threads: usize, budget: f64)
     let non_isolated = n_ids - hist[0];
     let degree_sum: u64 = hist.iter().enumerate().map(|(d, &c)| d as u64 * c).sum();
     println!("- Pass 1: {arcs} edges found (with multiplicity), odd patterns: {odd_hits} solutions (NC4).");
-    println!("- Non-isolated IDs: {non_isolated}. Open mode `cap = N − {non_isolated}` = {} = 2^{:.3}.", n_ids - non_isolated, log2(n_ids - non_isolated));
+    println!(
+        "- Non-isolated IDs: {non_isolated}. Open mode `cap = N − {non_isolated}` = {} = 2^{:.3}.",
+        n_ids - non_isolated,
+        log2(n_ids - non_isolated)
+    );
     println!(
         "- Degrees with multiplicity (upper bounds on the degrees): mean {:.4}, largest {}, {} IDs at the cap 255. Histogram (degree: IDs): {}.",
         degree_sum as f64 / n_ids as f64,
@@ -2299,12 +2999,19 @@ fn stream_bounds(max_r: usize, set: &str, n: usize, threads: usize, budget: f64)
         if !first {
             // Degrees among the IDs in play.
             deg.iter().for_each(|d| d.store(0, Ordering::Relaxed));
-            enumerate(&cm, &sel, &even, threads, || (), |_, m, x, y, _| {
-                if keep(m, x, y) && alive.get(x) && alive.get(y) {
-                    bump(x);
-                    bump(y);
-                }
-            });
+            enumerate(
+                &cm,
+                &sel,
+                &even,
+                threads,
+                || (),
+                |_, m, x, y, _| {
+                    if keep(m, x, y) && alive.get(x) && alive.get(y) {
+                        bump(x);
+                        bump(y);
+                    }
+                },
+            );
             for x in 0..n_ids {
                 let x = x as u32;
                 if alive.get(x) && deg[x as usize].load(Ordering::Relaxed) == 0 {
@@ -2320,24 +3027,37 @@ fn stream_bounds(max_r: usize, set: &str, n: usize, threads: usize, budget: f64)
         mark_a.clear();
         mark_b.clear();
         // mark_a: taken; mark_b: removed.
-        enumerate(&cm, &sel, &even, threads, || (), |_, m, x, y, _| {
-            if keep(m, x, y) && alive.get(x) && alive.get(y) {
-                let (dx, dy) = (deg[x as usize].load(Ordering::Relaxed), deg[y as usize].load(Ordering::Relaxed));
-                if dx == 1 && dy == 1 {
-                    mark_a.set(x.min(y));
-                    mark_b.set(x.max(y));
-                } else if dx == 1 {
-                    mark_a.set(x);
-                    mark_b.set(y);
-                } else if dy == 1 {
-                    mark_a.set(y);
-                    mark_b.set(x);
+        enumerate(
+            &cm,
+            &sel,
+            &even,
+            threads,
+            || (),
+            |_, m, x, y, _| {
+                if keep(m, x, y) && alive.get(x) && alive.get(y) {
+                    let (dx, dy) = (
+                        deg[x as usize].load(Ordering::Relaxed),
+                        deg[y as usize].load(Ordering::Relaxed),
+                    );
+                    if dx == 1 && dy == 1 {
+                        mark_a.set(x.min(y));
+                        mark_b.set(x.max(y));
+                    } else if dx == 1 {
+                        mark_a.set(x);
+                        mark_b.set(y);
+                    } else if dy == 1 {
+                        mark_a.set(y);
+                        mark_b.set(x);
+                    }
                 }
-            }
-        });
+            },
+        );
         let (mut taken, mut removed) = (0u64, 0u64);
         for w in 0..1usize << 26 {
-            let (a, b) = (mark_a.0[w].load(Ordering::Relaxed), mark_b.0[w].load(Ordering::Relaxed));
+            let (a, b) = (
+                mark_a.0[w].load(Ordering::Relaxed),
+                mark_b.0[w].load(Ordering::Relaxed),
+            );
             assert_eq!(a & b, 0, "an ID both taken and removed");
             taken += a.count_ones() as u64;
             removed += b.count_ones() as u64;
@@ -2347,8 +3067,14 @@ fn stream_bounds(max_r: usize, set: &str, n: usize, threads: usize, budget: f64)
         matching += removed;
         let left = alive.count();
         let secs = t.elapsed().as_secs_f64();
-        println!("| {round} | {isolated} | {taken} | {removed} | {} | {left} |", in_set.count());
-        eprintln!("round {round}: degree pass {degree_pass:.0} s, round {secs:.0} s, total {:.0} s", start.elapsed().as_secs_f64());
+        println!(
+            "| {round} | {isolated} | {taken} | {removed} | {} | {left} |",
+            in_set.count()
+        );
+        eprintln!(
+            "round {round}: degree pass {degree_pass:.0} s, round {secs:.0} s, total {:.0} s",
+            start.elapsed().as_secs_f64()
+        );
         if left == 0 {
             break;
         }
@@ -2367,11 +3093,18 @@ fn stream_bounds(max_r: usize, set: &str, n: usize, threads: usize, budget: f64)
     // Clean-up: the IDs still in play, without the larger end of each edge among them.
     mark_a.clear();
     if left > 0 {
-        enumerate(&cm, &sel, &even, threads, || (), |_, m, x, y, _| {
-            if keep(m, x, y) && alive.get(x) && alive.get(y) {
-                mark_a.set(x.max(y));
-            }
-        });
+        enumerate(
+            &cm,
+            &sel,
+            &even,
+            threads,
+            || (),
+            |_, m, x, y, _| {
+                if keep(m, x, y) && alive.get(x) && alive.get(y) {
+                    mark_a.set(x.max(y));
+                }
+            },
+        );
     }
     let mut cleanup = 0u64;
     for w in 0..1usize << 26 {
@@ -2385,13 +3118,20 @@ fn stream_bounds(max_r: usize, set: &str, n: usize, threads: usize, budget: f64)
     // The check: every map, every read word computed directly, no edge inside the set.
     let t = Instant::now();
     let all_maps: Vec<usize> = (0..cm.len()).collect();
-    let check = enumerate(&cm, &all_maps, &even, threads, || (0u64, 0u64), |c: &mut (u64, u64), m, x, y, e| {
-        check_read(&cm[m], g, x, y, e);
-        if x != y {
-            c.0 += 1;
-            c.1 += u64::from(in_set.get(x) && in_set.get(y));
-        }
-    });
+    let check = enumerate(
+        &cm,
+        &all_maps,
+        &even,
+        threads,
+        || (0u64, 0u64),
+        |c: &mut (u64, u64), m, x, y, e| {
+            check_read(&cm[m], g, x, y, e);
+            if x != y {
+                c.0 += 1;
+                c.1 += u64::from(in_set.get(x) && in_set.get(y));
+            }
+        },
+    );
     let (arcs_all, inside) = check.iter().fold((0, 0), |a, c| (a.0 + c.0, a.1 + c.1));
     lap("check", t);
     assert_eq!(inside, 0, "an edge inside the independent set");
@@ -2405,7 +3145,10 @@ fn stream_bounds(max_r: usize, set: &str, n: usize, threads: usize, budget: f64)
     println!("- Independent set, checked: {size} IDs = 2^{:.4} ({:.4} N); `{}` 2³¹. Set bitmap SHA-256 (bit `x mod 64` of little-endian word `x / 64`): `{digest}`.", log2(size), size as f64 / n_ids as f64, if size > 1 << 31 { ">" } else { "≤" });
     println!("- Matching from the leaf removal (each removed ID with the leaf that removed it; edges checked by their read word above): ν = {matching}, so `α ≤ N − ν`.");
     println!("- Registry mode: `α ∈ [{size}, N − {matching}]` = [2^{:.4}, 2^{:.4}]; open mode `cap = N − {non_isolated}`.", log2(size), log2(n_ids - matching));
-    eprintln!("total {:.0} s on {threads} threads", start.elapsed().as_secs_f64());
+    eprintln!(
+        "total {:.0} s on {threads} threads",
+        start.elapsed().as_secs_f64()
+    );
 }
 
 /// `rakkan-phases conflict-controls`: the negative controls NC1 and NC2 of the plan's section
@@ -2415,72 +3158,165 @@ fn conflict_controls(threads: usize) {
     let shifts = map_set(&all, "shifts");
     println!("# Negative controls NC1 and NC2: member 0\n");
     // NC1: the key ignored, `d(σ(p(x)), p(y))`: the enumeration with mask 0.
-    for (name, g) in [("the key of member 0 (the relation)", mask(member(0))), ("no key (NC1: `d(σ(p(x)), p(y))`)", 0)] {
+    for (name, g) in [
+        ("the key of member 0 (the relation)", mask(member(0))),
+        ("no key (NC1: `d(σ(p(x)), p(y))`)", 0),
+    ] {
         let cm = conflict_maps(&shifts, g);
         let sel: Vec<usize> = (0..cm.len()).collect();
         let set = AtomicBits::new();
-        enumerate(&cm, &sel, &[0], threads, || (), |_, _, x, y, _| {
-            if x != y {
-                set.set(x);
-            }
-        });
-        println!("- 63 shifts, `r = 0`, {name}: {} non-isolated IDs.", set.count());
+        enumerate(
+            &cm,
+            &sel,
+            &[0],
+            threads,
+            || (),
+            |_, _, x, y, _| {
+                if x != y {
+                    set.set(x);
+                }
+            },
+        );
+        println!(
+            "- 63 shifts, `r = 0`, {name}: {} non-isolated IDs.",
+            set.count()
+        );
     }
     // NC2: the shifts with dx ∈ {1, 2, 3}, not closed under inverses.
-    let part: Vec<&Moved> = shifts.iter().copied().filter(|m| (1..=3).contains(&m.dx)).collect();
+    let part: Vec<&Moved> = shifts
+        .iter()
+        .copied()
+        .filter(|m| (1..=3).contains(&m.dx))
+        .collect();
     let cm = conflict_maps(&part, mask(member(0)));
     let sel: Vec<usize> = (0..cm.len()).collect();
     for r in [0usize, 2] {
         let weights: Vec<usize> = (0..=r).collect();
-        let arcs: BTreeSet<(u32, u32)> = enumerate(&cm, &sel, &weights, threads, Vec::new, |v: &mut Vec<(u32, u32)>, _, x, y, _| {
-            if x != y {
-                v.push((x, y));
-            }
-        })
+        let arcs: BTreeSet<(u32, u32)> = enumerate(
+            &cm,
+            &sel,
+            &weights,
+            threads,
+            Vec::new,
+            |v: &mut Vec<(u32, u32)>, _, x, y, _| {
+                if x != y {
+                    v.push((x, y));
+                }
+            },
+        )
         .into_iter()
         .flatten()
         .collect();
         let pairs: BTreeSet<u64> = arcs.iter().map(|&(x, y)| edge_key(x, y)).collect();
-        let both = pairs.iter().filter(|&&k| arcs.contains(&((k >> 32) as u32, k as u32)) && arcs.contains(&(k as u32, (k >> 32) as u32))).count();
+        let both = pairs
+            .iter()
+            .filter(|&&k| {
+                arcs.contains(&((k >> 32) as u32, k as u32))
+                    && arcs.contains(&(k as u32, (k >> 32) as u32))
+            })
+            .count();
         println!("- NC2, {} shifts with `dx ∈ {{1, 2, 3}}`, `r ≤ {r}`: {} arcs, {} pairs, {both} reciprocated, {} not reciprocated.", part.len(), arcs.len(), pairs.len(), pairs.len() - both);
     }
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let num = |i: usize| -> Option<u64> { args.get(i).map(|s| s.strip_prefix("0x").map_or_else(|| s.parse(), |h| u64::from_str_radix(h, 16)).expect("a number")) };
+    let num = |i: usize| -> Option<u64> {
+        args.get(i).map(|s| {
+            s.strip_prefix("0x")
+                .map_or_else(|| s.parse(), |h| u64::from_str_radix(h, 16))
+                .expect("a number")
+        })
+    };
     let threads = |i: usize| num(i).map_or(4, |n| n as usize);
     match args.first().map(String::as_str) {
-        Some("sample") => sample(num(1).expect("N") as usize, num(2).map_or(SAMPLE_SEED, |s| s as u32), threads(3)),
+        Some("sample") => sample(
+            num(1).expect("N") as usize,
+            num(2).map_or(SAMPLE_SEED, |s| s as u32),
+            threads(3),
+        ),
         Some("exact") => exact(),
         Some("smooth") => smooth(),
         Some("structural") => {
-            let members: Vec<usize> = args.get(1).map_or(vec![0, 11, 38], |m| m.split(',').map(|n| n.parse().expect("MEMBERS: numbers")).collect());
+            let members: Vec<usize> = args.get(1).map_or(vec![0, 11, 38], |m| {
+                m.split(',')
+                    .map(|n| n.parse().expect("MEMBERS: numbers"))
+                    .collect()
+            });
             structural(&members, threads(2))
         }
         Some("id") => one(num(1).expect("ID") as u32),
         Some("shifts") => {
-            let members: Vec<usize> = args.get(3).map_or(vec![0, 11, 38], |m| m.split(',').map(|n| n.parse().expect("MEMBERS: numbers")).collect());
+            let members: Vec<usize> = args.get(3).map_or(vec![0, 11, 38], |m| {
+                m.split(',')
+                    .map(|n| n.parse().expect("MEMBERS: numbers"))
+                    .collect()
+            });
             shifts(num(1).map_or(2, |r| r as usize), threads(2), &members)
         }
         Some("invariant") => invariant(threads(1)),
         Some("shift-sample") => {
-            let members: Vec<usize> = args.get(4).map_or(vec![0, 11, 38], |m| m.split(',').map(|n| n.parse().expect("MEMBERS: numbers")).collect());
-            shift_sample(num(1).expect("N") as usize, num(2).map_or(0x7215_0005, |s| s as u32), threads(3), &members, args.get(5).is_some_and(|a| a == "hits"))
+            let members: Vec<usize> = args.get(4).map_or(vec![0, 11, 38], |m| {
+                m.split(',')
+                    .map(|n| n.parse().expect("MEMBERS: numbers"))
+                    .collect()
+            });
+            shift_sample(
+                num(1).expect("N") as usize,
+                num(2).map_or(0x7215_0005, |s| s as u32),
+                threads(3),
+                &members,
+                args.get(5).is_some_and(|a| a == "hits"),
+            )
         }
         Some("conflicts") => {
-            let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].parse().expect("a number"));
-            let o = Options { threads: flag("--threads").unwrap_or(4), spot: flag("--spot").unwrap_or(0), smooth: args.iter().any(|a| a == "--smooth") };
-            let sets: Vec<String> = args.get(2).expect("MAPS").split(',').map(String::from).collect();
-            let members: Vec<usize> = match args.get(3).expect("MEMBERS").split_once("..") {
-                Some((a, b)) => (a.parse().expect("MEMBERS")..=b.parse().expect("MEMBERS")).collect(),
-                None => args[3].split(',').map(|n| n.parse().expect("MEMBERS: numbers")).collect(),
+            let flag = |name: &str| {
+                args.iter()
+                    .position(|a| a == name)
+                    .map(|i| args[i + 1].parse().expect("a number"))
             };
-            conflicts(num(1).expect("MAX_R") as usize, &sets, &members, std::path::Path::new(args.get(4).expect("OUT")), &o)
+            let o = Options {
+                threads: flag("--threads").unwrap_or(4),
+                spot: flag("--spot").unwrap_or(0),
+                smooth: args.iter().any(|a| a == "--smooth"),
+            };
+            let sets: Vec<String> = args
+                .get(2)
+                .expect("MAPS")
+                .split(',')
+                .map(String::from)
+                .collect();
+            let members: Vec<usize> = match args.get(3).expect("MEMBERS").split_once("..") {
+                Some((a, b)) => {
+                    (a.parse().expect("MEMBERS")..=b.parse().expect("MEMBERS")).collect()
+                }
+                None => args[3]
+                    .split(',')
+                    .map(|n| n.parse().expect("MEMBERS: numbers"))
+                    .collect(),
+            };
+            conflicts(
+                num(1).expect("MAX_R") as usize,
+                &sets,
+                &members,
+                std::path::Path::new(args.get(4).expect("OUT")),
+                &o,
+            )
         }
         Some("stream-bounds") => {
-            let budget = args.iter().position(|a| a == "--budget").map_or(3.5 * 3600.0, |i| args[i + 1].parse().expect("--budget SECONDS"));
-            stream_bounds(num(1).expect("MAX_R") as usize, args.get(2).expect("MAPS"), num(3).expect("MEMBER") as usize, threads(4), budget)
+            let budget = args
+                .iter()
+                .position(|a| a == "--budget")
+                .map_or(3.5 * 3600.0, |i| {
+                    args[i + 1].parse().expect("--budget SECONDS")
+                });
+            stream_bounds(
+                num(1).expect("MAX_R") as usize,
+                args.get(2).expect("MAPS"),
+                num(3).expect("MEMBER") as usize,
+                threads(4),
+                budget,
+            )
         }
         Some("conflict-controls") => conflict_controls(threads(1)),
         Some("stream") => {
@@ -2490,8 +3326,16 @@ fn main() {
                 Some("all") => None,
                 _ => panic!("MODE: avoid, risky or all"),
             };
-            let theta: f64 = args.get(4).map_or(0.0, |t| t.parse().expect("THETA: a number"));
-            select(num(1).expect("EVAL_SEED") as u32, num(2).expect("COUNT") as usize, keep, theta, threads(5));
+            let theta: f64 = args
+                .get(4)
+                .map_or(0.0, |t| t.parse().expect("THETA: a number"));
+            select(
+                num(1).expect("EVAL_SEED") as u32,
+                num(2).expect("COUNT") as usize,
+                keep,
+                theta,
+                threads(5),
+            );
         }
         Some("issue") => {
             let (chip, t) = match args.get(1).map(String::as_str) {
@@ -2504,7 +3348,15 @@ fn main() {
                 Some(x) => Some(x.parse().expect("THETA: a number or none")),
                 None => panic!("THETA: a number or none"),
             };
-            issue(chip, t, num(2).expect("EVAL_SEED") as u32, num(3).expect("COUNT") as usize, num(4).expect("T") as u32, theta, threads(6));
+            issue(
+                chip,
+                t,
+                num(2).expect("EVAL_SEED") as u32,
+                num(3).expect("COUNT") as usize,
+                num(4).expect("T") as u32,
+                theta,
+                threads(6),
+            );
         }
         _ => {
             eprintln!(
@@ -2541,7 +3393,11 @@ mod tests {
             for trial in 0..300 {
                 let own = packet(next(&mut state) as u32);
                 // Half the words near a packet, so that the risk is often nonzero.
-                let w = if trial % 2 == 0 { packet(next(&mut state) as u32) ^ 1 << (next(&mut state) % 64) } else { next(&mut state) };
+                let w = if trial % 2 == 0 {
+                    packet(next(&mut state) as u32) ^ 1 << (next(&mut state) % 64)
+                } else {
+                    next(&mut state)
+                };
                 let mut weak = 0u64;
                 for _ in 0..next(&mut state) % 13 {
                     weak |= 1 << (next(&mut state) % 64);
@@ -2558,7 +3414,11 @@ mod tests {
                     }
                 }
                 let brute = passes as f64 / (1u64 << positions.len()) as f64;
-                assert_eq!(phase_risk(w, weak, own, t, &cols), brute, "t {t} trial {trial}");
+                assert_eq!(
+                    phase_risk(w, weak, own, t, &cols),
+                    brute,
+                    "t {t} trial {trial}"
+                );
             }
         }
     }
@@ -2575,15 +3435,33 @@ mod tests {
         let (w, weak) = read_model(g, packet(id), 4, dx, dy);
         assert_eq!(weak, 0);
         assert_eq!(phase_risk(w, weak, packet(id), 1, &cols), 1.0);
-        let (other, _) = Decoder::new(Code::Parity, 1).decode(w, &[1.0; 64]).expect("one bit from a packet");
+        let (other, _) = Decoder::new(Code::Parity, 1)
+            .decode(w, &[1.0; 64])
+            .expect("one bit from a packet");
         let other = (other >> 16) as u32;
         assert_ne!(other, id);
         let (n, mut state) = (256, 0x7215_0004u64);
-        let mut img: Vec<u8> = (0..n * n * 3).map(|_| 120 + (next(&mut state) % 3) as u8).collect();
+        let mut img: Vec<u8> = (0..n * n * 3)
+            .map(|_| 120 + (next(&mut state) % 3) as u8)
+            .collect();
         rakkan_embed::embed_level(&Key::poc(), id, Level::M, &mut img, n, n, 3);
-        let d = LevelDetector::new(Level::M).detect(&Key::poc(), &img, n, n, 3).0;
-        assert!(d.passing.iter().any(|p| (p.dx, p.dy) == (0, 0) && p.id == id), "{:?}", d.passing);
-        assert!(d.passing.iter().any(|p| (p.dx, p.dy, p.id) == (dx, dy, other)), "{:?}", d.passing);
+        let d = LevelDetector::new(Level::M)
+            .detect(&Key::poc(), &img, n, n, 3)
+            .0;
+        assert!(
+            d.passing
+                .iter()
+                .any(|p| (p.dx, p.dy) == (0, 0) && p.id == id),
+            "{:?}",
+            d.passing
+        );
+        assert!(
+            d.passing
+                .iter()
+                .any(|p| (p.dx, p.dy, p.id) == (dx, dy, other)),
+            "{:?}",
+            d.passing
+        );
         assert_eq!(d.decide(0.0), Decision::Unknown);
     }
 
@@ -2598,17 +3476,32 @@ mod tests {
     fn shift_fails_agree_with_the_decoder() {
         let mut state = 0x7215_0012u64;
         let z = [1.0; 64];
-        for (code, t) in [(Code::Parity, 0usize), (Code::Parity, 1), (Code::Parity, 2), (Code::Plain, 0)] {
+        for (code, t) in [
+            (Code::Parity, 0usize),
+            (Code::Parity, 1),
+            (Code::Parity, 2),
+            (Code::Plain, 0),
+        ] {
             let maps = moved_maps(code);
             let shifts: Vec<&Moved> = maps.iter().filter(|m| m.sym == 0).collect();
             let (lay, decoder) = (layers(code, 2), Decoder::new(code, t as u32));
             for n in [0usize, 11] {
                 let g = mask(member(n));
                 let f = shift_fails(code, g, &shifts, &lay, t);
-                assert!(!f.reads.is_empty(), "{code:?} t = {t} member {n}: the sample has failures");
+                assert!(
+                    !f.reads.is_empty(),
+                    "{code:?} t = {t} member {n}: the sample has failures"
+                );
                 let step = f.reads.len().div_ceil(5_000);
                 let own = f.own.iter().copied();
-                let sample: Vec<u32> = f.reads.keys().copied().step_by(step).chain(own).chain((0..20_000).map(|_| next(&mut state) as u32)).collect();
+                let sample: Vec<u32> = f
+                    .reads
+                    .keys()
+                    .copied()
+                    .step_by(step)
+                    .chain(own)
+                    .chain((0..20_000).map(|_| next(&mut state) as u32))
+                    .collect();
                 for x in sample {
                     let mut read = BTreeSet::new();
                     for mv in &shifts {
@@ -2619,7 +3512,11 @@ mod tests {
                             }
                         }
                     }
-                    assert_eq!(f.reads.get(&x).cloned().unwrap_or_default(), read, "{code:?} t = {t} member {n} ID {x}");
+                    assert_eq!(
+                        f.reads.get(&x).cloned().unwrap_or_default(),
+                        read,
+                        "{code:?} t = {t} member {n} ID {x}"
+                    );
                 }
             }
         }
@@ -2637,11 +3534,20 @@ mod tests {
             m
         };
         let pairs = rel(&[(1, 2), (2, 1), (5, 9), (9, 5)]);
-        assert_eq!(partner_groups(&pairs, |y| y), (true, true, BTreeMap::from([(2, 2)])));
+        assert_eq!(
+            partner_groups(&pairs, |y| y),
+            (true, true, BTreeMap::from([(2, 2)]))
+        );
         let triangle = rel(&[(1, 2), (2, 3), (3, 1)]);
-        assert_eq!(partner_groups(&triangle, |y| y), (true, false, BTreeMap::from([(3, 1)])));
+        assert_eq!(
+            partner_groups(&triangle, |y| y),
+            (true, false, BTreeMap::from([(3, 1)]))
+        );
         let leaving = rel(&[(1, 2), (2, 1), (4, 7)]);
-        assert_eq!(partner_groups(&leaving, |y| y), (false, true, BTreeMap::from([(1, 1), (2, 1)])));
+        assert_eq!(
+            partner_groups(&leaving, |y| y),
+            (false, true, BTreeMap::from([(1, 1), (2, 1)]))
+        );
         // The broken partner of the negative control: 1 ⊕ 1 = 0 is not a failure.
         assert!(!partner_groups(&pairs, |y| y ^ 1).0);
     }
@@ -2662,15 +3568,29 @@ mod tests {
             let p0 = packet_coded(0, code);
             // Every packet difference has even weight (a basis of them does), so every
             // distance from a moved read to a packet is even, and no `A_σ` has full rank.
-            assert!((0..32).all(|j| (packet_coded(1 << j, code) ^ p0).count_ones().is_multiple_of(2)), "{code:?}");
+            assert!(
+                (0..32).all(|j| (packet_coded(1 << j, code) ^ p0)
+                    .count_ones()
+                    .is_multiple_of(2)),
+                "{code:?}"
+            );
             assert!(maps.iter().all(|m| m.span.rank() <= 31));
             for _ in 0..500 {
                 let mv = &maps[next(&mut state) as usize % maps.len()];
-                let (x, g) = (next(&mut state) as u32, mask(member(next(&mut state) as usize % 256)));
-                let a = (0..32).filter(|j| x >> j & 1 == 1).fold(0, |s, j| s ^ syn_lin(apply(&mv.perm, packet_coded(1 << j, code) ^ p0), code));
+                let (x, g) = (
+                    next(&mut state) as u32,
+                    mask(member(next(&mut state) as usize % 256)),
+                );
+                let a = (0..32).filter(|j| x >> j & 1 == 1).fold(0, |s, j| {
+                    s ^ syn_lin(apply(&mv.perm, packet_coded(1 << j, code) ^ p0), code)
+                });
                 let m0 = p0 ^ g;
                 let rhs = a ^ syn_lin(apply(&mv.perm, m0) ^ m0, code);
-                assert_eq!(syndrome(apply(&mv.perm, packet_coded(x, code) ^ g) ^ g, code), rhs, "{code:?}");
+                assert_eq!(
+                    syndrome(apply(&mv.perm, packet_coded(x, code) ^ g) ^ g, code),
+                    rhs,
+                    "{code:?}"
+                );
             }
         }
         let (g, maps, cols) = (mask(member(0)), moved_maps(Code::Parity), columns());
@@ -2686,7 +3606,11 @@ mod tests {
         for (_, _, _, pi) in perms().iter().skip(1).take(63) {
             let span = id_span(pi);
             for id in aliases(&span, pi, g, g, 0, &cols) {
-                by_aliases.extend(expand(&span, id).into_iter().filter(|&x| apply(pi, packet(x) ^ g) ^ g != packet(x)));
+                by_aliases.extend(
+                    expand(&span, id)
+                        .into_iter()
+                        .filter(|&x| apply(pi, packet(x) ^ g) ^ g != packet(x)),
+                );
             }
         }
         assert_eq!(at_zero.len(), 102);
@@ -2712,13 +3636,27 @@ mod tests {
     fn conflict_enumeration_agrees_with_moved_reads() {
         let all = moved_maps(Code::Parity);
         let lay = layers(Code::Parity, 2);
-        let picked: Vec<&Moved> = all.iter().filter(|m| m.span.rank() >= 29).step_by(37).collect();
+        let picked: Vec<&Moved> = all
+            .iter()
+            .filter(|m| m.span.rank() >= 29)
+            .step_by(37)
+            .collect();
         assert!(picked.iter().any(|m| m.sym == 0) && picked.iter().any(|m| m.sym != 0));
         for n in [0usize, 11] {
             let g = mask(member(n));
             for mv in &picked {
                 let cm = conflict_maps(&[*mv], g);
-                let fast: BTreeSet<(u32, u32, u64)> = enumerate(&cm, &[0], &[0, 1, 2], 2, Vec::new, |v: &mut Vec<(u32, u32, u64)>, _, x, y, e| v.push((x, y, e))).into_iter().flatten().collect();
+                let fast: BTreeSet<(u32, u32, u64)> = enumerate(
+                    &cm,
+                    &[0],
+                    &[0, 1, 2],
+                    2,
+                    Vec::new,
+                    |v: &mut Vec<(u32, u32, u64)>, _, x, y, e| v.push((x, y, e)),
+                )
+                .into_iter()
+                .flatten()
+                .collect();
                 let mut slow = BTreeSet::new();
                 for layer in &lay {
                     moved_reads(Code::Parity, g, &[mv], layer, |_, x, e, _| {
@@ -2726,7 +3664,11 @@ mod tests {
                         slow.insert((x, (read >> 16) as u32, e));
                     });
                 }
-                assert_eq!(fast, slow, "member {n} map ({}, {}, {})", mv.sym, mv.dx, mv.dy);
+                assert_eq!(
+                    fast, slow,
+                    "member {n} map ({}, {}, {})",
+                    mv.sym, mv.dx, mv.dy
+                );
                 for &(x, y, e) in &fast {
                     check_read(&cm[0], g, x, y, e);
                 }
@@ -2755,8 +3697,15 @@ mod tests {
                 }
             }
             let best = max_independent(&adj, (1 << k) - 1);
-            assert!((0..k).all(|v| best >> v & 1 == 0 || adj[v] & best == 0), "independent");
-            let brute = (0u64..1 << k).filter(|&s| (0..k).all(|v| s >> v & 1 == 0 || adj[v] & s == 0)).map(|s| s.count_ones()).max().unwrap();
+            assert!(
+                (0..k).all(|v| best >> v & 1 == 0 || adj[v] & best == 0),
+                "independent"
+            );
+            let brute = (0u64..1 << k)
+                .filter(|&s| (0..k).all(|v| s >> v & 1 == 0 || adj[v] & s == 0))
+                .map(|s| s.count_ones())
+                .max()
+                .unwrap();
             assert_eq!(best.count_ones(), brute);
             if k <= 7 {
                 let mut p: Vec<usize> = (0..k).collect();
@@ -2767,8 +3716,14 @@ mod tests {
                 assert_eq!(canonical(k, &edges), canonical(k, &moved));
             }
         }
-        assert_ne!(canonical(3, &[(0, 1), (1, 2)]), canonical(3, &[(0, 1), (1, 2), (0, 2)]));
-        assert_eq!(canonical(3, &[(0, 1), (1, 2)]), canonical(3, &[(0, 2), (2, 1)]));
+        assert_ne!(
+            canonical(3, &[(0, 1), (1, 2)]),
+            canonical(3, &[(0, 1), (1, 2), (0, 2)])
+        );
+        assert_eq!(
+            canonical(3, &[(0, 1), (1, 2)]),
+            canonical(3, &[(0, 2), (2, 1)])
+        );
     }
 
     /// The analysis of a graph built by hand: two pairs, a path of three, a triangle and a
@@ -2776,8 +3731,23 @@ mod tests {
     #[test]
     fn analysis_of_a_graph_by_hand() {
         let big = |i: u32| i.wrapping_mul(0x9E37_79B9);
-        let pairs = [(1, 2), (3, 4), (10, 11), (11, 12), (20, 21), (21, 22), (20, 22), (30, 31), (30, 32), (30, 33), (30, 34)];
-        let mut edges: Vec<u64> = pairs.iter().map(|&(x, y)| edge_key(big(x), big(y))).collect();
+        let pairs = [
+            (1, 2),
+            (3, 4),
+            (10, 11),
+            (11, 12),
+            (20, 21),
+            (21, 22),
+            (20, 22),
+            (30, 31),
+            (30, 32),
+            (30, 33),
+            (30, 34),
+        ];
+        let mut edges: Vec<u64> = pairs
+            .iter()
+            .map(|&(x, y)| edge_key(big(x), big(y)))
+            .collect();
         edges.sort_unstable();
         let a = analyse(&edges, true);
         assert_eq!(a.non_isolated, 4 + 3 + 3 + 5);
@@ -2787,7 +3757,12 @@ mod tests {
         assert_eq!(a.deficiency, 15 - 9);
         assert_eq!(a.removed.len(), 6);
         let removed: BTreeSet<u32> = a.removed.iter().copied().collect();
-        assert!(pairs.iter().all(|&(x, y)| removed.contains(&big(x)) || removed.contains(&big(y))), "the rest is independent");
+        assert!(
+            pairs
+                .iter()
+                .all(|&(x, y)| removed.contains(&big(x)) || removed.contains(&big(y))),
+            "the rest is independent"
+        );
         assert_eq!(a.classes.len(), 3);
         let mut moved = edges.clone();
         relabel(&mut moved);
@@ -2799,7 +3774,11 @@ mod tests {
     fn smoothness_counts_equal_neighbours_on_the_torus() {
         let g = mask(POC);
         for k in 0..64 {
-            assert_eq!(bit(g, k), rakkan_format::Key::poc().chip(k) as u64, "the mask is the key's chips");
+            assert_eq!(
+                bit(g, k),
+                rakkan_format::Key::poc().chip(k) as u64,
+                "the mask is the key's chips"
+            );
         }
         let mut state = 0x7215_0003u64;
         for _ in 0..1000 {
@@ -2807,12 +3786,20 @@ mod tests {
             let direct: u32 = (0..64)
                 .map(|k: usize| {
                     let (u, v) = (k % 8, k / 8);
-                    u32::from(bit(x, k) == bit(x, (u + 1) % 8 + 8 * v)) + u32::from(bit(x, k) == bit(x, u + 8 * ((v + 1) % 8)))
+                    u32::from(bit(x, k) == bit(x, (u + 1) % 8 + 8 * v))
+                        + u32::from(bit(x, k) == bit(x, u + 8 * ((v + 1) % 8)))
                 })
                 .sum();
             assert_eq!(smoothness(x), direct);
         }
-        assert_eq!((smoothness(0), smoothness(!0), smoothness(0xFF00_FF00_FF00_FF00)), (128, 128, 64));
+        assert_eq!(
+            (
+                smoothness(0),
+                smoothness(!0),
+                smoothness(0xFF00_FF00_FF00_FF00)
+            ),
+            (128, 128, 64)
+        );
         // The unmarked false positive of the report.
         assert_eq!(smoothness(packet(3_990_249_066) ^ g), 98);
     }
@@ -2831,14 +3818,29 @@ mod tests {
                 while k.dim() < 12 {
                     k.insert(next(&mut state) & mask & next(&mut state));
                 }
-                let brute = (1u32..1 << 12).map(|c| (0..12).filter(|i| c >> i & 1 == 1).fold(0, |w, i| w ^ k.0[i]).count_ones()).min().unwrap();
+                let brute = (1u32..1 << 12)
+                    .map(|c| {
+                        (0..12)
+                            .filter(|i| c >> i & 1 == 1)
+                            .fold(0, |w, i| w ^ k.0[i])
+                            .count_ones()
+                    })
+                    .min()
+                    .unwrap();
                 assert_eq!(min_distance(&k, n, 4), (brute <= 8).then_some(brute));
             }
         }
-        let k35 = monomial_code((0..8).flat_map(|j| (0..8).map(move |i| (i, j))).filter(|&(i, j)| mono_d(i, j) >= 8));
+        let k35 = monomial_code(
+            (0..8)
+                .flat_map(|j| (0..8).map(move |i| (i, j)))
+                .filter(|&(i, j)| mono_d(i, j) >= 8),
+        );
         assert_eq!(k35.dim(), 35);
         assert_eq!(min_distance(&k35, 64, 4), Some(8));
-        assert!(k35.0.iter().all(|&w| perms().iter().all(|m| k35.reduce(apply(&m.3, w)) == 0)));
+        assert!(k35
+            .0
+            .iter()
+            .all(|&w| perms().iter().all(|m| k35.reduce(apply(&m.3, w)) == 0)));
         let p = &perms()[1].3; // shift (1, 0)
         let col0 = column_mask(0..1);
         for _ in 0..2000 {
@@ -2866,7 +3868,8 @@ mod tests {
             }
         }
         assert_eq!(kernel.len(), 24);
-        assert!(kernel.iter().all(|&x| gf2::s_lin(apply(p, gf2::ell(x))) == 0));
+        assert!(kernel
+            .iter()
+            .all(|&x| gf2::s_lin(apply(p, gf2::ell(x))) == 0));
     }
-
 }

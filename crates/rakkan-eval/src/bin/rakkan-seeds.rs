@@ -31,7 +31,7 @@
 mod gf2;
 
 use core::num::NonZeroU32;
-use gf2::{apply, brute_force, coset_weight, columns, ell, mask, perms, s, s_lin, Low, Perm, Span};
+use gf2::{apply, brute_force, columns, coset_weight, ell, mask, perms, s, s_lin, Low, Perm, Span};
 use rakkan_detect::Decoder;
 use rakkan_format::{packet_coded, Code, NAMESPACE};
 use sha2::{Digest, Sha256};
@@ -39,7 +39,12 @@ use sha2::{Digest, Sha256};
 /// Domain-separation tag of the candidate derivation.
 const TAG: &str = "rakkan/format-seed/v1";
 /// Format names of the candidate public seeds.
-const NAMES: [&str; 4] = ["rakkan/parity/c1-blue/1", "rakkan/parity/c4-luma/1", "rakkan/parity/c1-blue/2", "rakkan/parity/c4-luma/2"];
+const NAMES: [&str; 4] = [
+    "rakkan/parity/c1-blue/1",
+    "rakkan/parity/c4-luma/1",
+    "rakkan/parity/c1-blue/2",
+    "rakkan/parity/c4-luma/2",
+];
 
 /// `SHA-256(TAG || 0x00 || u32_be(len(name)) || name)`, first 4 bytes big-endian. The name
 /// is UTF-8 as given; a zero seed is an error.
@@ -50,7 +55,8 @@ fn candidate_seed(name: &str) -> Result<NonZeroU32, String> {
     h.update((name.len() as u32).to_be_bytes());
     h.update(name.as_bytes());
     let d = h.finalize();
-    NonZeroU32::new(u32::from_be_bytes([d[0], d[1], d[2], d[3]])).ok_or(format!("{name}: zero seed"))
+    NonZeroU32::new(u32::from_be_bytes([d[0], d[1], d[2], d[3]]))
+        .ok_or(format!("{name}: zero seed"))
 }
 
 /// IDs of format B (mask `gb`) that a reader of format A (mask `ga`) accepts within radius
@@ -69,7 +75,10 @@ fn accepted(p: &Perm, ga: u64, gb: u64, t: u32, cols: &[u32; 64]) -> (u64, usize
             // Checked on the detector's decoder: the read word of this ID passes, as another
             // word of B's packet.
             let read = apply(p, packet_coded(id, Code::Parity) ^ gb) ^ ga;
-            assert!(dec.decode(read, &[1.0; 64]).is_some(), "the decoder accepts the solution");
+            assert!(
+                dec.decode(read, &[1.0; 64]).is_some(),
+                "the decoder accepts the solution"
+            );
             n += 1;
         }
     }
@@ -77,7 +86,9 @@ fn accepted(p: &Perm, ga: u64, gb: u64, t: u32, cols: &[u32; 64]) -> (u64, usize
 }
 
 fn main() {
-    let samples: usize = std::env::args().nth(1).map_or(2000, |s| s.parse().expect("SAMPLES: a count"));
+    let samples: usize = std::env::args()
+        .nth(1)
+        .map_or(2000, |s| s.parse().expect("SAMPLES: a count"));
     let cols = columns();
 
     // 1. Linearity of the chips in the seed, and Q.
@@ -113,7 +124,10 @@ fn main() {
         rows.len()
     };
     let s_lin_linear = (0..10_000).all(|_| {
-        let (a, b) = ((next() as u64) << 32 | next() as u64, (next() as u64) << 32 | next() as u64);
+        let (a, b) = (
+            (next() as u64) << 32 | next() as u64,
+            (next() as u64) << 32 | next() as u64,
+        );
         s_lin(a ^ b) == s_lin(a) ^ s_lin(b)
     });
     println!("# Format seeds: algebra\n");
@@ -124,9 +138,15 @@ fn main() {
         let (w, delta) = brute_force(mask(k));
         println!("- Kernel of Q: seed difference `{k:#010x}`, mask difference `{:#018x}`, coset distance {w}, ID shift `{delta:#010x}`", mask(k));
     }
-    let parity: u32 = (0..32).filter(|&j| mask(1 << j).count_ones() % 2 == 1).fold(0, |a, j| a | 1 << j);
+    let parity: u32 = (0..32)
+        .filter(|&j| mask(1 << j).count_ones() % 2 == 1)
+        .fold(0, |a, j| a | 1 << j);
     println!("- Weight parity of the mask is the linear function `popcount(seed & {parity:#010x}) mod 2` of the seed");
-    let even = (0..10_000).all(|_| packet_coded(next(), Code::Parity).count_ones().is_multiple_of(2));
+    let even = (0..10_000).all(|_| {
+        packet_coded(next(), Code::Parity)
+            .count_ones()
+            .is_multiple_of(2)
+    });
     println!("- Every parity packet has even weight (10,000 random IDs; the generator has the factor x + 1): {even}");
 
     // 2. Seeds.
@@ -140,13 +160,20 @@ fn main() {
         seeds.push(("constructed: rakkan-poc ⊕ kernel of Q".to_string(), poc ^ k));
     }
     if let Some(d) = (0..64).find_map(|k| q_span.solve(cols[k])) {
-        seeds.push(("constructed: rakkan-poc ⊕ Q⁻¹(one bit)".to_string(), poc ^ d));
+        seeds.push((
+            "constructed: rakkan-poc ⊕ Q⁻¹(one bit)".to_string(),
+            poc ^ d,
+        ));
     }
     println!("\n## Seeds\n\nTag `{TAG}`; input `tag || 0x00 || u32_be(len) || name`.\n");
     println!("| Name | Seed | Mask G | Weight of G |");
     println!("|---|---|---|---|");
     for (n, sd) in &seeds {
-        println!("| `{n}` | `{sd:#010x}` | `{:#018x}` | {} |", mask(*sd), mask(*sd).count_ones());
+        println!(
+            "| `{n}` | `{sd:#010x}` | `{:#018x}` | {} |",
+            mask(*sd),
+            mask(*sd).count_ones()
+        );
     }
 
     // 3. Pairs.
@@ -159,7 +186,11 @@ fn main() {
             let (sa, sb) = (seeds[i].1, seeds[j].1);
             let dg = mask(sa) ^ mask(sb);
             let syn = s_lin(dg);
-            assert_eq!(syn, q_span_apply(&q, sa ^ sb), "Q maps the seed difference to the syndrome");
+            assert_eq!(
+                syn,
+                q_span_apply(&q, sa ^ sb),
+                "Q maps the seed difference to the syndrome"
+            );
             let mitm = coset_weight(&low, &cols, syn, 7);
             let (bf, delta) = brute_force(dg);
             assert_eq!(mitm, Some(bf), "the two methods agree");
@@ -182,7 +213,10 @@ fn main() {
             let (ga, gb) = (mask(seeds[i].1), mask(seeds[j].1));
             for t in [0, 1] {
                 let (mut id_n, mut sh_n, mut sy_n) = (0u64, 0u64, 0u64);
-                let (mut sh_r, mut sy_r) = (std::collections::BTreeMap::new(), std::collections::BTreeMap::new());
+                let (mut sh_r, mut sy_r) = (
+                    std::collections::BTreeMap::new(),
+                    std::collections::BTreeMap::new(),
+                );
                 for (sym, dx, dy, p) in &ps {
                     let (n, r) = accepted(p, ga, gb, t, &cols);
                     match (sym, dx, dy) {
@@ -197,8 +231,17 @@ fn main() {
                         }
                     }
                 }
-                let fmt = |m: &std::collections::BTreeMap<usize, usize>| m.iter().map(|(r, c)| format!("{r}×{c}")).collect::<Vec<_>>().join(", ");
-                println!("| {i} | {j} | {t} | {id_n} | {sh_n} | {} | {sy_n} | {} |", fmt(&sh_r), fmt(&sy_r));
+                let fmt = |m: &std::collections::BTreeMap<usize, usize>| {
+                    m.iter()
+                        .map(|(r, c)| format!("{r}×{c}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                println!(
+                    "| {i} | {j} | {t} | {id_n} | {sh_n} | {} | {sy_n} | {} |",
+                    fmt(&sh_r),
+                    fmt(&sy_r)
+                );
             }
         }
     }
@@ -211,7 +254,10 @@ fn main() {
             (r < 29).then(|| format!("({dx}, {dy}): {r}"))
         })
         .collect();
-    println!("\nShifts whose ID-to-syndrome map has rank below 29 (dx, dy): rank: {}", low_rank.join("; "));
+    println!(
+        "\nShifts whose ID-to-syndrome map has rank below 29 (dx, dy): rank: {}",
+        low_rank.join("; ")
+    );
 
     // Seeds B for which a low-rank shift of a reader of rakkan-poc accepts IDs of B at t = 0.
     println!("\nFor a reader of `{NAMESPACE}` and each shift whose map has rank r below 29: the seeds B (of 2³²) for which some ID of B \
@@ -219,27 +265,58 @@ is accepted at t = 0 through it, each then with 2^(32 − r) IDs.\n");
     println!("| Shift (dx, dy) | Rank r | Seeds B | IDs per such B |");
     println!("|---|---|---|---|");
     let ga = mask(poc);
-    for (_, dx, dy, p) in ps.iter().filter(|(sym, dx, dy, _)| *sym == 0 && (*dx, *dy) != (0, 0)) {
-        let w = Span::new(&(0..32).map(|j| s_lin(apply(p, ell(1 << j)))).collect::<Vec<_>>());
+    for (_, dx, dy, p) in ps
+        .iter()
+        .filter(|(sym, dx, dy, _)| *sym == 0 && (*dx, *dy) != (0, 0))
+    {
+        let w = Span::new(
+            &(0..32)
+                .map(|j| s_lin(apply(p, ell(1 << j))))
+                .collect::<Vec<_>>(),
+        );
         if w.rank() >= 29 {
             continue;
         }
-        let n: Vec<u32> = (0..32).map(|j| w.reduce(s_lin(apply(p, mask(1 << j))), 0).0).collect();
-        let v0 = w.reduce(s(apply(p, packet_coded(0, Code::Parity)) ^ ga), 0).0;
+        let n: Vec<u32> = (0..32)
+            .map(|j| w.reduce(s_lin(apply(p, mask(1 << j))), 0).0)
+            .collect();
+        let v0 = w
+            .reduce(s(apply(p, packet_coded(0, Code::Parity)) ^ ga), 0)
+            .0;
         let ns = Span::new(&n);
-        let seeds_b = if ns.solve(v0).is_some() { 1u64 << (32 - ns.rank()) } else { 0 };
-        println!("| ({dx}, {dy}) | {} | {seeds_b} | {} |", w.rank(), 1u64 << (32 - w.rank()));
+        let seeds_b = if ns.solve(v0).is_some() {
+            1u64 << (32 - ns.rank())
+        } else {
+            0
+        };
+        println!(
+            "| ({dx}, {dy}) | {} | {seeds_b} | {} |",
+            w.rank(),
+            1u64 << (32 - w.rank())
+        );
     }
 
     // Exact counts of seed differences at small coset distances: Q is 2-to-1 onto its image.
-    println!("\nNonzero seed differences (of 2³² − 1) whose coset distance is at most w, exactly: \
-2 · (syndromes of weight-≤ w patterns in the image of Q) − 1.\n");
+    println!(
+        "\nNonzero seed differences (of 2³² − 1) whose coset distance is at most w, exactly: \
+2 · (syndromes of weight-≤ w patterns in the image of Q) − 1.\n"
+    );
     println!("| w | Syndromes of patterns of weight ≤ w | Of them in the image of Q | Seed differences |");
     println!("|---|---|---|---|");
     for wmax in 0..=3u8 {
-        let syns: Vec<u32> = low.keys.iter().zip(&low.weights).filter(|(_, &w)| w <= wmax).map(|(&k, _)| k).collect();
+        let syns: Vec<u32> = low
+            .keys
+            .iter()
+            .zip(&low.weights)
+            .filter(|(_, &w)| w <= wmax)
+            .map(|(&k, _)| k)
+            .collect();
         let inside = syns.iter().filter(|&&y| q_span.solve(y).is_some()).count();
-        println!("| {wmax} | {} | {inside} | {} |", syns.len(), 2 * inside - 1);
+        println!(
+            "| {wmax} | {} | {inside} | {} |",
+            syns.len(),
+            2 * inside - 1
+        );
     }
 
     // Half-chip offsets (chips of 2 or more pixels): a block straddles 2 (or 4) chips, whose
@@ -263,7 +340,16 @@ the fair-coin value 192 · N_t · 2⁻³².\n");
                     for kind in 0..3 {
                         for dy in 0..8 {
                             for dx in 0..8 {
-                                let p = mixed(mask(seeds[i].1), mask(seeds[j].1), x, dx, dy, kind, t, &cols);
+                                let p = mixed(
+                                    mask(seeds[i].1),
+                                    mask(seeds[j].1),
+                                    x,
+                                    dx,
+                                    dy,
+                                    kind,
+                                    t,
+                                    &cols,
+                                );
                                 sum += p;
                                 top = top.max(p);
                             }
@@ -272,11 +358,23 @@ the fair-coin value 192 · N_t · 2⁻³².\n");
                 }
                 let mean = sum / MIXED_IDS as f64;
                 let fair = 192.0 * if t == 0 { 1.0 } else { 65.0 } / 4_294_967_296.0;
-                println!("| {i} | {j} | {t} | {mean:.3e} | {fair:.3e} | {:.1} | {top:.3e} |", mean / fair);
+                println!(
+                    "| {i} | {j} | {t} | {mean:.3e} | {fair:.3e} | {:.1} | {top:.3e} |",
+                    mean / fair
+                );
             }
         }
     }
-    let one = mixed(mask(seeds[0].1), mask(seeds[2].1), 0x8120_5e14, 5, 6, 1, 1, &cols);
+    let one = mixed(
+        mask(seeds[0].1),
+        mask(seeds[2].1),
+        0x8120_5e14,
+        5,
+        6,
+        1,
+        1,
+        &cols,
+    );
     println!("\nSeed 2 marked with ID `0x81205e14`, read with seed 0 at radius 1 at chip shift (5, 6) and half a chip along y: {one:.3e}.");
 
     // 5. Random seed differences.
@@ -311,7 +409,9 @@ the fair-coin value 192 · N_t · 2⁻³².\n");
         let (bf, delta) = brute_force(mask(poc) ^ mask(poc ^ k));
         println!("- Seed `{:#010x}` = `{poc:#010x}` ⊕ `{k:#010x}` (kernel of Q): coset distance {bf} from `{NAMESPACE}`, ID shift `{delta:#010x}`.", poc ^ k);
     }
-    let (k, d) = (0..64).find_map(|k| q_span.solve(cols[k]).map(|d| (k, d))).expect("a single-bit syndrome in the image of Q");
+    let (k, d) = (0..64)
+        .find_map(|k| q_span.solve(cols[k]).map(|d| (k, d)))
+        .expect("a single-bit syndrome in the image of Q");
     let bad = poc ^ d;
     let (bf, delta) = brute_force(mask(poc) ^ mask(bad));
     println!(
@@ -328,9 +428,24 @@ const MIXED_IDS: usize = 1000;
 /// or both (2): each position reads the sign of the sum of its window of chips, and a zero
 /// sum is a fair coin.
 #[allow(clippy::too_many_arguments)]
-fn mixed(ga: u64, gb: u64, id: u32, dx: usize, dy: usize, kind: usize, t: u32, cols: &[u32; 64]) -> f64 {
+fn mixed(
+    ga: u64,
+    gb: u64,
+    id: u32,
+    dx: usize,
+    dy: usize,
+    kind: usize,
+    t: u32,
+    cols: &[u32; 64],
+) -> f64 {
     let word = packet_coded(id, Code::Parity) ^ gb;
-    let sign = |k: usize| if (word >> (63 - k)) & 1 == 1 { -1i32 } else { 1 };
+    let sign = |k: usize| {
+        if (word >> (63 - k)) & 1 == 1 {
+            -1i32
+        } else {
+            1
+        }
+    };
     let window: &[(usize, usize)] = match kind {
         0 => &[(0, 0), (1, 0)],
         1 => &[(0, 0), (0, 1)],
@@ -339,7 +454,10 @@ fn mixed(ga: u64, gb: u64, id: u32, dx: usize, dy: usize, kind: usize, t: u32, c
     let (mut read, mut free) = (0u64, Vec::new());
     for k in 0..64 {
         let (u, v) = (k % 8 + dx, k / 8 + dy);
-        let sum: i32 = window.iter().map(|&(a, b)| sign((u + a) % 8 + 8 * ((v + b) % 8))).sum();
+        let sum: i32 = window
+            .iter()
+            .map(|&(a, b)| sign((u + a) % 8 + 8 * ((v + b) % 8)))
+            .sum();
         if sum == 0 {
             free.push(cols[k]);
         } else if sum < 0 {

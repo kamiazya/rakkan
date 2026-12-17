@@ -39,7 +39,10 @@ pub struct Span {
 
 impl Span {
     pub fn new(cols: &[u32]) -> Span {
-        let mut sp = Span { rows: Vec::new(), kernel: Vec::new() };
+        let mut sp = Span {
+            rows: Vec::new(),
+            kernel: Vec::new(),
+        };
         for (j, &c) in cols.iter().enumerate() {
             let (v, combo) = sp.reduce(c, 1 << j);
             if v == 0 {
@@ -86,7 +89,10 @@ pub const EMPTY: u8 = u8::MAX;
 
 impl Low {
     pub fn new(cols: &[u32; 64]) -> Low {
-        let mut t = Low { keys: vec![0; 1 << 21], weights: vec![EMPTY; 1 << 21] };
+        let mut t = Low {
+            keys: vec![0; 1 << 21],
+            weights: vec![EMPTY; 1 << 21],
+        };
         fn walk(t: &mut Low, cols: &[u32; 64], from: usize, left: u32, w: u8, s: u32) {
             t.insert(s, w);
             if left == 0 {
@@ -136,7 +142,15 @@ impl Low {
 pub fn coset_weight(low: &Low, cols: &[u32; 64], target: u32, max_outer: u32) -> Option<u32> {
     let mut best = u32::MAX;
     for j in 0..=max_outer {
-        fn outer(low: &Low, cols: &[u32; 64], from: usize, left: u32, s: u32, j: u32, best: &mut u32) {
+        fn outer(
+            low: &Low,
+            cols: &[u32; 64],
+            from: usize,
+            left: u32,
+            s: u32,
+            j: u32,
+            best: &mut u32,
+        ) {
             if left == 0 {
                 if let Some(w) = low.get(s) {
                     *best = (*best).min(j + w as u32);
@@ -166,7 +180,10 @@ pub fn brute_force(d: u64) -> (u32, u32) {
                 sc.spawn(move || {
                     // IDs whose two top bits are `top`, the 30 low bits in Gray order.
                     let mut id = top << 30;
-                    let mut x = d ^ (0..32).filter(|j| id >> j & 1 == 1).fold(0, |a, j| a ^ basis[j]);
+                    let mut x = d
+                        ^ (0..32)
+                            .filter(|j| id >> j & 1 == 1)
+                            .fold(0, |a, j| a ^ basis[j]);
                     let mut best = (x.count_ones(), id);
                     for i in 1u32..1 << 30 {
                         let j = i.trailing_zeros() as usize;
@@ -224,7 +241,14 @@ pub fn apply(p: &Perm, w: u64) -> u64 {
 
 /// All `2^m` combinations of `gens`, combination `j` at index `j`.
 pub fn combinations(gens: &[u32]) -> Vec<u32> {
-    (0..1u32 << gens.len()).map(|j| gens.iter().enumerate().filter(|(i, _)| j >> i & 1 == 1).fold(0, |a, (_, &g)| a ^ g)).collect()
+    (0..1u32 << gens.len())
+        .map(|j| {
+            gens.iter()
+                .enumerate()
+                .filter(|(i, _)| j >> i & 1 == 1)
+                .fold(0, |a, (_, &g)| a ^ g)
+        })
+        .collect()
 }
 
 /// The IDs of format B (mask `gb`) that a reader of format A (mask `ga`) accepts within
@@ -234,17 +258,27 @@ pub fn combinations(gens: &[u32]) -> Vec<u32> {
 pub fn aliases(span: &Span, p: &Perm, ga: u64, gb: u64, t: u32, cols: &[u32; 64]) -> Vec<u32> {
     let v = s(apply(p, packet_coded(0, Code::Parity) ^ gb) ^ ga);
     let singles = if t >= 1 { &cols[..] } else { &[] };
-    std::iter::once(0).chain(singles.iter().copied()).filter_map(|sig| span.solve(sig ^ v)).collect()
+    std::iter::once(0)
+        .chain(singles.iter().copied())
+        .filter_map(|sig| span.solve(sig ^ v))
+        .collect()
 }
 
 /// The span of the map from B's ID to the syndrome A reads through `p`.
 pub fn id_span(p: &Perm) -> Span {
-    Span::new(&(0..32).map(|j| s_lin(apply(p, ell(1 << j)))).collect::<Vec<_>>())
+    Span::new(
+        &(0..32)
+            .map(|j| s_lin(apply(p, ell(1 << j))))
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// Every ID a solution of [`aliases`] stands for.
 pub fn expand(span: &Span, id: u32) -> Vec<u32> {
-    combinations(&span.kernel).into_iter().map(|k| id ^ k).collect()
+    combinations(&span.kernel)
+        .into_iter()
+        .map(|k| id ^ k)
+        .collect()
 }
 
 /// An XOR basis indexed by leading bit.
@@ -291,7 +325,9 @@ pub fn phase_passes(w: u64, weak: u64, t: u32, cols: &[u32; 64]) -> f64 {
         n += if t >= 1 { 1 + m as u64 } else { 1 };
     }
     if t >= 1 {
-        n += (0..64).filter(|&k| (weak >> (63 - k)) & 1 == 0 && basis.reduce(s0 ^ cols[k]) == 0).count() as u64;
+        n += (0..64)
+            .filter(|&k| (weak >> (63 - k)) & 1 == 0 && basis.reduce(s0 ^ cols[k]) == 0)
+            .count() as u64;
     }
     n as f64 * 2f64.powi(-rank)
 }
@@ -314,5 +350,9 @@ pub fn phase_risk(w: u64, weak: u64, own: u64, t: u32, cols: &[u32; 64]) -> f64 
 /// The packet within radius `t` (0 or 1) of the whole word `w`, if there is one.
 pub fn nearest_packet(w: u64, t: u32, cols: &[u32; 64]) -> Option<u64> {
     let s0 = s(w);
-    Some(if s0 == 0 { w } else { w ^ 1 << (63 - (0..64).find(|&k| t >= 1 && cols[k] == s0)?) })
+    Some(if s0 == 0 {
+        w
+    } else {
+        w ^ 1 << (63 - (0..64).find(|&k| t >= 1 && cols[k] == s0)?)
+    })
 }

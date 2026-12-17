@@ -3,9 +3,8 @@
 
 use core::num::NonZeroU32;
 use rakkan_detect::{
-    blue_plane, detect, detect_coded, detect_prefiltered, detect_scaled, detect_with, prefilter, scale_grid, Decision, Decoder,
-    LevelDetector,
-    Prefilter,
+    blue_plane, detect, detect_coded, detect_prefiltered, detect_scaled, detect_with, prefilter,
+    scale_grid, Decision, Decoder, LevelDetector, Prefilter,
 };
 use rakkan_embed::{embed, embed_coded, embed_level, embed_masked, embed_with, Masking};
 use rakkan_format::{Channel, Code, Key, Level, Pattern};
@@ -30,7 +29,11 @@ fn noisy_image(rng: &mut Rng, width: usize, height: usize, noise: i32) -> Vec<u8
     let base = 16 + rng.below(224) as i32;
     (0..width * height * 3)
         .map(|_| {
-            let n = if noise > 0 { rng.below(2 * noise as u64 + 1) as i32 - noise } else { 0 };
+            let n = if noise > 0 {
+                rng.below(2 * noise as u64 + 1) as i32 - noise
+            } else {
+                0
+            };
             (base + n).clamp(0, 255) as u8
         })
         .collect()
@@ -52,7 +55,11 @@ fn embed_then_detect_recovers_the_id() {
         let mut img = noisy_image(&mut rng, w, h, noise);
         embed_with(&key, id, amplitude, Pattern::default(), &mut img, w, h, 3);
         let d = detect_with(&key, &blue_plane(&img, 3), w, h, 1);
-        assert_eq!(d.decide(0.0), Decision::Detected(id), "case {case}: A={amplitude} noise={noise}");
+        assert_eq!(
+            d.decide(0.0),
+            Decision::Detected(id),
+            "case {case}: A={amplitude} noise={noise}"
+        );
         let best = d.best().unwrap();
         assert_eq!((best.dx, best.dy), (0, 0), "case {case}");
     }
@@ -78,20 +85,67 @@ fn default_embed_and_detect_are_level_l() {
         let mut by_level = img.clone();
         embed_level(&key, id, Level::L, &mut by_level, w, h, 3);
         let mut spelled = img.clone();
-        embed_coded(&key, id, Code::Parity, 1, Pattern { chip: 1, channel: Channel::Blue }, &mut spelled, w, h, 3);
+        embed_coded(
+            &key,
+            id,
+            Code::Parity,
+            1,
+            Pattern {
+                chip: 1,
+                channel: Channel::Blue,
+            },
+            &mut spelled,
+            w,
+            h,
+            3,
+        );
         assert_eq!(marked, by_level, "case {case}");
         assert_eq!(marked, spelled, "case {case}");
 
         let d = detect(&key, &marked, w, h, 3);
-        assert_eq!(d.decide(0.0), Decision::Detected(id), "case {case}: noise={noise}");
-        assert_eq!(d, LevelDetector::new(Level::L).detect(&key, &marked, w, h, 3).0, "case {case}");
-        assert_eq!(d, detect_coded(&key, &blue_plane(&marked, 3), w, h, 1, Prefilter::Wiener, &t0), "case {case}");
-        assert_eq!(detect(&key, &img, w, h, 3).decide(0.0), Decision::NotDetected, "case {case}");
+        assert_eq!(
+            d.decide(0.0),
+            Decision::Detected(id),
+            "case {case}: noise={noise}"
+        );
+        assert_eq!(
+            d,
+            LevelDetector::new(Level::L)
+                .detect(&key, &marked, w, h, 3)
+                .0,
+            "case {case}"
+        );
+        assert_eq!(
+            d,
+            detect_coded(
+                &key,
+                &blue_plane(&marked, 3),
+                w,
+                h,
+                1,
+                Prefilter::Wiener,
+                &t0
+            ),
+            "case {case}"
+        );
+        assert_eq!(
+            detect(&key, &img, w, h, 3).decide(0.0),
+            Decision::NotDetected,
+            "case {case}"
+        );
 
         let mut legacy = img.clone();
         embed_with(&key, id, 1, Pattern::default(), &mut legacy, w, h, 3);
-        assert_eq!(detect(&key, &legacy, w, h, 3).decide(0.0), Decision::NotDetected, "case {case}");
-        assert_eq!(detect_with(&key, &blue_plane(&legacy, 3), w, h, 1).decide(0.0), Decision::Detected(id), "case {case}");
+        assert_eq!(
+            detect(&key, &legacy, w, h, 3).decide(0.0),
+            Decision::NotDetected,
+            "case {case}"
+        );
+        assert_eq!(
+            detect_with(&key, &blue_plane(&legacy, 3), w, h, 1).decide(0.0),
+            Decision::Detected(id),
+            "case {case}"
+        );
     }
 }
 
@@ -127,9 +181,21 @@ fn wrong_key_does_not_detect() {
         let key = random_key(&mut rng);
         let other = random_key(&mut rng);
         let mut img = noisy_image(&mut rng, w, h, 2);
-        embed_with(&key, rng.next() as u32, 4, Pattern::default(), &mut img, w, h, 3);
+        embed_with(
+            &key,
+            rng.next() as u32,
+            4,
+            Pattern::default(),
+            &mut img,
+            w,
+            h,
+            3,
+        );
         let d = detect_with(&other, &blue_plane(&img, 3), w, h, 1);
-        assert!(!matches!(d.decide(0.0), Decision::Detected(_)), "case {case}");
+        assert!(
+            !matches!(d.decide(0.0), Decision::Detected(_)),
+            "case {case}"
+        );
     }
 }
 
@@ -138,9 +204,15 @@ fn flat_image_is_unknown() {
     // Residuals are identical in every tile, so every sigma is 0: undecodable.
     let (w, h) = (64, 64);
     let mut img = vec![128u8; w * h * 3];
-    assert_eq!(detect_with(&Key::poc(), &blue_plane(&img, 3), w, h, 1).decide(0.0), Decision::Unknown);
+    assert_eq!(
+        detect_with(&Key::poc(), &blue_plane(&img, 3), w, h, 1).decide(0.0),
+        Decision::Unknown
+    );
     embed_with(&Key::poc(), 42, 2, Pattern::default(), &mut img, w, h, 3);
-    assert_eq!(detect_with(&Key::poc(), &blue_plane(&img, 3), w, h, 1).decide(0.0), Decision::Unknown);
+    assert_eq!(
+        detect_with(&Key::poc(), &blue_plane(&img, 3), w, h, 1).decide(0.0),
+        Decision::Unknown
+    );
 }
 
 const CHIPS: [usize; 4] = [1, 2, 4, 8];
@@ -166,8 +238,16 @@ fn chip_and_channel_embed_then_detect() {
                 let mut img = noisy_image(&mut rng, w, h, noise);
                 embed_with(&key, id, amplitude, pattern, &mut img, w, h, 3);
                 let d = detect_with(&key, &channel.plane(&img, 3), w, h, chip);
-                assert!(d.decodable > 64 * (chip * chip - 1), "{pattern:?} case {case}: {} decodable", d.decodable);
-                assert_eq!(d.decide(0.0), Decision::Detected(id), "{pattern:?} case {case}: A={amplitude} noise={noise}");
+                assert!(
+                    d.decodable > 64 * (chip * chip - 1),
+                    "{pattern:?} case {case}: {} decodable",
+                    d.decodable
+                );
+                assert_eq!(
+                    d.decide(0.0),
+                    Decision::Detected(id),
+                    "{pattern:?} case {case}: A={amplitude} noise={noise}"
+                );
                 let best = d.best().unwrap();
                 assert_eq!((best.dx, best.dy), (0, 0), "{pattern:?} case {case}");
             }
@@ -180,7 +260,11 @@ fn phase_search_covers_the_whole_larger_tile() {
     // Crop offsets anywhere in [0, 8c)², including those of 8 and more, must be recovered.
     let mut rng = Rng(0x5eed_0007);
     let key = Key::poc();
-    for (chip, channel, cases) in [(2, Channel::Blue, 256), (4, Channel::Luma, 64), (8, Channel::Blue, 16)] {
+    for (chip, channel, cases) in [
+        (2, Channel::Blue, 256),
+        (4, Channel::Luma, 64),
+        (8, Channel::Blue, 16),
+    ] {
         let pattern = Pattern { chip, channel };
         let tile = 8 * chip;
         let (cw, ch) = (4 * tile, 4 * tile);
@@ -189,7 +273,10 @@ fn phase_search_covers_the_whole_larger_tile() {
             let (ox, oy) = if cases == tile * tile {
                 (case % tile, case / tile)
             } else {
-                (rng.below(tile as u64) as usize, rng.below(tile as u64) as usize)
+                (
+                    rng.below(tile as u64) as usize,
+                    rng.below(tile as u64) as usize,
+                )
             };
             let id = rng.next() as u32;
             let mut img = noisy_image(&mut rng, w, h, 2);
@@ -200,11 +287,19 @@ fn phase_search_covers_the_whole_larger_tile() {
                 crop.extend_from_slice(&plane[y * w + ox..y * w + ox + cw]);
             }
             let d = detect_with(&key, &crop, cw, ch, chip);
-            assert_eq!(d.decide(0.0), Decision::Detected(id), "{pattern:?} offset ({ox}, {oy})");
+            assert_eq!(
+                d.decide(0.0),
+                Decision::Detected(id),
+                "{pattern:?} offset ({ox}, {oy})"
+            );
             // With large chips a phase one pixel off loses little signal and can have the
             // largest Z_min, so require the exact phase to pass rather than to be the best.
             let phase = ((tile - ox) % tile, (tile - oy) % tile);
-            assert!(d.passing.iter().any(|p| (p.dx, p.dy) == phase), "{pattern:?} offset ({ox}, {oy}): {:?}", d.passing);
+            assert!(
+                d.passing.iter().any(|p| (p.dx, p.dy) == phase),
+                "{pattern:?} offset ({ox}, {oy}): {:?}",
+                d.passing
+            );
         }
     }
 }
@@ -217,15 +312,31 @@ fn chip_and_channel_unmarked_and_wrong_key_are_not_detected() {
             let pattern = Pattern { chip, channel };
             let (w, h) = (side(chip), side(chip));
             for case in 0..40 {
-                let key = if case % 2 == 0 { Key::poc() } else { random_key(&mut rng) };
+                let key = if case % 2 == 0 {
+                    Key::poc()
+                } else {
+                    random_key(&mut rng)
+                };
                 let noise = 1 + rng.below(40) as i32;
                 let mut img = noisy_image(&mut rng, w, h, noise);
                 if case % 4 == 3 {
                     // Marked with another key.
-                    embed_with(&random_key(&mut rng), rng.next() as u32, 4, pattern, &mut img, w, h, 3);
+                    embed_with(
+                        &random_key(&mut rng),
+                        rng.next() as u32,
+                        4,
+                        pattern,
+                        &mut img,
+                        w,
+                        h,
+                        3,
+                    );
                 }
                 let d = detect_with(&key, &channel.plane(&img, 3), w, h, chip);
-                assert!(!matches!(d.decide(0.0), Decision::Detected(_)), "{pattern:?} case {case}: {d:?}");
+                assert!(
+                    !matches!(d.decide(0.0), Decision::Detected(_)),
+                    "{pattern:?} case {case}: {d:?}"
+                );
             }
         }
     }
@@ -243,9 +354,24 @@ fn scale_one_equals_detect_with() {
     let mut rng = Rng(0x5eed_000b);
     for chip in [1, 2] {
         let mut img = noisy_image(&mut rng, 128, 128, 2);
-        embed_with(&Key::poc(), 99, 2, Pattern { chip, channel: Channel::Luma }, &mut img, 128, 128, 3);
+        embed_with(
+            &Key::poc(),
+            99,
+            2,
+            Pattern {
+                chip,
+                channel: Channel::Luma,
+            },
+            &mut img,
+            128,
+            128,
+            3,
+        );
         let plane = Channel::Luma.plane(&img, 3);
-        assert_eq!(detect_scaled(&Key::poc(), &plane, 128, 128, chip, &[1.0]), detect_with(&Key::poc(), &plane, 128, 128, chip));
+        assert_eq!(
+            detect_scaled(&Key::poc(), &plane, 128, 128, chip, &[1.0]),
+            detect_with(&Key::poc(), &plane, 128, 128, chip)
+        );
     }
 }
 
@@ -255,7 +381,10 @@ fn halve(plane: &[u8], w: usize, h: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(w / 2 * h / 2);
     for y in 0..h / 2 {
         for x in 0..w / 2 {
-            let s: u32 = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|(u, v)| plane[(2 * y + v) * w + 2 * x + u] as u32).sum();
+            let s: u32 = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                .iter()
+                .map(|(u, v)| plane[(2 * y + v) * w + 2 * x + u] as u32)
+                .sum();
             out.push(((s + 2) / 4) as u8);
         }
     }
@@ -279,11 +408,22 @@ fn scale_search_reads_a_halved_image() {
             let (sw, sh) = (w / 2, h / 2);
             // Without the search the period is wrong, and nothing is found.
             let plain = detect_with(&key, &small, sw, sh, chip);
-            assert!(!matches!(plain.decide(0.0), Decision::Detected(_)), "chip {chip} {channel:?} case {case}: {plain:?}");
+            assert!(
+                !matches!(plain.decide(0.0), Decision::Detected(_)),
+                "chip {chip} {channel:?} case {case}: {plain:?}"
+            );
             let d = detect_scaled(&key, &small, sw, sh, chip, &scales);
-            assert_eq!(d.decide(0.0), Decision::Detected(id), "chip {chip} {channel:?} case {case}");
+            assert_eq!(
+                d.decide(0.0),
+                Decision::Detected(id),
+                "chip {chip} {channel:?} case {case}"
+            );
             let best = d.best().unwrap();
-            assert!((best.scale - 0.5).abs() < 0.02, "chip {chip} {channel:?} case {case}: best scale {}", best.scale);
+            assert!(
+                (best.scale - 0.5).abs() < 0.02,
+                "chip {chip} {channel:?} case {case}: best scale {}",
+                best.scale
+            );
         }
     }
 }
@@ -299,18 +439,38 @@ fn scale_search_unmarked_and_wrong_key_are_not_detected() {
             let pattern = Pattern { chip, channel };
             let (w, h) = (128, 128);
             for case in 0..12 {
-                let key = if case % 2 == 0 { Key::poc() } else { random_key(&mut rng) };
+                let key = if case % 2 == 0 {
+                    Key::poc()
+                } else {
+                    random_key(&mut rng)
+                };
                 let noise = 1 + rng.below(40) as i32;
                 let mut img = noisy_image(&mut rng, w, h, noise);
                 if case % 4 == 3 {
-                    embed_with(&random_key(&mut rng), rng.next() as u32, 4, pattern, &mut img, w, h, 3);
+                    embed_with(
+                        &random_key(&mut rng),
+                        rng.next() as u32,
+                        4,
+                        pattern,
+                        &mut img,
+                        w,
+                        h,
+                        3,
+                    );
                 }
                 let d = detect_scaled(&key, &channel.plane(&img, 3), w, h, chip, &scales);
                 // Every scale was searched. After resampling and rounding, a few hypotheses
                 // have a correlation of exactly 0 and are undecodable, so not all of them.
                 let all = scales.len() * 64 * chip * chip;
-                assert!(d.decodable <= all && d.decodable * 100 >= all * 95, "{pattern:?} case {case}: {} of {all}", d.decodable);
-                assert!(!matches!(d.decide(0.0), Decision::Detected(_)), "{pattern:?} case {case}: {d:?}");
+                assert!(
+                    d.decodable <= all && d.decodable * 100 >= all * 95,
+                    "{pattern:?} case {case}: {} of {all}",
+                    d.decodable
+                );
+                assert!(
+                    !matches!(d.decide(0.0), Decision::Detected(_)),
+                    "{pattern:?} case {case}: {d:?}"
+                );
             }
         }
     }
@@ -318,9 +478,18 @@ fn scale_search_unmarked_and_wrong_key_are_not_detected() {
 
 /// Halves an interleaved RGB image with [`halve`] on each channel.
 fn halve_rgb(img: &[u8], w: usize, h: usize) -> Vec<u8> {
-    let planes: Vec<Vec<u8>> =
-        (0..3).map(|c| halve(&img.iter().skip(c).step_by(3).copied().collect::<Vec<u8>>(), w, h)).collect();
-    (0..w / 2 * h / 2).flat_map(|i| planes.iter().map(move |p| p[i])).collect()
+    let planes: Vec<Vec<u8>> = (0..3)
+        .map(|c| {
+            halve(
+                &img.iter().skip(c).step_by(3).copied().collect::<Vec<u8>>(),
+                w,
+                h,
+            )
+        })
+        .collect();
+    (0..w / 2 * h / 2)
+        .flat_map(|i| planes.iter().map(move |p| p[i]))
+        .collect()
 }
 
 /// The scale search runs under levels `M` and `H` (with the prefilter, the decoder and, for
@@ -333,23 +502,40 @@ fn levels_read_a_halved_image_with_the_scale_search() {
     let mut rng = Rng(0x5eed_0151);
     let key = Key::poc();
     let (w, h) = (256, 256);
-    for (level, scales) in [(Level::M, coarse_scales()), (Level::H, scale_grid(0.2, 0.5))] {
+    for (level, scales) in [
+        (Level::M, coarse_scales()),
+        (Level::H, scale_grid(0.2, 0.5)),
+    ] {
         for case in 0..2 {
             let id = rng.next() as u32;
             let mut img = noisy_image(&mut rng, w, h, 2);
             embed_level(&key, id, level, &mut img, w, h, 3);
             let small = halve_rgb(&img, w, h);
             if level == Level::M {
-                let plain = LevelDetector::new(level).detect(&key, &small, w / 2, h / 2, 3).0;
-                assert!(!matches!(plain.decide(0.0), Decision::Detected(_)), "{level:?} case {case}: {plain:?}");
+                let plain = LevelDetector::new(level)
+                    .detect(&key, &small, w / 2, h / 2, 3)
+                    .0;
+                assert!(
+                    !matches!(plain.decide(0.0), Decision::Detected(_)),
+                    "{level:?} case {case}: {plain:?}"
+                );
             }
             let det = LevelDetector::new(level).with_scales(scales.clone());
             let d = det.detect(&key, &small, w / 2, h / 2, 3).0;
-            assert_eq!(d.decide(0.0), Decision::Detected(id), "{level:?} case {case}");
+            assert_eq!(
+                d.decide(0.0),
+                Decision::Detected(id),
+                "{level:?} case {case}"
+            );
             let best = d.best().unwrap();
             // Under `H` the estimated map takes up what the scale leaves.
             let total = best.scale * (best.map[0] * best.map[3] - best.map[1] * best.map[2]).sqrt();
-            assert!((total - 0.5).abs() < 0.02, "{level:?} case {case}: scale {} map {:?}", best.scale, best.map);
+            assert!(
+                (total - 0.5).abs() < 0.02,
+                "{level:?} case {case}: scale {} map {:?}",
+                best.scale,
+                best.map
+            );
         }
     }
 }
@@ -373,12 +559,20 @@ fn level_h_reads_unknown_downscales_without_a_scale_search() {
     assert_eq!(level_h.hypotheses(), 4096);
     let narrow = {
         let mut d = LevelDetector::new(Level::H);
-        d.sync = d.sync.map(|s| rakkan_detect::Sync { min_scale: 0.8, ..s });
+        d.sync = d.sync.map(|s| rakkan_detect::Sync {
+            min_scale: 0.8,
+            ..s
+        });
         d
     };
     let loose = {
         let mut d = LevelDetector::new(Level::H);
-        d.sync = d.sync.map(|s| rakkan_detect::Sync { dense: false, vote: false, harmonic: false, ..s });
+        d.sync = d.sync.map(|s| rakkan_detect::Sync {
+            dense: false,
+            vote: false,
+            harmonic: false,
+            ..s
+        });
         d
     };
     let mut loose_halved_reads = 0;
@@ -389,23 +583,59 @@ fn level_h_reads_unknown_downscales_without_a_scale_search() {
         let halved = (halve_rgb(&img, w, h), w / 2, h / 2);
         let three_quarters = {
             let planes: Vec<Vec<u8>> = (0..3)
-                .map(|c| rakkan_detect::resample(&img.iter().skip(c).step_by(3).copied().collect::<Vec<u8>>(), w, h, 192, 192))
+                .map(|c| {
+                    rakkan_detect::resample(
+                        &img.iter().skip(c).step_by(3).copied().collect::<Vec<u8>>(),
+                        w,
+                        h,
+                        192,
+                        192,
+                    )
+                })
                 .collect();
-            ((0..192 * 192).flat_map(|i| planes.iter().map(move |p| p[i])).collect::<Vec<u8>>(), 192, 192)
+            (
+                (0..192 * 192)
+                    .flat_map(|i| planes.iter().map(move |p| p[i]))
+                    .collect::<Vec<u8>>(),
+                192,
+                192,
+            )
         };
-        for (name, (small, sw, sh), factor) in [("50 %", &halved, 0.5), ("75 %", &three_quarters, 0.75)] {
+        for (name, (small, sw, sh), factor) in
+            [("50 %", &halved, 0.5), ("75 %", &three_quarters, 0.75)]
+        {
             let (d, est) = level_h.detect(&key, small, *sw, *sh, 3);
-            assert_eq!(d.decide(0.0), Decision::Detected(id), "{name} case {case}: {est:?}");
+            assert_eq!(
+                d.decide(0.0),
+                Decision::Detected(id),
+                "{name} case {case}: {est:?}"
+            );
             let best = d.best().unwrap();
-            assert!(best.scale == 1.0 && (best.map[0] - factor).abs() < 0.01 && (best.map[3] - factor).abs() < 0.01, "{name} case {case}: {best:?}");
+            assert!(
+                best.scale == 1.0
+                    && (best.map[0] - factor).abs() < 0.01
+                    && (best.map[3] - factor).abs() < 0.01,
+                "{name} case {case}: {best:?}"
+            );
             let n = narrow.detect(&key, small, *sw, *sh, 3).0;
-            assert!(!matches!(n.decide(0.0), Decision::Detected(_)), "{name} case {case}: read with the range from 0.8");
-            if factor == 0.5 && matches!(loose.detect(&key, small, *sw, *sh, 3).0.decide(0.0), Decision::Detected(_)) {
+            assert!(
+                !matches!(n.decide(0.0), Decision::Detected(_)),
+                "{name} case {case}: read with the range from 0.8"
+            );
+            if factor == 0.5
+                && matches!(
+                    loose.detect(&key, small, *sw, *sh, 3).0.decide(0.0),
+                    Decision::Detected(_)
+                )
+            {
                 loose_halved_reads += 1;
             }
         }
     }
-    assert!(loose_halved_reads < 4, "every halved image was read without the densest lattice");
+    assert!(
+        loose_halved_reads < 4,
+        "every halved image was read without the densest lattice"
+    );
 }
 
 /// A level's scale search counts every hypothesis of every scale in its bound and its
@@ -418,22 +648,40 @@ fn level_scale_search_counts_its_hypotheses() {
     for level in [Level::M, Level::H] {
         let plain = LevelDetector::new(level);
         let det = LevelDetector::new(level).with_scales(coarse_scales());
-        assert_eq!(det.hypotheses(), coarse_scales().len() * plain.hypotheses(), "{level:?}");
+        assert_eq!(
+            det.hypotheses(),
+            coarse_scales().len() * plain.hypotheses(),
+            "{level:?}"
+        );
         let ratio = det.fair_coin_bound() / plain.fair_coin_bound();
-        assert!((ratio - coarse_scales().len() as f64).abs() < 1e-9, "{level:?}: {ratio}");
+        assert!(
+            (ratio - coarse_scales().len() as f64).abs() < 1e-9,
+            "{level:?}: {ratio}"
+        );
         for case in 0..3 {
             let noise = 1 + rng.below(30) as i32;
             let img = noisy_image(&mut rng, w, h, noise);
-            let one = LevelDetector::new(level).with_scales(vec![1.0]).detect(&key, &img, w, h, 3);
+            let one = LevelDetector::new(level)
+                .with_scales(vec![1.0])
+                .detect(&key, &img, w, h, 3);
             let base = plain.detect(&key, &img, w, h, 3);
             assert_eq!(one, base, "{level:?} case {case}");
             let d = det.detect(&key, &img, w, h, 3).0;
             let n = d.decodable;
-            assert!(n > 20 * base.0.decodable && n <= det.hypotheses(), "{level:?} case {case}: {n}");
+            assert!(
+                n > 20 * base.0.decodable && n <= det.hypotheses(),
+                "{level:?} case {case}: {n}"
+            );
             let per = plain.decoder.syndromes() as f64 / 4_294_967_296.0;
-            assert!((d.fair_coin_passes - n as f64 * per).abs() < 1e-15, "{level:?} case {case}");
+            assert!(
+                (d.fair_coin_passes - n as f64 * per).abs() < 1e-15,
+                "{level:?} case {case}"
+            );
             assert!(d.p_value() >= d.fair_coin_passes, "{level:?} case {case}");
-            assert!(!matches!(d.decide(0.0), Decision::Detected(_)), "{level:?} case {case}: {d:?}");
+            assert!(
+                !matches!(d.decide(0.0), Decision::Detected(_)),
+                "{level:?} case {case}: {d:?}"
+            );
         }
     }
 }
@@ -445,9 +693,24 @@ fn prefilter_none_equals_detect_with() {
     let mut rng = Rng(0x5eed_000e);
     for chip in [1, 2] {
         let mut img = noisy_image(&mut rng, 128, 128, 3);
-        embed_with(&Key::poc(), 5, 1, Pattern { chip, channel: Channel::Blue }, &mut img, 128, 128, 3);
+        embed_with(
+            &Key::poc(),
+            5,
+            1,
+            Pattern {
+                chip,
+                channel: Channel::Blue,
+            },
+            &mut img,
+            128,
+            128,
+            3,
+        );
         let plane = blue_plane(&img, 3);
-        assert_eq!(detect_prefiltered(&Key::poc(), &plane, 128, 128, chip, Prefilter::None), detect_with(&Key::poc(), &plane, 128, 128, chip));
+        assert_eq!(
+            detect_prefiltered(&Key::poc(), &plane, 128, 128, chip, Prefilter::None),
+            detect_with(&Key::poc(), &plane, 128, 128, chip)
+        );
     }
 }
 
@@ -456,10 +719,22 @@ fn highpass_shifts_the_pattern_by_a_constant_away_from_the_border() {
     // On a flat image the pattern is all the content, and every full 8c × 8c window holds
     // each tile position c² times, so the filtered value is the pattern minus one constant.
     for chip in [1, 2, 3] {
-        let pattern = Pattern { chip, channel: Channel::Blue };
+        let pattern = Pattern {
+            chip,
+            channel: Channel::Blue,
+        };
         let side = 64 * chip;
         let mut img = vec![100u8; side * side * 3];
-        embed_with(&Key::poc(), 0x1234_5678, 4, pattern, &mut img, side, side, 3);
+        embed_with(
+            &Key::poc(),
+            0x1234_5678,
+            4,
+            pattern,
+            &mut img,
+            side,
+            side,
+            3,
+        );
         let plane = blue_plane(&img, 3);
         let f = prefilter(&plane, side, side, chip, Prefilter::HighPass);
         let (lo, hi) = (4 * chip, side - 4 * chip);
@@ -467,7 +742,10 @@ fn highpass_shifts_the_pattern_by_a_constant_away_from_the_border() {
         for y in lo..=hi {
             for x in lo..=hi {
                 let i = y * side + x;
-                assert!((plane[i] as f64 - f[i] - shift).abs() < 1e-9, "chip {chip} ({x}, {y})");
+                assert!(
+                    (plane[i] as f64 - f[i] - shift).abs() < 1e-9,
+                    "chip {chip} ({x}, {y})"
+                );
             }
         }
     }
@@ -487,8 +765,19 @@ fn prefiltered_embed_then_detect() {
                     let noise = 1 + rng.below(3) as i32;
                     let mut img = noisy_image(&mut rng, w, h, noise);
                     embed_with(&Key::poc(), id, amplitude, pattern, &mut img, w, h, 3);
-                    let d = detect_prefiltered(&Key::poc(), &channel.plane(&img, 3), w, h, chip, filter);
-                    assert_eq!(d.decide(0.0), Decision::Detected(id), "{filter:?} {pattern:?} case {case}: A={amplitude} noise={noise}");
+                    let d = detect_prefiltered(
+                        &Key::poc(),
+                        &channel.plane(&img, 3),
+                        w,
+                        h,
+                        chip,
+                        filter,
+                    );
+                    assert_eq!(
+                        d.decide(0.0),
+                        Decision::Detected(id),
+                        "{filter:?} {pattern:?} case {case}: A={amplitude} noise={noise}"
+                    );
                 }
             }
         }
@@ -504,14 +793,30 @@ fn prefiltered_unmarked_and_wrong_key_are_not_detected() {
                 let pattern = Pattern { chip, channel };
                 let (w, h) = (side(chip), side(chip));
                 for case in 0..20 {
-                    let key = if case % 2 == 0 { Key::poc() } else { random_key(&mut rng) };
+                    let key = if case % 2 == 0 {
+                        Key::poc()
+                    } else {
+                        random_key(&mut rng)
+                    };
                     let noise = 1 + rng.below(40) as i32;
                     let mut img = noisy_image(&mut rng, w, h, noise);
                     if case % 4 == 3 {
-                        embed_with(&random_key(&mut rng), rng.next() as u32, 4, pattern, &mut img, w, h, 3);
+                        embed_with(
+                            &random_key(&mut rng),
+                            rng.next() as u32,
+                            4,
+                            pattern,
+                            &mut img,
+                            w,
+                            h,
+                            3,
+                        );
                     }
                     let d = detect_prefiltered(&key, &channel.plane(&img, 3), w, h, chip, filter);
-                    assert!(!matches!(d.decide(0.0), Decision::Detected(_)), "{filter:?} {pattern:?} case {case}: {d:?}");
+                    assert!(
+                        !matches!(d.decide(0.0), Decision::Detected(_)),
+                        "{filter:?} {pattern:?} case {case}: {d:?}"
+                    );
                 }
             }
         }
@@ -533,10 +838,25 @@ fn wiener_reads_a_mark_that_strong_texture_hides_from_the_plain_detector() {
             img[(y * w + x) * 3..][..3].fill(v as u8);
         }
     }
-    embed_with(&Key::poc(), 0xC0FFEE, 1, Pattern::default(), &mut img, w, h, 3);
+    embed_with(
+        &Key::poc(),
+        0xC0FFEE,
+        1,
+        Pattern::default(),
+        &mut img,
+        w,
+        h,
+        3,
+    );
     let plane = blue_plane(&img, 3);
-    assert!(!matches!(detect_with(&Key::poc(), &plane, w, h, 1).decide(0.0), Decision::Detected(_)));
-    assert_eq!(detect_prefiltered(&Key::poc(), &plane, w, h, 1, Prefilter::Wiener).decide(0.0), Decision::Detected(0xC0FFEE));
+    assert!(!matches!(
+        detect_with(&Key::poc(), &plane, w, h, 1).decide(0.0),
+        Decision::Detected(_)
+    ));
+    assert_eq!(
+        detect_prefiltered(&Key::poc(), &plane, w, h, 1, Prefilter::Wiener).decide(0.0),
+        Decision::Detected(0xC0FFEE)
+    );
 }
 
 // A pipeline check of the masked embedding with the unchanged detector, not a rate: low
@@ -557,7 +877,11 @@ fn masked_embed_then_detect() {
                     let mut img = noisy_image(&mut rng, w, h, noise);
                     embed_masked(&key, id, 16, masking, pattern, &mut img, w, h, 3);
                     let d = detect_prefiltered(&key, &channel.plane(&img, 3), w, h, chip, filter);
-                    assert_eq!(d.decide(0.0), Decision::Detected(id), "{filter:?} {pattern:?} case {case}");
+                    assert_eq!(
+                        d.decide(0.0),
+                        Decision::Detected(id),
+                        "{filter:?} {pattern:?} case {case}"
+                    );
                 }
             }
         }
@@ -577,16 +901,39 @@ fn parity_code_embed_then_detect() {
         let id = rng.next() as u32;
         let mut img = noisy_image(&mut rng, w, h, 2);
         let mut plain = img.clone();
-        embed_coded(&key, id, Code::Parity, 2, Pattern::default(), &mut img, w, h, 3);
+        embed_coded(
+            &key,
+            id,
+            Code::Parity,
+            2,
+            Pattern::default(),
+            &mut img,
+            w,
+            h,
+            3,
+        );
         let plane = blue_plane(&img, 3);
         for dec in [&t0, &t2] {
             let d = detect_coded(&key, &plane, w, h, 1, Prefilter::None, dec);
-            assert_eq!(d.decide(0.0), Decision::Detected(id), "case {case}, t = {}", dec.max_errors());
+            assert_eq!(
+                d.decide(0.0),
+                Decision::Detected(id),
+                "case {case}, t = {}",
+                dec.max_errors()
+            );
             // A pass gives the fair-coin expected number of passes, N_t · 2⁻³² per hypothesis.
             let expected = (d.decodable * dec.syndromes()) as f64 / 4_294_967_296.0;
-            assert!((d.p_value() - expected).abs() <= 1e-12 * expected, "case {case}: {}", d.p_value());
+            assert!(
+                (d.p_value() - expected).abs() <= 1e-12 * expected,
+                "case {case}: {}",
+                d.p_value()
+            );
         }
-        assert_eq!(detect_with(&key, &plane, w, h, 1).decide(0.0), Decision::NotDetected, "case {case}");
+        assert_eq!(
+            detect_with(&key, &plane, w, h, 1).decide(0.0),
+            Decision::NotDetected,
+            "case {case}"
+        );
         embed_with(&key, id, 2, Pattern::default(), &mut plain, w, h, 3);
         let d = detect_coded(&key, &blue_plane(&plain, 3), w, h, 1, Prefilter::None, &t0);
         assert_eq!(d.decide(0.0), Decision::NotDetected, "case {case}");
