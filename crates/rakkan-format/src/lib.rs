@@ -177,7 +177,9 @@ impl Channel {
             Channel::Blue => blue_plane(pixels, channels),
             Channel::Luma => pixels
                 .chunks_exact(channels)
-                .map(|p| ((299 * p[0] as u32 + 587 * p[1] as u32 + 114 * p[2] as u32 + 500) / 1000) as u8)
+                .map(|p| {
+                    ((299 * p[0] as u32 + 587 * p[1] as u32 + 114 * p[2] as u32 + 500) / 1000) as u8
+                })
                 .collect(),
         }
     }
@@ -199,7 +201,10 @@ pub struct Pattern {
 impl Default for Pattern {
     /// The original layout: one pixel per chip, blue channel.
     fn default() -> Pattern {
-        Pattern { chip: 1, channel: Channel::Blue }
+        Pattern {
+            chip: 1,
+            channel: Channel::Blue,
+        }
     }
 }
 
@@ -260,8 +265,14 @@ impl Level {
     /// Chip size and channel.
     pub fn pattern(self) -> Pattern {
         match self {
-            Level::L => Pattern { chip: 1, channel: Channel::Blue },
-            Level::M | Level::H => Pattern { chip: 4, channel: Channel::Luma },
+            Level::L => Pattern {
+                chip: 1,
+                channel: Channel::Blue,
+            },
+            Level::M | Level::H => Pattern {
+                chip: 4,
+                channel: Channel::Luma,
+            },
         }
     }
 
@@ -349,7 +360,11 @@ mod tests {
         for &byte in data {
             crc ^= (byte as u16) << 8;
             for _ in 0..8 {
-                crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 };
+                crc = if crc & 0x8000 != 0 {
+                    (crc << 1) ^ 0x1021
+                } else {
+                    crc << 1
+                };
             }
         }
         crc
@@ -369,13 +384,22 @@ mod tests {
             x ^= x << 5;
             let (id, magic) = (x, (x >> 7) as u16);
             let (m, i) = (magic.to_be_bytes(), id.to_be_bytes());
-            assert_eq!(payload_crc(magic, id), crc16_ccitt_false(&[m[0], m[1], i[0], i[1], i[2], i[3]]), "magic {magic:#06x} id {id:#010x}");
+            assert_eq!(
+                payload_crc(magic, id),
+                crc16_ccitt_false(&[m[0], m[1], i[0], i[1], i[2], i[3]]),
+                "magic {magic:#06x} id {id:#010x}"
+            );
         }
     }
 
     #[test]
     fn crc_payload_vectors() {
-        for (id, crc) in [(0x00000000, 0x0853), (0x00000001, 0x1872), (0x12345678, 0xBC7F), (0xFFFFFFFF, 0x919C)] {
+        for (id, crc) in [
+            (0x00000000, 0x0853),
+            (0x00000001, 0x1872),
+            (0x12345678, 0xBC7F),
+            (0xFFFFFFFF, 0x919C),
+        ] {
             assert_eq!(payload_crc(MAGIC, id), crc, "id {id:#010x}");
         }
     }
@@ -482,7 +506,11 @@ mod tests {
             x ^= x >> 17;
             x ^= x << 5;
             let crc = (x >> 3) as u16 ^ (x as u16);
-            assert_eq!(parity(x, crc), parity_by_division(x, crc), "id {x:#010x} crc {crc:#06x}");
+            assert_eq!(
+                parity(x, crc),
+                parity_by_division(x, crc),
+                "id {x:#010x} crc {crc:#06x}"
+            );
         }
         // x^16 mod g for the message 1 (the last bit of the CRC) is the polynomial itself.
         assert_eq!(parity(0, 1), PARITY_POLY);
@@ -493,7 +521,11 @@ mod tests {
         for id in [0u32, 1, 0x12345678, 0xFFFFFFFF] {
             assert_eq!(packet_coded(id, Code::Plain), packet(id));
             let p = packet_coded(id, Code::Parity);
-            assert_eq!(p & 0xFFFF_FFFF_FFFF, packet(id) & 0xFFFF_FFFF_FFFF, "id and CRC bits are shared");
+            assert_eq!(
+                p & 0xFFFF_FFFF_FFFF,
+                packet(id) & 0xFFFF_FFFF_FFFF,
+                "id and CRC bits are shared"
+            );
         }
         // Both codes are affine in the ID: p(a ^ b) = p(a) ^ p(b) ^ p(0).
         for code in [Code::Plain, Code::Parity] {
@@ -504,7 +536,11 @@ mod tests {
                 x ^= x << 5;
                 let (a, b) = (x, x.rotate_left(11) ^ 0x9E37_79B9);
                 let lhs = packet_coded(a ^ b, code);
-                assert_eq!(lhs, packet_coded(a, code) ^ packet_coded(b, code) ^ packet_coded(0, code), "{code:?}");
+                assert_eq!(
+                    lhs,
+                    packet_coded(a, code) ^ packet_coded(b, code) ^ packet_coded(0, code),
+                    "{code:?}"
+                );
             }
         }
     }
@@ -527,7 +563,11 @@ mod tests {
         // Column i is the parity of the message with only bit i set, for the 48 message bits.
         for i in 0..48 {
             let m = 1u64 << i;
-            assert_eq!(cols[16 + i], parity((m >> 16) as u32, m as u16), "column {i}");
+            assert_eq!(
+                cols[16 + i],
+                parity((m >> 16) as u32, m as u16),
+                "column {i}"
+            );
         }
         let mut low = vec![false; 1 << 16];
         low[0] = true;
@@ -539,7 +579,10 @@ mod tests {
             }
         }
         for s in patterns {
-            assert!(!low[s as usize], "two patterns of weight at most 2 share a syndrome");
+            assert!(
+                !low[s as usize],
+                "two patterns of weight at most 2 share a syndrome"
+            );
             low[s as usize] = true;
         }
         let mut seen = vec![false; 1 << 16];
@@ -565,7 +608,11 @@ mod tests {
     /// `s ⊕ 0xcf3f755e` and ID `id ⊕ 0x2f89e5e9` equals that of seed `s` and `id`.
     #[test]
     fn seeds_whose_masks_differ_by_a_packet_difference_give_the_same_patterns() {
-        let mask = |s: u32| NonZeroU32::new(s).map_or(0, |s| (Key::from_seed(s).g0 as u64) << 32 | Key::from_seed(s).g1 as u64);
+        let mask = |s: u32| {
+            NonZeroU32::new(s).map_or(0, |s| {
+                (Key::from_seed(s).g0 as u64) << 32 | Key::from_seed(s).g1 as u64
+            })
+        };
         let syndrome = |x: u64| {
             let d = x ^ packet_coded((x >> 16) as u32, Code::Parity);
             ((d >> 48) << 16 | (d & 0xFFFF)) as u32
@@ -580,7 +627,11 @@ mod tests {
         };
         for _ in 0..1000 {
             let (a, b) = (next(), next());
-            assert_eq!(mask(a ^ b), mask(a) ^ mask(b), "the chips are linear in the seed");
+            assert_eq!(
+                mask(a ^ b),
+                mask(a) ^ mask(b),
+                "the chips are linear in the seed"
+            );
             assert_eq!(q(a ^ b), q(a) ^ q(b), "so is the syndrome of their mask");
         }
         // Rank of Q by elimination over its 32 columns, keeping each row's combination.
@@ -602,11 +653,20 @@ mod tests {
             }
         }
         assert_eq!((rows.len(), kernel), (31, vec![0xcf3f_755e]));
-        assert_eq!(mask(0xcf3f_755e), packet_coded(0x2f89_e5e9, Code::Parity) ^ packet_coded(0, Code::Parity));
+        assert_eq!(
+            mask(0xcf3f_755e),
+            packet_coded(0x2f89_e5e9, Code::Parity) ^ packet_coded(0, Code::Parity)
+        );
         for _ in 0..100 {
             let (s, id) = (next(), next());
-            let (a, b) = (Key::from_seed(NonZeroU32::new(s).unwrap()), Key::from_seed(NonZeroU32::new(s ^ 0xcf3f_755e).unwrap()));
-            assert_eq!(signs_coded(&a, id, Code::Parity), signs_coded(&b, id ^ 0x2f89_e5e9, Code::Parity));
+            let (a, b) = (
+                Key::from_seed(NonZeroU32::new(s).unwrap()),
+                Key::from_seed(NonZeroU32::new(s ^ 0xcf3f_755e).unwrap()),
+            );
+            assert_eq!(
+                signs_coded(&a, id, Code::Parity),
+                signs_coded(&b, id ^ 0x2f89_e5e9, Code::Parity)
+            );
         }
     }
 
@@ -618,10 +678,15 @@ mod tests {
     /// `((u + a) mod 8, (v + b) mod 8)` to `(u, v)`; the inverse shift maps back.
     #[test]
     fn two_ids_whose_marks_are_shifts_of_each_other() {
-        let shift = |s: [i16; 64], a: usize, b: usize| -> [i16; 64] { core::array::from_fn(|k| s[(k % TILE + a) % TILE + TILE * ((k / TILE + b) % TILE)]) };
+        let shift = |s: [i16; 64], a: usize, b: usize| -> [i16; 64] {
+            core::array::from_fn(|k| s[(k % TILE + a) % TILE + TILE * ((k / TILE + b) % TILE)])
+        };
         let key = Key::poc();
         let (x, y) = (41_814_695, 4_086_189_328);
-        let (mx, my) = (signs_coded(&key, x, Code::Parity), signs_coded(&key, y, Code::Parity));
+        let (mx, my) = (
+            signs_coded(&key, x, Code::Parity),
+            signs_coded(&key, y, Code::Parity),
+        );
         assert_ne!(mx, my);
         assert_eq!(shift(mx, 1, 4), my);
         assert_eq!(shift(my, 7, 4), mx);
@@ -633,7 +698,25 @@ mod tests {
     fn the_default_is_level_l() {
         let l = Level::default();
         assert_eq!(l, Level::L);
-        assert_eq!((l.amplitude(), l.pattern(), l.code(), l.max_errors(), l.sync_maps()), (1, Pattern { chip: 1, channel: Channel::Blue }, Code::Parity, 0, 0));
+        assert_eq!(
+            (
+                l.amplitude(),
+                l.pattern(),
+                l.code(),
+                l.max_errors(),
+                l.sync_maps()
+            ),
+            (
+                1,
+                Pattern {
+                    chip: 1,
+                    channel: Channel::Blue
+                },
+                Code::Parity,
+                0,
+                0
+            )
+        );
         assert_eq!(Code::default(), l.code());
         assert_eq!(Pattern::default(), l.pattern());
     }
