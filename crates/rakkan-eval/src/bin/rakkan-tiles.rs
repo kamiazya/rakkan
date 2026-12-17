@@ -4855,6 +4855,9 @@ struct FastMap {
     kind: FastKind,
 }
 
+// `Perm` is much larger than `Avg`. Boxing it waits until its effect on speed and memory is
+// measured.
+#[allow(clippy::large_enum_variant)]
 enum FastKind {
     /// The read is the permutation `p`. An ID is accepted when `σ ⊕ v(a, b)` is in the span
     /// of the ID's map to the syndrome, for `σ` the syndrome of a correctable pattern and
