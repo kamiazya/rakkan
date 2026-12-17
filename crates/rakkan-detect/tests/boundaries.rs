@@ -2,6 +2,8 @@
 //! sizes whose product overflows `usize`, unsupported chip sizes and correction radii, and
 //! the saturation of the binomial tail. Every buffer here is small or empty; no test
 //! allocates an image of the sizes it names.
+// The extreme sizes below are `usize` constants of 64-bit targets, such as `1 << 63`.
+#![cfg(target_pointer_width = "64")]
 
 use rakkan_detect::{
     autocorrelation, binomial32_cdf, detect, detect_any_level, detect_prefiltered, detect_with,
