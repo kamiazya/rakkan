@@ -14,11 +14,18 @@ are copied from takakazu commit `d4100d6863233e17c46a83a9a8a409f09d2988c4`:
 
 The files are byte-identical to their sources; only their paths differ (each experiment's
 `Main.lean` and `Axioms.lean` moved under `Generate/` and `Axioms/`). The models depend on
-takakazu's `evidentc` library (and, through it, `evident-std`) at the same commit, fetched by
-Lake into `.lake/packages`.
+takakazu's `evidentc` library (and, through it, its std library, the Lake package `evident`),
+pinned in `lakefile.toml` and `lake-manifest.json` to a later commit,
+`6c33f2d2f3336d46f8a89e7b2ab00f24894b5dd3`, and fetched by Lake into `.lake/packages`. At that
+commit the source experiments and the crate `evident-kernels` are no longer in takakazu. When
+the pin was raised from `d4100d6`, every generator output, the axiom reports and the 15 files
+were produced with both pins and compared byte for byte (measured on 2026-12-17): the 15 files
+and the axiom reports are identical, and the only other difference is the namespace of one name
+in the IntegerPrng contract and mapping layers and so their fingerprints. The details are in
+`PROVENANCE.md` ("Pin of the `evidentc` library").
 
-`regenerate.sh` runs the generators with the commands of takakazu's crate assembly at that
-commit and writes the 15 files that come from these models (the Rust modules, the host helper,
+`regenerate.sh` runs the generators with the commands of takakazu's crate assembly at
+`d4100d6` and writes the 15 files that come from these models (the Rust modules, the host helper,
 the WESL modules and the test vectors). The unit test module at the end of three of the Rust
 modules is not printed by a generator; `regenerate.sh` reads it from the committed file, and
 reads nothing from takakazu but the `evidentc` library that the generators build against.
@@ -29,10 +36,10 @@ model's `tests.rs` and `link_entry.wesl`) are written by hand.
 
 `check.sh` (CI job `lean`) builds the proofs, checks the axioms of the main theorems with the
 same lists and rules as the source experiments (with takakazu's `scripts/check-axioms.py` at
-that commit, and, for the proven claims of the IntegerPrng manifest, with `claim_axioms.py`
+the pinned commit, and, for the proven claims of the IntegerPrng manifest, with `claim_axioms.py`
 and its negative controls), regenerates the 15 files, compares their SHA-256 with
 `evident-kernels.sha256` (recorded from the same files of takakazu's crate `evident-kernels`
-at that commit) and compares the files with the committed files of `crates/rakkan-kernels`;
+at `d4100d6`) and compares the files with the committed files of `crates/rakkan-kernels`;
 any difference fails it. Neither the takakazu crate's
 manifests, `link_entry.wesl` and `tests.rs` files nor the hand-written files of
 `crates/rakkan-kernels` are compared.

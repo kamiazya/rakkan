@@ -10,9 +10,10 @@
 #   src/image/tile_pattern/vectors{,_masked,_pixel}.txt,
 #   src/checksum/crc16_ccitt_false/vectors.txt                         (test vectors)
 #
-# The commands are those with which takakazu, at the commit pinned in lakefile.toml, assembled
-# these files into its evident-kernels crate. The unit test module at the end of three Rust
-# modules is not printed by a generator: it is read from the committed file of
+# The commands are those with which takakazu, at commit d4100d6863233e17c46a83a9a8a409f09d2988c4
+# (the commit the models were copied from), assembled these files into its evident-kernels
+# crate. The unit test module at the end of three Rust modules is not printed by a generator:
+# it is read from the committed file of
 # crates/rakkan-kernels (tests_of below), and check.sh compares the whole file with the
 # SHA-256 recorded from that takakazu crate. Nothing is read from takakazu except the Lean
 # library that `lake exe` builds against. Every other file of crates/rakkan-kernels is written

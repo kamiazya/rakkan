@@ -1,6 +1,7 @@
 # The Lean models and generators of rakkan's generated computations, copied from takakazu
 # (see README.md). They depend one way on takakazu's evidentc library, pinned to a commit and
-# fetched into .lake/packages; evidentc brings evident-std, which IntegerPrng imports.
+# fetched into .lake/packages; evidentc brings its std library (the Lake package `evident`,
+# named `evident-std` before 6c33f2d), which IntegerPrng imports.
 name = "rakkan-evident"
 defaultTargets = [
   "IntegerPrng", "ChipWord", "TilePattern", "Crc16",
@@ -10,7 +11,7 @@ defaultTargets = [
 [[require]]
 name = "evidentc"
 git = "https://github.com/kamiazya/takakazu"
-rev = "d4100d6863233e17c46a83a9a8a409f09d2988c4"
+rev = "6c33f2d2f3336d46f8a89e7b2ab00f24894b5dd3"
 
 [[lean_lib]]
 name = "IntegerPrng"
