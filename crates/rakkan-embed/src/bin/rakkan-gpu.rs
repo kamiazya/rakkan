@@ -420,8 +420,10 @@ fn run_gpu(
 /// Links `SHADER_DIR/name` with the WESL package of Evident and builds its pipeline.
 fn pipeline(device: &wgpu::Device, shaders: &Path, name: &str) -> wgpu::ComputePipeline {
     let entry = shaders.join(name);
-    let mut options = wesl::CompileOptions::default();
-    options.dependencies = vec![&rakkan_kernels::shaders::PACKAGE];
+    let options = wesl::CompileOptions {
+        dependencies: vec![&rakkan_kernels::shaders::PACKAGE],
+        ..Default::default()
+    };
     let wgsl = wesl::Compiler::new(options)
         .compile(&entry)
         .unwrap_or_else(|e| fail(format!("{}: wesl failed to link:\n{e}", entry.display())))
