@@ -1072,6 +1072,8 @@ fn homography_from(from: [(f64, f64); 4], to: [(f64, f64); 4]) -> [f64; 9] {
         for row in 0..8 {
             if row != col {
                 let f = a[row][col] / a[col][col];
+                // Row `row` −= f · row `col`: two rows of one matrix, column by column.
+                #[allow(clippy::needless_range_loop)]
                 for k in col..9 {
                     a[row][k] -= f * a[col][k];
                 }

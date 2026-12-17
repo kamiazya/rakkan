@@ -506,6 +506,8 @@ mod tests {
         );
         let l = LevelDetector::new(Level::L);
         let (n, mut state, mut seen) = (128, 0x5eed_0210u64, [0; 8]);
+        // `t` is the turn: it also picks the symmetry.
+        #[allow(clippy::needless_range_loop)]
         for t in 0..8 {
             // The first two phases of each turn that have an alias (not the tile as embedded).
             for (dx, dy) in (usize::from(t == 0)..64).map(|ph| (ph % 8, ph / 8)) {

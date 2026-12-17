@@ -614,6 +614,8 @@ fn algebra(sample: usize, threads: usize) {
                     .collect()
             };
             let res = par_chunks(&chosen, threads, work);
+            // `t` indexes the inner level of `res[x]` and is printed.
+            #[allow(clippy::needless_range_loop)]
             for t in 0..2 {
                 let range = |same: bool, h: usize| {
                     let v: Vec<u64> = (0..chosen.len())
@@ -878,6 +880,8 @@ fn phase_sums(
                                 }
                             }
                             let mean = total / (64.0 * block);
+                            // `tile`, `p.sum` and `p.sq` are indexed together by the position.
+                            #[allow(clippy::needless_range_loop)]
                             for k in 0..64 {
                                 let r = tile[k] - mean;
                                 p.sum[k] += r;
@@ -1336,7 +1340,7 @@ fn det2(m: [f64; 4]) -> f64 {
 /// any shape; the library's bound assumes a near-square one.
 fn rect_points(l: [f64; 4], radius: f64) -> Vec<(f64, f64)> {
     let d = det2(l);
-    if !(d.abs() > 1e-9) {
+    if d.is_nan() || d.abs() <= 1e-9 {
         return Vec::new();
     }
     let (ri, rj) = (
@@ -1400,7 +1404,7 @@ fn rect_refine(r: &Autocorrelation, mut l: [f64; 4], radius: f64) -> Option<[f64
     let s = usize::from(len(col(l, 1)) < len(col(l, 0)));
     let mut a = col(l, s);
     let step = len(a);
-    if !(step > 0.5) {
+    if step.is_nan() || step <= 0.5 {
         return None;
     }
     let mut rad = (1.5 * step).min(radius);
@@ -1417,7 +1421,7 @@ fn rect_refine(r: &Autocorrelation, mut l: [f64; 4], radius: f64) -> Option<[f64
                 sx += w * k * px;
                 sy += w * k * py;
             }
-            if !(sw > 0.0) {
+            if sw.is_nan() || sw <= 0.0 {
                 return None;
             }
             a = (sx / sw, sy / sw);
@@ -1462,7 +1466,9 @@ fn rect_refine(r: &Autocorrelation, mut l: [f64; 4], radius: f64) -> Option<[f64
                 ];
             }
             let d = det2(snn);
-            if !(d > 1e-12 * (snn[0] + snn[3]).powi(2)) {
+            // Rejected unless greater, so also when either side is NaN.
+            let floor = 1e-12 * (snn[0] + snn[3]).powi(2);
+            if d.partial_cmp(&floor) != Some(core::cmp::Ordering::Greater) {
                 return None;
             }
             let inv = [snn[3] / d, -snn[1] / d, -snn[2] / d, snn[0] / d];
@@ -1501,7 +1507,7 @@ fn rect_in_range(l: [f64; 4], b0: (f64, f64), lo: f64, hi: f64) -> bool {
 /// has a positive weight. For `w = h = 8` this is `rakkan_detect::harmonic_coverage`.
 fn rect_coverage(spectrum: &Spectrum, l: [f64; 4], s: Shape) -> f64 {
     let d = det2(l);
-    if !(d.abs() > 1e-12) {
+    if d.is_nan() || d.abs() <= 1e-12 {
         return 0.0;
     }
     let g = [l[3] / d, -l[2] / d, -l[1] / d, l[0] / d];
@@ -4851,6 +4857,9 @@ struct FastMap {
     kind: FastKind,
 }
 
+// `Perm` is much larger than `Avg`. Boxing it waits until its effect on speed and memory is
+// measured.
+#[allow(clippy::large_enum_variant)]
 enum FastKind {
     /// The read is the permutation `p`. An ID is accepted when `σ ⊕ v(a, b)` is in the span
     /// of the ID's map to the syndrome, for `σ` the syndrome of a correctable pattern and
@@ -5138,6 +5147,8 @@ fn formats(out: &Path, threads: usize) {
                                 }
                             }
                             if !own {
+                                // The same (t, gr) cell of several nested arrays.
+                                #[allow(clippy::needless_range_loop)]
                                 for t in 0..2 {
                                     for gr in 0..3 {
                                         mc.sums[ri][0][t][gr] += per[t][gr];
@@ -5416,7 +5427,7 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
     let _ = writeln!(o, "# The number of formats: statistical misreads\n\nLevel M, search over 8 orientations, {} images of {}, conditions none and JPEG 75. A read is one member, image, condition, mark and reader shape. Event: a read with a passing hypothesis, except the mark's own format passing its ID. Expectation: the reads' fair-coin passes (union bound).\n", files.len(), dir.display());
     let _ = writeln!(o, "## Per mark and reader shape\n\n| Mark | Reader | Reads | Hypotheses per read, mean | Fair-coin expectation | Events | P(≥ events) |\n|---|---|---|---|---|---|---|");
     for k in std::iter::once(None).chain((0..SET_SHAPES.len()).map(Some)) {
-        for ri in 0..SET_SHAPES.len() {
+        for (ri, reader) in SET_SHAPES.iter().enumerate() {
             let rs: Vec<&CrossRow> = rows
                 .iter()
                 .map(|x| &x.2)
@@ -5428,7 +5439,7 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
                 o,
                 "| {} | {} | {reads} | {hyp:.0} | {fair:.2} | {events} | {:.3} |",
                 k.map_or("none".into(), |k| SET_SHAPES[k].name()),
-                SET_SHAPES[ri].name(),
+                reader.name(),
                 poisson_at_least(events, fair)
             );
         }
@@ -5455,7 +5466,7 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
         }
     }
     let _ = writeln!(o, "\n## The mark's own format\n\n| Mark | Reads | Right | Wrong | Unknown | Not detected |\n|---|---|---|---|---|---|");
-    for k in 0..SET_SHAPES.len() {
+    for (k, mark) in SET_SHAPES.iter().enumerate() {
         let ds: Vec<(Decision, u32)> = rows
             .iter()
             .filter_map(|x| match (x.2.own, x.2.mark) {
@@ -5475,7 +5486,7 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
         let _ = writeln!(
             o,
             "| {} | {} | {right} | {wrong} | {unk} | {} |",
-            SET_SHAPES[k].name(),
+            mark.name(),
             ds.len(),
             ds.len() - right - wrong - unk
         );
@@ -5958,6 +5969,8 @@ mod tests {
                         }
                         let nf = p.n as f64;
                         let (mut bits, mut zs, mut ok) = (0u64, [0f64; 64], true);
+                        // `k` is the bit: it also picks the orientation's position and the key's chip.
+                        #[allow(clippy::needless_range_loop)]
                         for k in 0..64 {
                             let j = orientation(g, r)[k];
                             let mean = p.sum[j] / nf;
@@ -6427,6 +6440,168 @@ mod tests {
                 plain.decision == Decision::Detected(0xCAFE_F00D),
                 matches!(cond, Cond::None),
                 "{cond:?}"
+            );
+        }
+    }
+
+    /// `rect_points` with `L = [x, 0, 0, 1]` (`det L = x` exactly) and radius `2e-9`: the
+    /// point (1, 0) when the determinant passes the check near its edge, nothing when it is
+    /// rejected. A NaN determinant is rejected.
+    #[test]
+    fn rect_points_rejects_a_nan_or_tiny_determinant() {
+        let points = |x: f64| rect_points([x, 0.0, 0.0, 1.0], 2e-9);
+        for x in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            0.0,
+            1e-9,
+            -1e-9,
+            1e-9f64.next_down(),
+        ] {
+            assert_eq!(points(x), Vec::new(), "det {x:e}");
+        }
+        for x in [1e-9f64.next_up(), (-1e-9f64).next_down()] {
+            assert_eq!(points(x), vec![(1.0, 0.0)], "det {x:e}");
+        }
+    }
+
+    /// `rect_coverage` with `L = [x, 0, 0, 1]` and a spectrum whose every weight is positive:
+    /// 1 when the determinant passes the check, 0 when it is rejected (NaN included).
+    #[test]
+    fn rect_coverage_rejects_a_nan_or_tiny_determinant() {
+        let spectrum = Spectrum {
+            nx: 16,
+            ny: 16,
+            weights: vec![1.0; 256],
+        };
+        let coverage = |x: f64| rect_coverage(&spectrum, [x, 0.0, 0.0, 1.0], sh(8, 8));
+        for x in [f64::NAN, 0.0, 1e-12, -1e-12, 1e-12f64.next_down()] {
+            assert_eq!(coverage(x), 0.0, "det {x:e}");
+        }
+        for x in [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            1e-12f64.next_up(),
+            (-1e-12f64).next_down(),
+            1.0,
+        ] {
+            assert_eq!(coverage(x), 1.0, "det {x:e}");
+        }
+    }
+
+    /// An autocorrelation (lags up to 24) for `rect_refine` from `L = [8, 0, 0, 12]` with
+    /// radius 18: `a` at the multiples (8, 0) and (16, 0) of the shorter vector, `b` at the
+    /// lattice points (−8, 12), (0, 12) and (8, 12), and 0 elsewhere.
+    fn rect_lattice(a: f64, b: f64) -> Autocorrelation {
+        let lag = 24i64;
+        let side = 2 * lag + 1;
+        let mut values = vec![0.0; (side * side) as usize];
+        let mut put = |x: i64, y: i64, v: f64| values[((y + lag) * side + x + lag) as usize] = v;
+        put(8, 0, a);
+        put(16, 0, a);
+        for x in [-8, 0, 8] {
+            put(x, 12, b);
+        }
+        Autocorrelation {
+            max_lag: lag as usize,
+            values,
+        }
+    }
+
+    fn near_rect(l: Option<[f64; 4]>) -> bool {
+        l.is_some_and(|l| {
+            l.iter()
+                .zip([8.0, 0.0, 0.0, 12.0])
+                .all(|(x, y)| (x - y).abs() < 1e-9)
+        })
+    }
+
+    /// The first check of `rect_refine`: the shorter vector's length `x` must be above 0.5
+    /// (a NaN length is rejected). At the edge both sides give `None` (a vector this short
+    /// fails the later checks too), so the accepted side is shown by a whole lattice.
+    #[test]
+    fn rect_refine_rejects_a_nan_or_short_step() {
+        let r = rect_lattice(1.0, 1.0);
+        for x in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            0.0,
+            0.5,
+            0.5f64.next_down(),
+            0.5f64.next_up(),
+        ] {
+            assert_eq!(
+                rect_refine(&r, [x, 0.0, 0.0, 12.0], 18.0),
+                None,
+                "step {x:e}"
+            );
+        }
+        assert!(near_rect(rect_refine(&r, [8.0, 0.0, 0.0, 12.0], 18.0)));
+    }
+
+    /// The second check: the weight `Σ w k²` of the shorter vector's peaks must be positive.
+    /// NaN and −∞ peaks weigh 0; a +∞ peak passes it and makes the vector NaN, which then
+    /// finds no peaks; the smallest positive peak is accepted.
+    #[test]
+    fn rect_refine_rejects_a_nan_or_zero_weight() {
+        for a in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -0.0] {
+            assert_eq!(
+                rect_refine(&rect_lattice(a, 1.0), [8.0, 0.0, 0.0, 12.0], 18.0),
+                None,
+                "peak {a:e}"
+            );
+        }
+        for a in [0f64.next_up(), 1.0] {
+            assert!(
+                near_rect(rect_refine(
+                    &rect_lattice(a, 1.0),
+                    [8.0, 0.0, 0.0, 12.0],
+                    18.0
+                )),
+                "peak {a:e}"
+            );
+        }
+    }
+
+    /// The third check: the normal matrix of the whole lattice is `diag(5 + 2b, 3b)`, so
+    /// `det = (5 + 2b) 3b` against the floor `1e-12 (5 + 5b)²`. At `b = EDGE` the two are
+    /// equal and the fit is rejected; one step above it is accepted. A +∞ peak makes the
+    /// determinant NaN (`∞ · 0`), which is rejected.
+    #[test]
+    fn rect_refine_rejects_a_nan_or_tiny_determinant() {
+        const EDGE: f64 = 1.6666666666711104e-12;
+        // At run time, as in `rect_refine` (a constant `powi` may be folded differently).
+        let e = std::hint::black_box(EDGE);
+        let (s0, s3) = ((1.0 + 4.0 + e) + 0.0 + e, e + e + e);
+        assert_eq!(
+            det2([s0, 0.0, 0.0, s3]),
+            1e-12 * (s0 + s3).powi(2),
+            "the edge is exact"
+        );
+        for b in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            0.0,
+            EDGE,
+            EDGE.next_down(),
+        ] {
+            assert_eq!(
+                rect_refine(&rect_lattice(1.0, b), [8.0, 0.0, 0.0, 12.0], 18.0),
+                None,
+                "peak {b:e}"
+            );
+        }
+        for b in [EDGE.next_up(), 1.0] {
+            assert!(
+                near_rect(rect_refine(
+                    &rect_lattice(1.0, b),
+                    [8.0, 0.0, 0.0, 12.0],
+                    18.0
+                )),
+                "peak {b:e}"
             );
         }
     }
