@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check the Lean models of this directory and compare their generators' output with the
-# crate crates/rakkan-kernels generated from them, and with takakazu's evident-kernels crate
-# that they were copied with.
+# crate crates/rakkan-kernels generated from them, and with the SHA-256 recorded from
+# takakazu's evident-kernels crate that they were copied with.
 #
 #   1. lake build: the proofs of the four models (IntegerPrng, ChipWord, TilePattern, Crc16)
 #      and their four generators.
@@ -10,16 +10,20 @@
 #      Lean.ofReduceBool (or, from Lean 4.36, the auxiliary axiom NAME._native.TACTIC.ax_*
 #      that native_decide and bv_decide add) only in the theorems named below with --native.
 #      The checker is takakazu's scripts/check-axioms.py at the pinned commit. For IntegerPrng,
-#      also the proven claims of its manifest against those axioms (check_claim_axioms.py).
-#   3. Every file of crates/evident-kernels that takakazu's generate-crate.sh takes from these
-#      four models, regenerated here into a temporary directory the same way (regenerate.sh),
-#      and compared with `diff -u` against the crate at the pinned commit
-#      (.lake/packages/evidentc). The manifests, link_entry.wesl and tests.rs of each model are
-#      not compared: they are written by takakazu's experiments/evident-kernels (the manifests
-#      with claims and mutant counts of that crate), not by these generators.
+#      also the proven claims of its manifest against those axioms (claim_axioms.py, with its
+#      negative controls).
+#   3. The 15 files of crates/rakkan-kernels that come from these four models, regenerated
+#      into a temporary directory (regenerate.sh), and their SHA-256 compared with
+#      evident-kernels.sha256: those of the same files of takakazu's crate
+#      crates/evident-kernels at commit d4100d6863233e17c46a83a9a8a409f09d2988c4, recorded from
+#      that commit. The manifests, link_entry.wesl and tests.rs of each model of that crate are
+#      not recorded: they were written by takakazu's crate assembly, not by these generators.
 #   4. The same 15 regenerated files compared with `diff -u` against the committed files of
 #      crates/rakkan-kernels, which generate-crate.sh writes. The other files of that crate are
 #      written by hand and are not compared.
+#
+# Nothing is read from takakazu but the Lean library that the models build against and
+# scripts/check-axioms.py, both at the pinned commit.
 #
 # Exit code 0 means every check passed.
 #
@@ -49,13 +53,12 @@ step() {
   echo "==> $1"
 }
 
-for tool in lake git python3 diff sed grep awk; do
+for tool in lake git python3 diff sed grep awk sha256sum; do
   command -v "$tool" >/dev/null || { echo "FAIL: required tool not found: $tool" >&2; exit 127; }
 done
 
 rev=d4100d6863233e17c46a83a9a8a409f09d2988c4
 evidentc=.lake/packages/evidentc
-crate="$evidentc/crates/evident-kernels"
 
 step "lake build (checks the proofs)"
 lake build
@@ -67,11 +70,11 @@ got=$(git -C "$evidentc" rev-parse HEAD)
 tmp="$(mktemp -d)"
 check_axioms="$evidentc/scripts/check-axioms.py"
 
-step "axioms: IntegerPrng (experiments/integer-prng)"
+step "axioms: IntegerPrng"
 # Lean breaks a long report over several lines; `join` puts each report on one line, and
 # fails on a line that is not a report.
 lake env lean Axioms/IntegerPrng.lean > "$tmp/integer-prng-axioms-raw.txt"
-axioms=$(python3 -I "$evidentc/experiments/integer-prng/check_claim_axioms.py" join "$tmp/integer-prng-axioms-raw.txt")
+axioms=$(python3 -I claim_axioms.py join "$tmp/integer-prng-axioms-raw.txt")
 echo "$axioms"
 echo "$axioms" > "$tmp/integer-prng-axioms.txt"
 # Only the bv_decide proof (step_injective) may trust the compiler (Lean.ofReduceBool).
@@ -80,10 +83,12 @@ python3 -I "$check_axioms" check --count 32 \
 # Every theorem named by a proven claim of the manifest has an axiom report, and the claim
 # states Lean.ofReduceBool exactly where the theorem depends on it.
 lake exe gen-integer-prng manifest > "$tmp/integer-prng-manifest.json"
-python3 -I "$evidentc/experiments/integer-prng/check_claim_axioms.py" check \
-  "$tmp/integer-prng-axioms.txt" "$tmp/integer-prng-manifest.json"
+python3 -I claim_axioms.py check "$tmp/integer-prng-axioms.txt" "$tmp/integer-prng-manifest.json"
+# Negative controls: the same check rejects the manifest with the statement of any one of those
+# theorems flipped, or with any one of them renamed to a theorem that has no report.
+python3 -I claim_axioms.py controls "$tmp/integer-prng-axioms.txt" "$tmp/integer-prng-manifest.json"
 
-step "axioms: ChipWord (experiments/chip-word)"
+step "axioms: ChipWord"
 axioms=$(lake env lean Axioms/ChipWord.lean)
 echo "$axioms"
 # Only the bv_decide proof (wAcc_eq_chips) and the theorems built on it may trust the
@@ -94,13 +99,13 @@ python3 -I "$check_axioms" check --count 24 \
   --native ChipWord.chipWordRust_eval \
   --native ChipWord.chipWordWgsl_eval <<<"$axioms"
 
-step "axioms: TilePattern (experiments/tile-pattern)"
+step "axioms: TilePattern"
 axioms=$(lake env lean Axioms/TilePattern.lean)
 echo "$axioms"
 # Lean's three standard axioms only: no proof here may trust Lean.ofReduceBool.
 python3 -I "$check_axioms" check --count 51 <<<"$axioms"
 
-step "axioms: Crc16 (experiments/crc16)"
+step "axioms: Crc16"
 axioms=$(lake env lean Axioms/Crc16.lean)
 echo "$axioms"
 # Only the bv_decide proofs (stepU32_eq, bytes_eq) and the theorems built on them may trust
@@ -134,8 +139,16 @@ compare() {
   [ "$differ" -eq 0 ] || { echo "the generated files differ from $1" >&2; exit 1; }
 }
 
-step "compare with crates/evident-kernels at $rev"
-compare "$crate"
+step "SHA-256 against crates/evident-kernels at d4100d6 (evident-kernels.sha256)"
+# The path and SHA-256 of every regenerated file, as sha256sum prints them, in the order of
+# the list; any missing, extra or differing file is a difference.
+(cd "$g" && find . -type f | sed 's#^\./##' | LC_ALL=C sort | while IFS= read -r f; do
+  sha256sum "$f"
+done) > "$tmp/crate.sha256"
+grep -v '^#' evident-kernels.sha256 > "$tmp/recorded.sha256"
+[ "$(wc -l < "$tmp/recorded.sha256")" -eq 15 ] || { echo "expected 15 recorded files" >&2; exit 1; }
+diff -u "$tmp/recorded.sha256" "$tmp/crate.sha256"
+echo "same SHA-256: 15 files"
 
 step "compare with crates/rakkan-kernels (run lean/generate-crate.sh to update it)"
 compare ../crates/rakkan-kernels

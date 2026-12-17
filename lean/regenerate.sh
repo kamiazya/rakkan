@@ -10,11 +10,13 @@
 #   src/image/tile_pattern/vectors{,_masked,_pixel}.txt,
 #   src/checksum/crc16_ccitt_false/vectors.txt                         (test vectors)
 #
-# The commands are those of takakazu's per-model generate-crate.sh and
-# experiments/evident-kernels/generate-crate.sh at the commit pinned in lakefile.toml, which
-# assembled these files into its evident-kernels crate. The unit tests appended to three Rust
-# modules are read from those per-model scripts in .lake/packages/evidentc. Every other file
-# of crates/rakkan-kernels is written by hand.
+# The commands are those with which takakazu, at the commit pinned in lakefile.toml, assembled
+# these files into its evident-kernels crate. The unit test module at the end of three Rust
+# modules is not printed by a generator: it is read from the committed file of
+# crates/rakkan-kernels (tests_of below), and check.sh compares the whole file with the
+# SHA-256 recorded from that takakazu crate. Nothing is read from takakazu except the Lean
+# library that `lake exe` builds against. Every other file of crates/rakkan-kernels is written
+# by hand.
 #
 # Used by check.sh (compare) and generate-crate.sh (write); run `lake build` first, so that
 # `lake exe` prints only the generators' output.
@@ -29,7 +31,7 @@ cd "$(dirname "$0")"
 if [ -d "$HOME/.elan/bin" ]; then
   export PATH="$HOME/.elan/bin:$PATH"
 fi
-evidentc=.lake/packages/evidentc
+crate=../crates/rakkan-kernels
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -37,24 +39,24 @@ mkdir -p "$g/src/random/xorshift32" "$g/src/random/chip_word" "$g/src/image/tile
   "$g/src/checksum/crc16_ccitt_false" "$g/src/shaders/random" "$g/src/shaders/image" \
   "$g/src/shaders/checksum"
 
-# wesl_module SRC DEST: the per-model WGSL file as a WESL module whose functions are public,
-# as experiments/evident-kernels/generate-crate.sh makes it.
+# wesl_module SRC DEST: the per-model WGSL file as a WESL module whose functions are public.
 wesl_module() {
   sed 's/^fn /public fn /' "$1" > "$2"
   grep -q '^public fn ' "$2" || { echo "no function in $1" >&2; exit 1; }
 }
 
-# tests_of EXPERIMENT: the unit test module that the experiment's generate-crate.sh appends
-# to the generated Rust (its one `cat >> "$tmp/lib.rs" <<'RS'` block). This text is written
-# by that script, not by the generator.
+# tests_of FILE: the unit test module at the end of the committed crates/rakkan-kernels/FILE,
+# from its one `#[cfg(test)]` line, which must follow an empty line, to the end of the file;
+# printed after an empty line. This text is written by hand, not by the generator.
 tests_of() {
-  local script="$evidentc/experiments/$1/generate-crate.sh" n
-  n=$(grep -c "^cat >> \"\$tmp/lib.rs\" <<'RS'\$" "$script" || true)
-  [ "$n" -eq 1 ] || { echo "$script: expected one appended test block, found $n" >&2; exit 1; }
-  awk "/^cat >> \"\\\$tmp\/lib.rs\" <<'RS'\$/ { on = 1; next } on && /^RS\$/ { exit } on { print }" "$script"
+  local file="$crate/$1" n
+  n=$(grep -c '^#\[cfg(test)\]$' "$file" || true)
+  [ "$n" -eq 1 ] || { echo "$file: expected one #[cfg(test)] line, found $n" >&2; exit 1; }
+  awk '/^#\[cfg\(test\)\]$/ { if (prev != "") exit 1; on = 1; print "" } on { print } { prev = $0 }' \
+    "$file" || { echo "$file: no empty line before #[cfg(test)]" >&2; exit 1; }
 }
 
-# integer-prng (experiments/integer-prng/generate-crate.sh, then evident-kernels).
+# integer-prng.
 lake exe gen-integer-prng rust-api > "$g/src/random/xorshift32.rs"
 printf '\npub mod host;\n' >> "$g/src/random/xorshift32.rs"
 lake exe gen-integer-prng rust-host > "$g/src/random/xorshift32/host.rs"
@@ -64,7 +66,7 @@ lake exe gen-integer-prng oracle 20240601 1024 > "$g/src/random/xorshift32/vecto
 
 # chip-word.
 lake exe gen-chip-word rust > "$g/src/random/chip_word.rs"
-tests_of chip-word >> "$g/src/random/chip_word.rs"
+tests_of src/random/chip_word.rs >> "$g/src/random/chip_word.rs"
 lake exe gen-chip-word wesl > "$tmp/xorshift32_chip_word.wgsl"
 wesl_module "$tmp/xorshift32_chip_word.wgsl" "$g/src/shaders/random/chip_word.wesl"
 lake exe gen-chip-word vectors > "$g/src/random/chip_word/vectors.txt"
@@ -80,7 +82,7 @@ for f in masked pixel; do
     sed 's#^//!#//#' "$tmp/$f.rs"
   } >> "$g/src/image/tile_pattern.rs"
 done
-tests_of tile-pattern >> "$g/src/image/tile_pattern.rs"
+tests_of src/image/tile_pattern.rs >> "$g/src/image/tile_pattern.rs"
 {
   lake exe gen-tile-pattern wesl-crate
   echo
@@ -95,7 +97,7 @@ lake exe gen-tile-pattern vectors-pixel > "$g/src/image/tile_pattern/vectors_pix
 
 # crc16.
 lake exe gen-crc16 rust > "$g/src/checksum/crc16_ccitt_false.rs"
-tests_of crc16 >> "$g/src/checksum/crc16_ccitt_false.rs"
+tests_of src/checksum/crc16_ccitt_false.rs >> "$g/src/checksum/crc16_ccitt_false.rs"
 lake exe gen-crc16 wesl > "$tmp/crc16_ccitt_false.wgsl"
 wesl_module "$tmp/crc16_ccitt_false.wgsl" "$g/src/shaders/checksum/crc16_ccitt_false.wesl"
 lake exe gen-crc16 vectors > "$g/src/checksum/crc16_ccitt_false/vectors.txt"
