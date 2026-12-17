@@ -3,6 +3,16 @@
 //! `lean/evident-kernels.sha256` and the hand-written ones in `hand-written.txt`; see
 //! `PROVENANCE.md` at the repository root.
 //!
+//! This crate is the shared computation base of the other rakkan crates, not a supported public
+//! API. Its items are `pub` so that those crates, the shaders and the tools of this workspace can
+//! use them; that accessibility promises no stability to users outside the workspace, and any item
+//! may change or move in any release. The API that rakkan offers is that of `rakkan-format`,
+//! `rakkan-embed` and `rakkan-detect` (still a research preview; see `README.md`). Some generated
+//! items have no caller outside this crate's own tests and shaders today (for example
+//! `xorshift32_next`, `random::xorshift32::host::gpu_seed_buffer` and `tile_pattern_word`); they
+//! are kept as generated, not removed, renamed or made private, until the generated items can be
+//! chosen from what the other crates use.
+//!
 //! Rust: one module per model: `random::xorshift32` (with `random::xorshift32::host`),
 //! `random::chip_word`, `image::tile_pattern` and `checksum::crc16_ccitt_false`.
 //!

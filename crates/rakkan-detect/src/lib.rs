@@ -4,7 +4,9 @@
 //! the tile lattice, also at a named robustness level or without knowing the level. It does
 //! not depend on the embedding.
 //!
-//! All of it is hand-written floating-point code; see `PROVENANCE.md`.
+//! This crate's own code is all hand-written: floating-point code, and the integer syndromes
+//! and error patterns of the packet codes (`syndrome`, `Decoder`), which build on the packet
+//! and CRC of `rakkan-format`; see `PROVENANCE.md`.
 
 use rakkan_format::{packet_coded, payload_crc, Code, Key, Level, MAGIC, TILE};
 
