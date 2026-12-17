@@ -38,7 +38,7 @@ import json
 import re
 import sys
 
-TRUSTED = "Lean.ofReduceBool"
+REDUCE_BOOL = "Lean.ofReduceBool"
 STATEMENT = "trusts the Lean.ofReduceBool axiom"
 REPORT = re.compile(r"'([^']+)' (?:depends on axioms: \[(.*)\]|does not depend on any axioms)")
 IDENT = r"[^\W\d][\w'!?\u2080-\u209c]*"
@@ -70,7 +70,7 @@ def reports(text):
         if name in axioms:
             raise Rejected(f"reported twice: {name}")
         native = re.compile(re.escape(name) + r"\._native\.[A-Za-z_][A-Za-z0-9_]*\.ax(?:_[0-9]+)+")
-        axioms[name] = {TRUSTED if native.fullmatch(a) else a
+        axioms[name] = {REDUCE_BOOL if native.fullmatch(a) else a
                         for a in (s.strip() for s in (m.group(2) or "").split(",")) if a}
     return lines, axioms
 
@@ -83,9 +83,9 @@ def evidence_items(text):
         if m is None:
             raise Rejected(f"no theorem name with a namespace at column {pos + 1}")
         parts = [] if m.group(2) is None else m.group(2).split("; ")
-        bad = [p for p in parts if TRUSTED in p and p != STATEMENT]
+        bad = [p for p in parts if REDUCE_BOOL in p and p != STATEMENT]
         if bad:
-            raise Rejected(f"the note of {m.group(1)} mentions {TRUSTED} as {bad[0]!r}")
+            raise Rejected(f"the note of {m.group(1)} mentions {REDUCE_BOOL} as {bad[0]!r}")
         items.append((m.group(1), STATEMENT in parts))
         pos = m.end()
         if pos == len(text):
@@ -107,11 +107,11 @@ def failures(axioms, manifest):
         for theorem, stated in items:
             if theorem not in axioms:
                 out.append(f"{c['claim']}: no axiom report for {theorem}")
-            elif stated and TRUSTED not in axioms[theorem]:
-                out.append(f"{c['claim']}: the note of {theorem} states {TRUSTED}, "
+            elif stated and REDUCE_BOOL not in axioms[theorem]:
+                out.append(f"{c['claim']}: the note of {theorem} states {REDUCE_BOOL}, "
                            "on which it does not depend")
-            elif not stated and TRUSTED in axioms[theorem]:
-                out.append(f"{c['claim']}: {theorem} depends on {TRUSTED}, "
+            elif not stated and REDUCE_BOOL in axioms[theorem]:
+                out.append(f"{c['claim']}: {theorem} depends on {REDUCE_BOOL}, "
                            "which its note does not state")
     return out, len(proven)
 
