@@ -117,8 +117,8 @@ impl Code {
     }
 }
 
-/// Generator polynomial of [`parity`], without its `x^16` term: `x^16 + x^13 + x^12 + x^11
-/// + x^10 + x^8 + x^6 + x^5 + x^2 + 1`, the polynomial of CRC-16/DNP. Among all
+/// Generator polynomial of [`parity`], without its `x^16` term: `x^16 + x^13 + x^12 + x^11 +
+/// x^10 + x^8 + x^6 + x^5 + x^2 + 1`, the polynomial of CRC-16/DNP. Among all
 /// degree-16 generators it is one of those whose shortened cyclic code of length 64 reaches
 /// the largest minimum distance, 6.
 pub const PARITY_POLY: u16 = 0x3D65;
@@ -649,7 +649,7 @@ mod tests {
                 kernel.push(c);
             } else {
                 rows.push((v, c));
-                rows.sort_by(|a, b| b.0.cmp(&a.0));
+                rows.sort_by_key(|r| core::cmp::Reverse(r.0));
             }
         }
         assert_eq!((rows.len(), kernel), (31, vec![0xcf3f_755e]));

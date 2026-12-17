@@ -126,7 +126,7 @@ fn main() {
     }
     let parity: u32 = (0..32).filter(|&j| mask(1 << j).count_ones() % 2 == 1).fold(0, |a, j| a | 1 << j);
     println!("- Weight parity of the mask is the linear function `popcount(seed & {parity:#010x}) mod 2` of the seed");
-    let even = (0..10_000).all(|_| packet_coded(next(), Code::Parity).count_ones() % 2 == 0);
+    let even = (0..10_000).all(|_| packet_coded(next(), Code::Parity).count_ones().is_multiple_of(2));
     println!("- Every parity packet has even weight (10,000 random IDs; the generator has the factor x + 1): {even}");
 
     // 2. Seeds.

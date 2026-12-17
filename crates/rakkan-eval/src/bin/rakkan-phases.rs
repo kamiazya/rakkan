@@ -1088,7 +1088,7 @@ fn min_distance(k: &Lin, n: usize, max_w: usize) -> Option<u32> {
 /// The tile word of `(x + 1)^i (y + 1)^j` on the 8 × 8 torus (position `u + 8v` at bit
 /// `63 − u − 8v`): by Lucas's theorem its ones are the `(u, v)` with `u ⊆ i`, `v ⊆ j` bitwise.
 fn monomial(i: usize, j: usize) -> u64 {
-    (0..64).filter(|k| k % 8 & !i == 0 && k / 8 & !j == 0).fold(0, |w, k| w | 1 << (63 - k))
+    (0..64).filter(|k| (k % 8) & !i == 0 && (k / 8) & !j == 0).fold(0, |w, k| w | 1 << (63 - k))
 }
 
 /// `2^(popcount i + popcount j)`, the weight of [`monomial`] `(i, j)`.
@@ -1297,7 +1297,7 @@ fn invariant(threads: usize) {
                 kernel.push(c);
             } else {
                 sp.push((v, c));
-                sp.sort_by(|a, b| b.0.cmp(&a.0));
+                sp.sort_by_key(|r| std::cmp::Reverse(r.0));
             }
         }
         (sp.len(), kernel.iter().all(|&x| gf2::s_lin(apply(p, ell(x))) == 0))
@@ -2662,7 +2662,7 @@ mod tests {
             let p0 = packet_coded(0, code);
             // Every packet difference has even weight (a basis of them does), so every
             // distance from a moved read to a packet is even, and no `A_σ` has full rank.
-            assert!((0..32).all(|j| (packet_coded(1 << j, code) ^ p0).count_ones() % 2 == 0), "{code:?}");
+            assert!((0..32).all(|j| (packet_coded(1 << j, code) ^ p0).count_ones().is_multiple_of(2)), "{code:?}");
             assert!(maps.iter().all(|m| m.span.rank() <= 31));
             for _ in 0..500 {
                 let mv = &maps[next(&mut state) as usize % maps.len()];
@@ -2862,7 +2862,7 @@ mod tests {
                 kernel.push(c);
             } else {
                 rows.push((v, c));
-                rows.sort_by(|a, b| b.0.cmp(&a.0));
+                rows.sort_by_key(|r| std::cmp::Reverse(r.0));
             }
         }
         assert_eq!(kernel.len(), 24);

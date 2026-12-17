@@ -191,8 +191,8 @@ fn turned(g: usize, s: Shape) -> Shape {
 
 /// What a reader of shape `r` reads at phase `(dx, dy)` from an image whose mark of shape `k`
 /// was turned by `g`: for each reader position, the set of mark positions it averages (bit
-/// `j` for position `j`). Reader position `(u, v)` covers the pixels `(dx + u + r.w i, dy + v
-/// + r.h j)`; they come from the pixels `turn(g, ·)` of the image as embedded, whose mark
+/// `j` for position `j`). Reader position `(u, v)` covers the pixels `(dx + u + r.w i, dy + v +
+/// r.h j)`; they come from the pixels `turn(g, ·)` of the image as embedded, whose mark
 /// positions are their coordinates modulo `k.w` and `k.h`. A translation of the mark only
 /// relabels the phases, so the 64 phases with the mark at the origin are all of them.
 fn classes(r: Shape, k: Shape, g: usize, dx: usize, dy: usize) -> [u64; 64] {
@@ -268,13 +268,13 @@ impl System {
                 kernel.push(c);
             } else {
                 basis.push((v, c));
-                basis.sort_by(|a, b| b.0.cmp(&a.0));
+                basis.sort_by_key(|r| std::cmp::Reverse(r.0));
             }
         }
         System { rank: basis.len() as u32, kernel }
     }
     fn consistent(&self, rhs: u128) -> bool {
-        self.kernel.iter().all(|&c| (c & rhs).count_ones() % 2 == 0)
+        self.kernel.iter().all(|&c| (c & rhs).count_ones().is_multiple_of(2))
     }
 }
 
@@ -1442,7 +1442,8 @@ impl SyncCond {
     }
     fn apply(self, img: &RgbImage) -> RgbImage {
         let (w, h) = (img.width() as usize, img.height() as usize);
-        let per_plane = |f: &dyn Fn(&[u8]) -> (Vec<u8>, usize, usize)| {
+        type Plane = (Vec<u8>, usize, usize);
+        let per_plane = |f: &dyn Fn(&[u8]) -> Plane| {
             let planes: Vec<_> = (0..3).map(|c| f(&img.as_raw().iter().skip(c).step_by(3).copied().collect::<Vec<u8>>())).collect();
             let (ow, oh) = (planes[0].1, planes[0].2);
             let raw = (0..ow * oh).flat_map(|i| planes.iter().map(move |p| p.0[i])).collect();
@@ -3668,6 +3669,9 @@ fn read_through(p: &Perm, ga: u64, gb: u64, id: u32, t: u32, cols: &[u32; 64]) -
     nearest_packet(apply(p, packet_coded(id, Code::Parity) ^ gb) ^ ga, t, cols).map(|w| (w >> 16) as u32)
 }
 
+/// (reader member, ID, turn, dx, dy, ID read).
+type Example = (usize, u32, usize, usize, usize, u32);
+
 /// Per mark format: sums of the accepted IDs per reader shape, radius and image group,
 /// across formats (`[0]`) and for the format's own reader (`[1]`), with the smallest and
 /// largest sum of one reader member; and per configuration, radius and scope (as embedded,
@@ -3682,7 +3686,7 @@ struct MarkCounts {
     unlisted: Vec<[[u64; 2]; 2]>,
     /// One example per reader shape and axis-swapping turn across formats at `t = 1`:
     /// (reader member, ID, turn, dx, dy, ID read).
-    examples: Vec<Vec<(usize, u32, usize, usize, usize, u32)>>,
+    examples: Vec<Vec<Example>>,
 }
 
 /// `formats`: the certain collisions of every configuration of [`CONFIGS`], exact over all
@@ -3873,7 +3877,8 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
     let files = png_list(dir);
     // Marks: per image and shape, a member and an ID, from a stream that no other run uses.
     let mut x = ID_SEED ^ 0x00c0_55ed;
-    let jobs: Vec<(usize, PathBuf, Vec<(usize, u32)>)> = files
+    type Job = (usize, PathBuf, Vec<(usize, u32)>);
+    let jobs: Vec<Job> = files
         .iter()
         .enumerate()
         .map(|(i, f)| (i, f.clone(), SET_SHAPES.iter().map(|_| ((xorshift(&mut x) % FP_MEMBERS as u32) as usize, xorshift(&mut x))).collect()))
@@ -4385,7 +4390,7 @@ mod tests {
 
     #[test]
     fn class_sizes_follow_the_periods() {
-        let gcd = |a: usize, b: usize| (1..=a.min(b)).rev().find(|d| a % d == 0 && b % d == 0).unwrap();
+        let gcd = |a: usize, b: usize| (1..=a.min(b)).rev().find(|d| a.is_multiple_of(*d) && b.is_multiple_of(*d)).unwrap();
         for &r in &SHAPES {
             for &k in &SHAPES {
                 for (g, _, _, c) in maps(r, k) {
