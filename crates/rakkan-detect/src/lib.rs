@@ -13,9 +13,10 @@ pub use rakkan_format::blue_plane;
 
 mod sync;
 pub use sync::{
-    autocorrelation, autocorrelation_with, detect_synced, drop_sublattices, estimate, estimate_homography, fft, harmonic_coverage,
-    lattices, same_map, vote_bases, warp, warp_homography, Autocorrelation, Estimate, Homography, Lattices, Spectrum, Sync, Whiten, IDENTITY, MAX_FIT_RMS, MIN_SCORE, WHITEN,
-    CORE_MIN_SCALE, WIDE_MIN_SCALE,
+    autocorrelation, autocorrelation_with, detect_synced, drop_sublattices, estimate,
+    estimate_homography, fft, harmonic_coverage, lattices, same_map, vote_bases, warp,
+    warp_homography, Autocorrelation, Estimate, Homography, Lattices, Spectrum, Sync, Whiten,
+    CORE_MIN_SCALE, IDENTITY, MAX_FIT_RMS, MIN_SCORE, WHITEN, WIDE_MIN_SCALE,
 };
 
 mod level;
@@ -72,7 +73,13 @@ pub struct Detection {
 impl Detection {
     /// A detection that searched nothing.
     pub fn empty() -> Detection {
-        Detection { decodable: 0, magic_only: 0, passing: Vec::new(), syndrome_weights: [0; 33], fair_coin_passes: 0.0 }
+        Detection {
+            decodable: 0,
+            magic_only: 0,
+            passing: Vec::new(),
+            syndrome_weights: [0; 33],
+            fair_coin_passes: 0.0,
+        }
     }
 
     /// Adds the counts and the passing hypotheses of `other`, as for one search over the
@@ -80,7 +87,8 @@ impl Detection {
     pub fn absorb(&mut self, other: Detection, mut each: impl FnMut(Passing) -> Passing) {
         self.decodable += other.decodable;
         self.magic_only += other.magic_only;
-        self.passing.extend(other.passing.into_iter().map(&mut each));
+        self.passing
+            .extend(other.passing.into_iter().map(&mut each));
         for (a, b) in self.syndrome_weights.iter_mut().zip(other.syndrome_weights) {
             *a += b;
         }
@@ -89,7 +97,10 @@ impl Detection {
 
     /// The smallest syndrome weight among the decodable hypotheses; `None` if there is none.
     pub fn min_syndrome_weight(&self) -> Option<u32> {
-        self.syndrome_weights.iter().position(|&n| n > 0).map(|w| w as u32)
+        self.syndrome_weights
+            .iter()
+            .position(|&n| n > 0)
+            .map(|w| w as u32)
     }
 
     /// A p-value for this detection: an upper bound on the probability that an image
@@ -103,15 +114,25 @@ impl Detection {
     /// `decodable · P(B(32, 1/2) ≤ w_min)`. It does not use `Z_min`. 1 when nothing was
     /// decodable.
     pub fn p_value(&self) -> f64 {
-        let Some(w) = self.min_syndrome_weight() else { return 1.0 };
-        let tail = if self.passing.is_empty() { self.decodable as f64 * binomial32_cdf(w) } else { 0.0 };
+        let Some(w) = self.min_syndrome_weight() else {
+            return 1.0;
+        };
+        let tail = if self.passing.is_empty() {
+            self.decodable as f64 * binomial32_cdf(w)
+        } else {
+            0.0
+        };
         (self.fair_coin_passes + tail).min(1.0)
     }
 
     /// Applies the decision rule of the spec (section 6) with threshold `tau`.
     pub fn decide(&self, tau: f64) -> Decision {
         let Some(first) = self.passing.first() else {
-            return if self.decodable > 0 { Decision::NotDetected } else { Decision::Unknown };
+            return if self.decodable > 0 {
+                Decision::NotDetected
+            } else {
+                Decision::Unknown
+            };
         };
         if self.passing.iter().any(|p| p.id != first.id) {
             return Decision::Unknown;
@@ -125,7 +146,9 @@ impl Detection {
 
     /// The passing hypothesis with the largest `Z_min`.
     pub fn best(&self) -> Option<&Passing> {
-        self.passing.iter().max_by(|a, b| a.z_min.total_cmp(&b.z_min))
+        self.passing
+            .iter()
+            .max_by(|a, b| a.z_min.total_cmp(&b.z_min))
     }
 
     /// Experiment option, off unless called (`docs/contributing/results/2026-12-04-smooth-packets.md`): removes
@@ -136,7 +159,10 @@ impl Detection {
     /// that never issues those IDs.
     pub fn drop_smooth(&mut self, key: &Key, code: Code, min: u32) -> Vec<Passing> {
         let g = (key.g0 as u64) << 32 | key.g1 as u64;
-        let (dropped, kept) = self.passing.drain(..).partition(|p| smoothness(packet_coded(p.id, code) ^ g) >= min);
+        let (dropped, kept) = self
+            .passing
+            .drain(..)
+            .partition(|p| smoothness(packet_coded(p.id, code) ^ g) >= min);
         self.passing = kept;
         dropped
     }
@@ -175,7 +201,15 @@ pub fn syndrome(bits: u64, code: Code) -> u32 {
 /// `sums` is a `width × height` grid of chip-block sums (each the sum of `chip²` pixels),
 /// and `(dx, dy)` is the tile phase on that grid, in chips. A residual is the block mean
 /// minus the tile mean; for `chip = 1` this is the pixel value minus the tile mean.
-fn decode_phase(key: &Key, sums: &[f64], width: usize, height: usize, dx: usize, dy: usize, chip: usize) -> Option<(u64, f64, [f64; 64])> {
+fn decode_phase(
+    key: &Key,
+    sums: &[f64],
+    width: usize,
+    height: usize,
+    dx: usize,
+    dy: usize,
+    chip: usize,
+) -> Option<(u64, f64, [f64; 64])> {
     let nx = width.saturating_sub(dx) / TILE;
     let ny = height.saturating_sub(dy) / TILE;
     let n = nx * ny;
@@ -237,7 +271,9 @@ fn decode_phase(key: &Key, sums: &[f64], width: usize, height: usize, dx: usize,
 /// The plain packet in the blue plane without a prefilter is read by [`detect_with`] on
 /// [`blue_plane`] with chip size 1.
 pub fn detect(key: &Key, pixels: &[u8], width: usize, height: usize, channels: usize) -> Detection {
-    LevelDetector::new(Level::default()).detect(key, pixels, width, height, channels).0
+    LevelDetector::new(Level::default())
+        .detect(key, pixels, width, height, channels)
+        .0
 }
 
 /// Searches all `(8 · chip)²` phases of a plane (`width * height` bytes, row-major) for the
@@ -280,9 +316,19 @@ impl Prefilter {
 }
 
 /// The plane (`width * height` bytes, row-major) after `filter`, for chip size `chip`.
-pub fn prefilter(plane: &[u8], width: usize, height: usize, chip: usize, filter: Prefilter) -> Vec<f64> {
+pub fn prefilter(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    filter: Prefilter,
+) -> Vec<f64> {
     assert!(chip >= 1, "the chip size must be at least 1");
-    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
+    assert_eq!(
+        Some(plane.len()),
+        width.checked_mul(height),
+        "buffer size does not match the image"
+    );
     if filter == Prefilter::None {
         return plane.iter().map(|&b| b as f64).collect();
     }
@@ -324,11 +370,25 @@ pub fn prefilter(plane: &[u8], width: usize, height: usize, chip: usize, filter:
 
 /// [`detect_with`] on the plane after `filter`. With [`Prefilter::None`] it is
 /// [`detect_with`].
-pub fn detect_prefiltered(key: &Key, plane: &[u8], width: usize, height: usize, chip: usize, filter: Prefilter) -> Detection {
+pub fn detect_prefiltered(
+    key: &Key,
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    filter: Prefilter,
+) -> Detection {
     if filter == Prefilter::None {
         return detect_with(key, plane, width, height, chip);
     }
-    detect_values(key, &prefilter(plane, width, height, chip, filter), width, height, chip, None)
+    detect_values(
+        key,
+        &prefilter(plane, width, height, chip, filter),
+        width,
+        height,
+        chip,
+        None,
+    )
 }
 
 /// [`detect_prefiltered`] with the check of `decoder` in place of the magic and CRC check
@@ -371,16 +431,35 @@ pub struct Decoder {
 impl Decoder {
     pub fn new(code: Code, max_errors: u32) -> Decoder {
         assert!(max_errors <= 4, "more than 4 corrections are not supported");
-        let mut d = Decoder { code, max_errors, table: Vec::new(), accepted: 0 };
+        let mut d = Decoder {
+            code,
+            max_errors,
+            table: Vec::new(),
+            accepted: 0,
+        };
         let base = d.syndrome(0);
         let column: Vec<u32> = (0..64).map(|k| d.syndrome(1 << (63 - k)) ^ base).collect();
-        fn extend(table: &mut Vec<(u32, u64)>, column: &[u32], from: usize, left: u32, s: u32, e: u64) {
+        fn extend(
+            table: &mut Vec<(u32, u64)>,
+            column: &[u32],
+            from: usize,
+            left: u32,
+            s: u32,
+            e: u64,
+        ) {
             table.push((s, e));
             if left == 0 {
                 return;
             }
             for k in from..64 {
-                extend(table, column, k + 1, left - 1, s ^ column[k], e | 1 << (63 - k));
+                extend(
+                    table,
+                    column,
+                    k + 1,
+                    left - 1,
+                    s ^ column[k],
+                    e | 1 << (63 - k),
+                );
             }
         }
         extend(&mut d.table, &column, 0, max_errors, 0, 0);
@@ -423,7 +502,10 @@ impl Decoder {
             if t != s {
                 break;
             }
-            let cost: f64 = (0..64).filter(|k| e >> (63 - k) & 1 == 1).map(|k| z[k].abs()).sum();
+            let cost: f64 = (0..64)
+                .filter(|k| e >> (63 - k) & 1 == 1)
+                .map(|k| z[k].abs())
+                .sum();
             match best {
                 Some((c, _)) if cost > c => {}
                 Some((c, _)) if cost == c => tied = true,
@@ -444,7 +526,10 @@ impl Decoder {
 /// flipped (section 14). The flipped bits were read wrong, so their `|z_k|` says nothing
 /// about how reliably the packet was read.
 fn z_min_unflipped(zs: &[f64; 64], flipped: u64) -> f64 {
-    (0..64).filter(|k| flipped >> (63 - k) & 1 == 0).map(|k| zs[k].abs()).fold(f64::INFINITY, f64::min)
+    (0..64)
+        .filter(|k| flipped >> (63 - k) & 1 == 0)
+        .map(|k| zs[k].abs())
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// The search of [`detect_with`] on a plane of any values. Block sums are taken in `f64`;
@@ -458,7 +543,11 @@ fn detect_values<T: Copy + Into<f64>>(
     decoder: Option<&Decoder>,
 ) -> Detection {
     assert!(chip >= 1, "the chip size must be at least 1");
-    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
+    assert_eq!(
+        Some(plane.len()),
+        width.checked_mul(height),
+        "buffer size does not match the image"
+    );
     let mut d = Detection::empty();
     let mut sums = Vec::new();
     for qy in 0..chip {
@@ -471,7 +560,10 @@ fn detect_values<T: Copy + Into<f64>>(
                     let mut s = 0f64;
                     for v in 0..chip {
                         let row = (qy + j * chip + v) * width + qx + i * chip;
-                        s += plane[row..row + chip].iter().map(|&b| b.into()).sum::<f64>();
+                        s += plane[row..row + chip]
+                            .iter()
+                            .map(|&b| b.into())
+                            .sum::<f64>();
                     }
                     sums.push(s);
                 }
@@ -497,7 +589,9 @@ fn search_tile_phases(
 ) {
     for py in 0..TILE {
         for px in 0..TILE {
-            let Some((bits, z_min, zs)) = decode_phase(key, sums, gw, gh, px, py, chip) else { continue };
+            let Some((bits, z_min, zs)) = decode_phase(key, sums, gw, gh, px, py, chip) else {
+                continue;
+            };
             let (dx, dy) = (qx + chip * px, qy + chip * py);
             d.decodable += 1;
             let code = decoder.map_or(Code::Plain, Decoder::code);
@@ -511,7 +605,15 @@ fn search_tile_phases(
                 if let Some((codeword, flipped)) = decoder.decode(bits, &zs) {
                     let z_min = z_min_unflipped(&zs, flipped);
                     let id = (codeword >> 16) as u32;
-                    d.passing.push(Passing { dx, dy, id, z_min, scale: 1.0, corrected: flipped.count_ones(), map: IDENTITY });
+                    d.passing.push(Passing {
+                        dx,
+                        dy,
+                        id,
+                        z_min,
+                        scale: 1.0,
+                        corrected: flipped.count_ones(),
+                        map: IDENTITY,
+                    });
                 }
                 continue;
             }
@@ -521,7 +623,15 @@ fn search_tile_phases(
             d.magic_only += 1;
             let id = (bits >> 16) as u32;
             if bits as u16 == payload_crc(MAGIC, id) {
-                d.passing.push(Passing { dx, dy, id, z_min, scale: 1.0, corrected: 0, map: IDENTITY });
+                d.passing.push(Passing {
+                    dx,
+                    dy,
+                    id,
+                    z_min,
+                    scale: 1.0,
+                    corrected: 0,
+                    map: IDENTITY,
+                });
             }
         }
     }
@@ -536,7 +646,14 @@ fn search_tile_phases(
 /// plane as it is. Counts are summed over the scales and each passing hypothesis records
 /// its scale, so [`Detection::decide`] applies unchanged to all
 /// `scales.len() · (8 · chip)²` hypotheses.
-pub fn detect_scaled(key: &Key, plane: &[u8], width: usize, height: usize, chip: usize, scales: &[f64]) -> Detection {
+pub fn detect_scaled(
+    key: &Key,
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    scales: &[f64],
+) -> Detection {
     scaled(key, plane, width, height, chip, scales, None)
 }
 
@@ -553,8 +670,27 @@ pub fn detect_scaled_coded(
     scaled(key, plane, width, height, chip, scales, Some(decoder))
 }
 
-fn scaled(key: &Key, plane: &[u8], width: usize, height: usize, chip: usize, scales: &[f64], decoder: Option<&Decoder>) -> Detection {
-    detect_scaled_with(key, plane, width, height, chip, scales, Prefilter::None, decoder, None).0
+fn scaled(
+    key: &Key,
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    scales: &[f64],
+    decoder: Option<&Decoder>,
+) -> Detection {
+    detect_scaled_with(
+        key,
+        plane,
+        width,
+        height,
+        chip,
+        scales,
+        Prefilter::None,
+        decoder,
+        None,
+    )
+    .0
 }
 
 /// The phase search of [`detect_coded`] (or of [`detect_prefiltered`] without a decoder),
@@ -583,8 +719,14 @@ pub fn detect_scaled_with(
     let mut d = Detection::empty();
     let mut estimates = Vec::new();
     for &scale in scales {
-        assert!(scale > 0.0 && scale.is_finite(), "a scale must be positive and finite");
-        let (w, h) = ((width as f64 / scale).round() as usize, (height as f64 / scale).round() as usize);
+        assert!(
+            scale > 0.0 && scale.is_finite(),
+            "a scale must be positive and finite"
+        );
+        let (w, h) = (
+            (width as f64 / scale).round() as usize,
+            (height as f64 / scale).round() as usize,
+        );
         let resampled;
         let (p, w, h) = if (w, h) == (width, height) {
             (plane, width, height)
@@ -605,7 +747,10 @@ pub fn detect_scaled_with(
 /// Geometric scale candidates `(1 − step)^i`, from 1 down to the first at or below `min`
 /// (section 11).
 pub fn scale_grid(step: f64, min: f64) -> Vec<f64> {
-    assert!(step > 0.0 && step < 1.0 && min > 0.0, "a step in (0, 1) and a positive minimum");
+    assert!(
+        step > 0.0 && step < 1.0 && min > 0.0,
+        "a step in (0, 1) and a positive minimum"
+    );
     let mut grid = vec![1.0];
     while *grid.last().unwrap() > min {
         grid.push(grid.last().unwrap() * (1.0 - step));
@@ -626,7 +771,14 @@ pub(crate) fn search(
     if filter == Prefilter::None {
         detect_values(key, plane, width, height, chip, decoder)
     } else {
-        detect_values(key, &prefilter(plane, width, height, chip, filter), width, height, chip, decoder)
+        detect_values(
+            key,
+            &prefilter(plane, width, height, chip, filter),
+            width,
+            height,
+            chip,
+            decoder,
+        )
     }
 }
 
@@ -635,12 +787,17 @@ pub(crate) fn search(
 /// input at `(x + 0.5) · width / out_w − 0.5`, clamped to the image.
 pub fn resample(plane: &[u8], width: usize, height: usize, out_w: usize, out_h: usize) -> Vec<u8> {
     assert!(width >= 1 && height >= 1, "the image must not be empty");
-    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
+    assert_eq!(
+        Some(plane.len()),
+        width.checked_mul(height),
+        "buffer size does not match the image"
+    );
     // Source index pairs and the weight of the second, per output column or row.
     let taps = |n_in: usize, n_out: usize| -> Vec<(usize, usize, f64)> {
         (0..n_out)
             .map(|i| {
-                let t = ((i as f64 + 0.5) * n_in as f64 / n_out as f64 - 0.5).clamp(0.0, (n_in - 1) as f64);
+                let t = ((i as f64 + 0.5) * n_in as f64 / n_out as f64 - 0.5)
+                    .clamp(0.0, (n_in - 1) as f64);
                 let i0 = t.floor() as usize;
                 (i0, (i0 + 1).min(n_in - 1), t - i0 as f64)
             })
@@ -665,13 +822,35 @@ mod tests {
 
     #[test]
     fn decision_rule() {
-        let pass = |id, z_min| Passing { dx: 0, dy: 0, id, z_min, scale: 1.0, corrected: 0, map: IDENTITY };
-        let d = |decodable, passing: Vec<Passing>| Detection { decodable, magic_only: passing.len(), passing, ..Detection::empty() };
+        let pass = |id, z_min| Passing {
+            dx: 0,
+            dy: 0,
+            id,
+            z_min,
+            scale: 1.0,
+            corrected: 0,
+            map: IDENTITY,
+        };
+        let d = |decodable, passing: Vec<Passing>| Detection {
+            decodable,
+            magic_only: passing.len(),
+            passing,
+            ..Detection::empty()
+        };
         assert_eq!(d(0, vec![]).decide(0.0), Decision::Unknown);
         assert_eq!(d(3, vec![]).decide(0.0), Decision::NotDetected);
-        assert_eq!(d(3, vec![pass(7, 2.0), pass(7, 5.0)]).decide(4.0), Decision::Detected(7));
-        assert_eq!(d(3, vec![pass(7, 2.0), pass(7, 3.0)]).decide(4.0), Decision::Unknown);
-        assert_eq!(d(3, vec![pass(7, 9.0), pass(8, 9.0)]).decide(0.0), Decision::Unknown);
+        assert_eq!(
+            d(3, vec![pass(7, 2.0), pass(7, 5.0)]).decide(4.0),
+            Decision::Detected(7)
+        );
+        assert_eq!(
+            d(3, vec![pass(7, 2.0), pass(7, 3.0)]).decide(4.0),
+            Decision::Unknown
+        );
+        assert_eq!(
+            d(3, vec![pass(7, 9.0), pass(8, 9.0)]).decide(0.0),
+            Decision::Unknown
+        );
     }
 
     #[test]
@@ -687,7 +866,15 @@ mod tests {
         let tail = (1.0 + 32.0 + 496.0 + 4960.0) / two32;
         assert_eq!(d.p_value(), 64.0 / two32 + 64.0 * tail);
         // A pass: the expected passes alone.
-        d.passing.push(Passing { dx: 0, dy: 0, id: 1, z_min: 1.0, scale: 1.0, corrected: 0, map: IDENTITY });
+        d.passing.push(Passing {
+            dx: 0,
+            dy: 0,
+            id: 1,
+            z_min: 1.0,
+            scale: 1.0,
+            corrected: 0,
+            map: IDENTITY,
+        });
         assert_eq!(d.p_value(), 64.0 / two32);
         // Capped at 1.
         d.passing.clear();
@@ -701,13 +888,32 @@ mod tests {
     #[test]
     fn drop_smooth_removes_only_smooth_packets() {
         let key = Key::poc();
-        let pass = |id| Passing { dx: 0, dy: 0, id, z_min: 1.0, scale: 1.0, corrected: 0, map: IDENTITY };
-        let mut d = Detection { decodable: 9, passing: vec![pass(3_990_249_066), pass(7)], fair_coin_passes: 0.5, ..Detection::empty() };
+        let pass = |id| Passing {
+            dx: 0,
+            dy: 0,
+            id,
+            z_min: 1.0,
+            scale: 1.0,
+            corrected: 0,
+            map: IDENTITY,
+        };
+        let mut d = Detection {
+            decodable: 9,
+            passing: vec![pass(3_990_249_066), pass(7)],
+            fair_coin_passes: 0.5,
+            ..Detection::empty()
+        };
         let g = (key.g0 as u64) << 32 | key.g1 as u64;
         assert!(smoothness(packet_coded(7, Code::Parity) ^ g) < 98);
         assert!(d.clone().drop_smooth(&key, Code::Parity, 99).is_empty());
-        assert_eq!(d.drop_smooth(&key, Code::Parity, 98), vec![pass(3_990_249_066)]);
-        assert_eq!((d.passing.clone(), d.decodable, d.fair_coin_passes), (vec![pass(7)], 9, 0.5));
+        assert_eq!(
+            d.drop_smooth(&key, Code::Parity, 98),
+            vec![pass(3_990_249_066)]
+        );
+        assert_eq!(
+            (d.passing.clone(), d.decodable, d.fair_coin_passes),
+            (vec![pass(7)], 9, 0.5)
+        );
         assert_eq!(d.decide(0.0), Decision::Detected(7));
     }
 
@@ -721,7 +927,15 @@ mod tests {
         b.syndrome_weights[5] = 0;
         b.syndrome_weights[1] = 2;
         a.absorb(b, |p| p);
-        assert_eq!((a.decodable, a.syndrome_weights[1], a.syndrome_weights[5], a.fair_coin_passes), (4, 2, 2, 4.0));
+        assert_eq!(
+            (
+                a.decodable,
+                a.syndrome_weights[1],
+                a.syndrome_weights[5],
+                a.fair_coin_passes
+            ),
+            (4, 2, 2, 4.0)
+        );
         assert_eq!(a.min_syndrome_weight(), Some(1));
     }
 
@@ -749,8 +963,13 @@ mod tests {
                     }
                 }
                 for e in patterns {
-                    let z: [f64; 64] = core::array::from_fn(|k| if e >> (63 - k) & 1 == 1 { 0.5 } else { 3.0 });
-                    assert_eq!(dec.decode(p ^ e, &z), Some((p, e)), "{code:?} t={t} id {id:#x} e {e:#x}");
+                    let z: [f64; 64] =
+                        core::array::from_fn(|k| if e >> (63 - k) & 1 == 1 { 0.5 } else { 3.0 });
+                    assert_eq!(
+                        dec.decode(p ^ e, &z),
+                        Some((p, e)),
+                        "{code:?} t={t} id {id:#x} e {e:#x}"
+                    );
                 }
             }
         }
@@ -770,9 +989,16 @@ mod tests {
         assert_eq!(Decoder::new(Code::Plain, 2).syndromes(), 1937);
         assert_eq!(Decoder::new(Code::Parity, 2).syndromes(), 2081);
         assert_eq!(Decoder::new(Code::Parity, 3).syndromes(), 43745);
-        let up_to_3: std::collections::HashSet<u32> = Decoder::new(Code::Parity, 3).table.iter().map(|x| x.0).collect();
+        let up_to_3: std::collections::HashSet<u32> = Decoder::new(Code::Parity, 3)
+            .table
+            .iter()
+            .map(|x| x.0)
+            .collect();
         let four = Decoder::new(Code::Parity, 4);
-        assert!(four.table.iter().all(|(s, e)| e.count_ones() < 4 || !up_to_3.contains(s)));
+        assert!(four
+            .table
+            .iter()
+            .all(|(s, e)| e.count_ones() < 4 || !up_to_3.contains(s)));
         assert_eq!(four.syndromes(), 679121 - 350);
     }
 
@@ -783,10 +1009,18 @@ mod tests {
     fn soft_decision_chooses_the_least_reliable_bits() {
         for (code, t) in [(Code::Plain, 2), (Code::Parity, 4)] {
             let dec = Decoder::new(code, t);
-            let pair = dec.table.windows(2).find(|w| w[0].0 == w[1].0 && w[0].1.count_ones() == t && w[1].1.count_ones() == t);
-            let [(_, e1), (_, e2)] = *pair.expect("two patterns of weight t share a syndrome") else { unreachable!() };
+            let pair = dec
+                .table
+                .windows(2)
+                .find(|w| w[0].0 == w[1].0 && w[0].1.count_ones() == t && w[1].1.count_ones() == t);
+            let [(_, e1), (_, e2)] = *pair.expect("two patterns of weight t share a syndrome")
+            else {
+                unreachable!()
+            };
             let p = packet_coded(0xC0FFEE, code);
-            let z_low = |low: u64, v: f64| -> [f64; 64] { core::array::from_fn(|k| if low >> (63 - k) & 1 == 1 { v } else { 2.0 }) };
+            let z_low = |low: u64, v: f64| -> [f64; 64] {
+                core::array::from_fn(|k| if low >> (63 - k) & 1 == 1 { v } else { 2.0 })
+            };
             for (e, other) in [(e1, e2), (e2, e1)] {
                 assert_eq!(dec.decode(p ^ e, &z_low(e, 0.2)), Some((p, e)), "{code:?}");
                 // The same bits, with the other pattern less reliable, give another packet.
@@ -794,18 +1028,34 @@ mod tests {
                 assert_eq!(flipped, other);
                 assert_ne!(q, p);
             }
-            assert_eq!(dec.decode(p ^ e1, &[1.0; 64]), None, "{code:?}: a tie is rejected");
+            assert_eq!(
+                dec.decode(p ^ e1, &[1.0; 64]),
+                None,
+                "{code:?}: a tie is rejected"
+            );
         }
     }
 
     /// Plane of `width × height` values around 128 with uniform noise of ±`noise` and the
     /// pattern of `word` (payload bit `k` = bit `63 − k`) at amplitude `a`, chip size 1.
-    fn plane(key: &Key, word: u64, a: i32, noise: u32, width: usize, height: usize, seed: u32) -> Vec<u8> {
+    fn plane(
+        key: &Key,
+        word: u64,
+        a: i32,
+        noise: u32,
+        width: usize,
+        height: usize,
+        seed: u32,
+    ) -> Vec<u8> {
         let mut state = seed;
         (0..width * height)
             .map(|i| {
                 let k = (i % width) % TILE + TILE * ((i / width) % TILE);
-                let s = if ((word >> (63 - k)) & 1) as u32 ^ key.chip(k) == 0 { a } else { -a };
+                let s = if ((word >> (63 - k)) & 1) as u32 ^ key.chip(k) == 0 {
+                    a
+                } else {
+                    -a
+                };
                 let n = (rng(&mut state) % (2 * noise + 1)) as i32 - noise as i32;
                 (128 + s + n) as u8
             })
@@ -815,10 +1065,22 @@ mod tests {
     #[test]
     fn decoder_without_correction_equals_the_plain_check() {
         let key = Key::poc();
-        for (seed, word) in [(1, packet_coded(7, Code::Plain)), (2, 0), (3, packet_coded(7, Code::Plain) ^ 1 << 40)] {
+        for (seed, word) in [
+            (1, packet_coded(7, Code::Plain)),
+            (2, 0),
+            (3, packet_coded(7, Code::Plain) ^ 1 << 40),
+        ] {
             let p = plane(&key, word, 1, 6, 96, 80, seed);
             let plain = detect_with(&key, &p, 96, 80, 1);
-            let coded = detect_coded(&key, &p, 96, 80, 1, Prefilter::None, &Decoder::new(Code::Plain, 0));
+            let coded = detect_coded(
+                &key,
+                &p,
+                96,
+                80,
+                1,
+                Prefilter::None,
+                &Decoder::new(Code::Plain, 0),
+            );
             assert_eq!(plain, coded, "seed {seed}");
         }
     }
@@ -831,9 +1093,25 @@ mod tests {
         let p = packet_coded(0xC0FFEE, Code::Parity);
         let word = p ^ (1 << 5 | 1 << 50);
         let plane = plane(&key, word, 2, 4, 128, 128, 9);
-        let none = detect_coded(&key, &plane, 128, 128, 1, Prefilter::None, &Decoder::new(Code::Parity, 0));
+        let none = detect_coded(
+            &key,
+            &plane,
+            128,
+            128,
+            1,
+            Prefilter::None,
+            &Decoder::new(Code::Parity, 0),
+        );
         assert!(none.passing.is_empty());
-        let d = detect_coded(&key, &plane, 128, 128, 1, Prefilter::None, &Decoder::new(Code::Parity, 2));
+        let d = detect_coded(
+            &key,
+            &plane,
+            128,
+            128,
+            1,
+            Prefilter::None,
+            &Decoder::new(Code::Parity, 2),
+        );
         assert_eq!(d.decide(0.0), Decision::Detected(0xC0FFEE));
         assert_eq!(d.best().unwrap().corrected, 2);
         assert_eq!((d.best().unwrap().dx, d.best().unwrap().dy), (0, 0));

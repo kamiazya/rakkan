@@ -25,7 +25,11 @@ fn noisy_image(rng: &mut Rng, width: usize, height: usize, noise: i32) -> Vec<u8
     let base = 16 + rng.below(224) as i32;
     (0..width * height * 3)
         .map(|_| {
-            let n = if noise > 0 { rng.below(2 * noise as u64 + 1) as i32 - noise } else { 0 };
+            let n = if noise > 0 {
+                rng.below(2 * noise as u64 + 1) as i32 - noise
+            } else {
+                0
+            };
             (base + n).clamp(0, 255) as u8
         })
         .collect()
@@ -40,11 +44,18 @@ fn unmarked_images_are_not_detected() {
     let mut rng = Rng(0x5eed_0003);
     let (w, h) = (128, 128);
     for case in 0..300 {
-        let key = if case % 2 == 0 { Key::poc() } else { random_key(&mut rng) };
+        let key = if case % 2 == 0 {
+            Key::poc()
+        } else {
+            random_key(&mut rng)
+        };
         let noise = 1 + rng.below(40) as i32;
         let img = noisy_image(&mut rng, w, h, noise);
         let d = detect_with(&key, &blue_plane(&img, 3), w, h, 1);
-        assert!(!matches!(d.decide(0.0), Decision::Detected(_)), "case {case}: {d:?}");
+        assert!(
+            !matches!(d.decide(0.0), Decision::Detected(_)),
+            "case {case}: {d:?}"
+        );
     }
 }
 
@@ -52,7 +63,10 @@ fn unmarked_images_are_not_detected() {
 fn too_small_is_unknown() {
     let (w, h) = (15, 15); // at most one complete tile per phase
     let img = vec![77u8; w * h * 3];
-    assert_eq!(detect_with(&Key::poc(), &blue_plane(&img, 3), w, h, 1).decide(0.0), Decision::Unknown);
+    assert_eq!(
+        detect_with(&Key::poc(), &blue_plane(&img, 3), w, h, 1).decide(0.0),
+        Decision::Unknown
+    );
 }
 
 #[test]
@@ -65,8 +79,17 @@ fn resample_vectors() {
     assert_eq!(resample(&[10, 20, 30, 50], 4, 1, 2, 1), vec![15, 40]);
     let mut rng = Rng(0x5eed_000a);
     let img: Vec<u8> = (0..30 * 20).map(|_| rng.below(256) as u8).collect();
-    assert_eq!(resample(&img, 30, 20, 30, 20), img, "same size is the identity");
-    assert!(resample(&[77; 30 * 20], 30, 20, 41, 27).iter().all(|&v| v == 77), "a flat image stays flat");
+    assert_eq!(
+        resample(&img, 30, 20, 30, 20),
+        img,
+        "same size is the identity"
+    );
+    assert!(
+        resample(&[77; 30 * 20], 30, 20, 41, 27)
+            .iter()
+            .all(|&v| v == 77),
+        "a flat image stays flat"
+    );
 }
 
 #[test]
@@ -98,7 +121,12 @@ fn p_value_on_unmarked_noise_is_not_too_small() {
         let img = noisy_image(&mut rng, w, h, noise);
         let d = detect_with(&key, &blue_plane(&img, 3), w, h, 1);
         assert_eq!(d.syndrome_weights.iter().sum::<usize>(), d.decodable);
-        weights += d.syndrome_weights.iter().enumerate().map(|(w, &c)| w * c).sum::<usize>();
+        weights += d
+            .syndrome_weights
+            .iter()
+            .enumerate()
+            .map(|(w, &c)| w * c)
+            .sum::<usize>();
         count += d.decodable;
         ps.push(d.p_value());
     }
@@ -108,6 +136,9 @@ fn p_value_on_unmarked_noise_is_not_too_small() {
         let k = ps.iter().filter(|&&p| p <= alpha).count();
         // Three binomial standard deviations above the expected count.
         let slack = 3.0 * (n as f64 * alpha * (1.0 - alpha)).sqrt();
-        assert!((k as f64) <= n as f64 * alpha + slack, "α = {alpha}: {k} of {n}");
+        assert!(
+            (k as f64) <= n as f64 * alpha + slack,
+            "α = {alpha}: {k} of {n}"
+        );
     }
 }
