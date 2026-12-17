@@ -18,7 +18,7 @@ fn listed_paths(text: &str) -> BTreeSet<String> {
     paths_of(text).collect()
 }
 
-/// The paths that a list gives more than once, each reported once, in order.
+/// The paths that a list gives more than once, each reported once, in sorted order.
 fn repeated_paths(text: &str) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let mut repeated = BTreeSet::new();
