@@ -1199,8 +1199,7 @@ fn shifts_far(
                 let chunk = sel.len().div_ceil(threads.max(1));
                 let mut counts = Vec::new();
                 let own = std::sync::Mutex::new(BTreeSet::new());
-                for r in 0..=max_r {
-                    let layer = &layers[ci][r];
+                for layer in &layers[ci][..=max_r] {
                     std::thread::scope(|sc| {
                         for part in sel.chunks(chunk) {
                             let (set, own) = (&set, &own);
