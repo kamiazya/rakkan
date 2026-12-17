@@ -1,0 +1,21 @@
+# The hand-written files of crates/rakkan-kernels, one path per line, relative to the crate.
+# The generated files are the ones listed in lean/evident-kernels.sha256 (written by
+# lean/generate-crate.sh; see PROVENANCE.md). tests/file_classification.rs fails when a file of
+# the crate is in neither list, in both, or listed but missing.
+Cargo.toml
+build.rs
+hand-written.txt
+src/checksum.rs
+src/checksum/crc16_ccitt_false/link_entry.wesl
+src/checksum/crc16_ccitt_false/tests.rs
+src/image.rs
+src/image/tile_pattern/link_entry.wesl
+src/image/tile_pattern/tests.rs
+src/lib.rs
+src/random.rs
+src/random/chip_word/link_entry.wesl
+src/random/chip_word/tests.rs
+src/random/xorshift32/link_entry.wesl
+src/random/xorshift32/tests.rs
+src/test_support.rs
+tests/file_classification.rs
