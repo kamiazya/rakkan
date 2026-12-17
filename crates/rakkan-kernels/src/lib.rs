@@ -1,5 +1,7 @@
 //! The kernels of the rakkan watermark, generated from the Lean models in `lean/` for Rust and
-//! WGSL. This file is written by hand; see `README.md` for which files are generated.
+//! WGSL. This file is written by hand. The generated files are listed in
+//! `lean/evident-kernels.sha256` and the hand-written ones in `hand-written.txt`; see
+//! `PROVENANCE.md` at the repository root.
 //!
 //! Rust: one module per model: `random::xorshift32` (with `random::xorshift32::host`),
 //! `random::chip_word`, `image::tile_pattern` and `checksum::crc16_ccitt_false`.
