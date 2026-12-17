@@ -282,7 +282,7 @@ impl Prefilter {
 /// The plane (`width * height` bytes, row-major) after `filter`, for chip size `chip`.
 pub fn prefilter(plane: &[u8], width: usize, height: usize, chip: usize, filter: Prefilter) -> Vec<f64> {
     assert!(chip >= 1, "the chip size must be at least 1");
-    assert_eq!(plane.len(), width * height, "buffer size does not match the image");
+    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
     if filter == Prefilter::None {
         return plane.iter().map(|&b| b as f64).collect();
     }
@@ -458,7 +458,7 @@ fn detect_values<T: Copy + Into<f64>>(
     decoder: Option<&Decoder>,
 ) -> Detection {
     assert!(chip >= 1, "the chip size must be at least 1");
-    assert_eq!(plane.len(), width * height, "buffer size does not match the image");
+    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
     let mut d = Detection::empty();
     let mut sums = Vec::new();
     for qy in 0..chip {
@@ -635,7 +635,7 @@ pub(crate) fn search(
 /// input at `(x + 0.5) · width / out_w − 0.5`, clamped to the image.
 pub fn resample(plane: &[u8], width: usize, height: usize, out_w: usize, out_h: usize) -> Vec<u8> {
     assert!(width >= 1 && height >= 1, "the image must not be empty");
-    assert_eq!(plane.len(), width * height, "buffer size does not match the image");
+    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
     // Source index pairs and the weight of the second, per output column or row.
     let taps = |n_in: usize, n_out: usize| -> Vec<(usize, usize, f64)> {
         (0..n_out)

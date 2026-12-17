@@ -292,7 +292,7 @@ fn autocorrelation_spectrum(
     whiten: Option<Whiten>,
     keep: bool,
 ) -> Option<(Autocorrelation, Option<Spectrum>)> {
-    assert_eq!(values.len(), width * height, "buffer size does not match the image");
+    assert_eq!(Some(values.len()), width.checked_mul(height), "buffer size does not match the image");
     assert!(max_lag < width && max_lag < height, "the lag must be smaller than the image");
     let mean = values.iter().sum::<f64>() / values.len() as f64;
     let (nx, ny) = ((width + max_lag).next_power_of_two(), (height + max_lag).next_power_of_two());
@@ -538,7 +538,7 @@ impl Lattices {
 /// Steps 1 to 3 of [`estimate`]: `None` if the window is too small for the lags, no
 /// candidate is asked for, or the window is constant.
 pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &Sync) -> Option<Lattices> {
-    assert_eq!(plane.len(), width * height, "buffer size does not match the image");
+    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
     let period = (TILE * chip) as f64;
     let (ww, wh) = (width.min(sync.window), height.min(sync.window));
     let max_lag = (ww.min(wh) / 3).max((1.5 * sync.max_scale * period).ceil() as usize + 2);
@@ -916,7 +916,7 @@ pub fn same_map(p: [f64; 4], q: [f64; 4]) -> bool {
 /// plane's aspect at scale `1 / √det`, whose corners map inside the plane; samples within
 /// half a pixel of the edge take the edge value. Returns it with its width and height.
 pub fn warp(plane: &[u8], width: usize, height: usize, map: [f64; 4]) -> (Vec<u8>, usize, usize) {
-    assert_eq!(plane.len(), width * height, "buffer size does not match the image");
+    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
     let d = det(map);
     assert!(d > 0.0 && d.is_finite(), "the map must preserve orientation");
     let s = d.sqrt();
@@ -1172,7 +1172,7 @@ fn solve6(mut m: [[f64; 7]; 6]) -> Option<[f64; 6]> {
 /// convex quadrilateral of its corners' images, so every sample is then inside. `None` if
 /// no rectangle of at least 2 × 2 pixels fits.
 pub fn warp_homography(plane: &[u8], width: usize, height: usize, h: &Homography) -> Option<(Vec<u8>, usize, usize)> {
-    assert_eq!(plane.len(), width * height, "buffer size does not match the image");
+    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
     let d = det(h.a);
     if !(d > 0.0 && d.is_finite()) {
         return None;
