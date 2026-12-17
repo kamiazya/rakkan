@@ -97,7 +97,11 @@ pub struct Whiten {
 
 /// The whitening measured in `docs/contributing/results/2026-12-01-sync-periodic.md`: a ring out to 6 bins,
 /// floor 3, cap 20.
-pub const WHITEN: Whiten = Whiten { radius: 6, floor: 3.0, cap: 20.0 };
+pub const WHITEN: Whiten = Whiten {
+    radius: 6,
+    floor: 3.0,
+    cap: 20.0,
+};
 
 /// The absolute score floor used with [`WHITEN`] in `docs/contributing/results/2026-12-01-sync-periodic.md`.
 pub const MIN_SCORE: f64 = 0.015;
@@ -206,7 +210,8 @@ impl Autocorrelation {
     /// The value at an integer lag, or `None` outside the computed range.
     pub fn at(&self, dx: i64, dy: i64) -> Option<f64> {
         let l = self.max_lag as i64;
-        (dx.abs() <= l && dy.abs() <= l).then(|| self.values[((dy + l) * (2 * l + 1) + dx + l) as usize])
+        (dx.abs() <= l && dy.abs() <= l)
+            .then(|| self.values[((dy + l) * (2 * l + 1) + dx + l) as usize])
     }
 
     /// Bilinear interpolation between integer lags; `None` outside the computed range.
@@ -256,7 +261,12 @@ impl Autocorrelation {
 /// of products in the sum. Computed with a zero-padded FFT of size at least
 /// `(width + max_lag) × (height + max_lag)`, so there is no wrap-around. `None` if the plane
 /// is constant.
-pub fn autocorrelation(values: &[f64], width: usize, height: usize, max_lag: usize) -> Option<Autocorrelation> {
+pub fn autocorrelation(
+    values: &[f64],
+    width: usize,
+    height: usize,
+    max_lag: usize,
+) -> Option<Autocorrelation> {
     autocorrelation_with(values, width, height, max_lag, None)
 }
 
@@ -292,10 +302,20 @@ fn autocorrelation_spectrum(
     whiten: Option<Whiten>,
     keep: bool,
 ) -> Option<(Autocorrelation, Option<Spectrum>)> {
-    assert_eq!(Some(values.len()), width.checked_mul(height), "buffer size does not match the image");
-    assert!(max_lag < width && max_lag < height, "the lag must be smaller than the image");
+    assert_eq!(
+        Some(values.len()),
+        width.checked_mul(height),
+        "buffer size does not match the image"
+    );
+    assert!(
+        max_lag < width && max_lag < height,
+        "the lag must be smaller than the image"
+    );
     let mean = values.iter().sum::<f64>() / values.len() as f64;
-    let (nx, ny) = ((width + max_lag).next_power_of_two(), (height + max_lag).next_power_of_two());
+    let (nx, ny) = (
+        (width + max_lag).next_power_of_two(),
+        (height + max_lag).next_power_of_two(),
+    );
     let mut re = vec![0f64; nx * ny];
     let mut im = vec![0f64; nx * ny];
     for y in 0..height {
@@ -317,7 +337,11 @@ fn autocorrelation_spectrum(
     if let Some(w) = whiten {
         whiten_power(&mut re, nx, ny, w);
         if keep {
-            spectrum = Some(Spectrum { nx, ny, weights: re.clone() });
+            spectrum = Some(Spectrum {
+                nx,
+                ny,
+                weights: re.clone(),
+            });
         }
     }
     fft2(&mut re, &mut im, nx, ny, true);
@@ -326,7 +350,8 @@ fn autocorrelation_spectrum(
     let mut out = Vec::with_capacity(side * side);
     for dy in -l..=l {
         for dx in -l..=l {
-            let raw = re[dy.rem_euclid(ny as i64) as usize * nx + dx.rem_euclid(nx as i64) as usize];
+            let raw =
+                re[dy.rem_euclid(ny as i64) as usize * nx + dx.rem_euclid(nx as i64) as usize];
             let overlap = ((width as i64 - dx.abs()) * (height as i64 - dy.abs())) as f64;
             out.push(raw / overlap);
         }
@@ -336,7 +361,13 @@ fn autocorrelation_spectrum(
         return None;
     }
     out.iter_mut().for_each(|v| *v /= zero);
-    Some((Autocorrelation { max_lag, values: out }, spectrum))
+    Some((
+        Autocorrelation {
+            max_lag,
+            values: out,
+        },
+        spectrum,
+    ))
 }
 
 /// The weights of [`Whiten`] in place of the `nx × ny` power spectrum `power`: each bin's
@@ -348,18 +379,19 @@ fn whiten_power(power: &mut [f64], nx: usize, ny: usize, w: Whiten) {
     let box_sums = |src: &[f64], r: usize| -> Vec<f64> {
         // Sums over `[i − r, i + r]` (wrapping) along lines of `len` values `step` apart;
         // `count` lines starting `stride` apart.
-        let line_sums = |src: &[f64], len: usize, count: usize, stride: usize, step: usize| -> Vec<f64> {
-            let mut out = vec![0f64; src.len()];
-            for line in 0..count {
-                let at = |i: usize| line * stride + i * step;
-                let mut sum: f64 = (0..=2 * r).map(|k| src[at((k + len - r) % len)]).sum();
-                for i in 0..len {
-                    out[at(i)] = sum;
-                    sum += src[at((i + r + 1) % len)] - src[at((i + len - r) % len)];
+        let line_sums =
+            |src: &[f64], len: usize, count: usize, stride: usize, step: usize| -> Vec<f64> {
+                let mut out = vec![0f64; src.len()];
+                for line in 0..count {
+                    let at = |i: usize| line * stride + i * step;
+                    let mut sum: f64 = (0..=2 * r).map(|k| src[at((k + len - r) % len)]).sum();
+                    for i in 0..len {
+                        out[at(i)] = sum;
+                        sum += src[at((i + r + 1) % len)] - src[at((i + len - r) % len)];
+                    }
                 }
-            }
-            out
-        };
+                out
+            };
         let rows = line_sums(src, nx, ny, nx, 1);
         line_sums(&rows, ny, nx, 1, nx)
     };
@@ -368,7 +400,11 @@ fn whiten_power(power: &mut [f64], nx: usize, ny: usize, w: Whiten) {
     let n = ((2 * r + 1) * (2 * r + 1) - 9) as f64;
     for ((p, o), i) in power.iter_mut().zip(&outer).zip(&inner) {
         let mean = (o - i) / n;
-        *p = if mean > 0.0 { (*p / mean - w.floor).clamp(0.0, w.cap) } else { 0.0 };
+        *p = if mean > 0.0 {
+            (*p / mean - w.floor).clamp(0.0, w.cap)
+        } else {
+            0.0
+        };
     }
 }
 
@@ -406,19 +442,28 @@ fn orient(a: (f64, f64), b: (f64, f64), period: f64) -> [f64; 4] {
     let mut best: Option<(f64, [f64; 4])> = None;
     for (u, v) in [(a, b), (b, a)] {
         for (su, sv) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
-            let m = [su * u.0 / period, sv * v.0 / period, su * u.1 / period, sv * v.1 / period];
+            let m = [
+                su * u.0 / period,
+                sv * v.0 / period,
+                su * u.1 / period,
+                sv * v.1 / period,
+            ];
             let d = det(m);
             if d <= 0.0 {
                 continue;
             }
             let s = d.sqrt();
-            let dist = (m[0] / s - 1.0).powi(2) + (m[1] / s).powi(2) + (m[2] / s).powi(2) + (m[3] / s - 1.0).powi(2);
+            let dist = (m[0] / s - 1.0).powi(2)
+                + (m[1] / s).powi(2)
+                + (m[2] / s).powi(2)
+                + (m[3] / s - 1.0).powi(2);
             if best.is_none_or(|(b, _)| dist < b) {
                 best = Some((dist, m));
             }
         }
     }
-    best.expect("a basis of two independent vectors has a positive orientation").1
+    best.expect("a basis of two independent vectors has a positive orientation")
+        .1
 }
 
 /// Lattice points `n ≠ 0` with `n_y > 0` or `n_y = 0 < n_x` (one of each pair `±n`), whose
@@ -432,7 +477,10 @@ fn lattice_points(m: [f64; 4], period: f64, radius: f64) -> Vec<(f64, f64)> {
             if j == 0 && i <= 0 {
                 continue;
             }
-            let (x, y) = (period * (m[0] * i as f64 + m[1] * j as f64), period * (m[2] * i as f64 + m[3] * j as f64));
+            let (x, y) = (
+                period * (m[0] * i as f64 + m[1] * j as f64),
+                period * (m[2] * i as f64 + m[3] * j as f64),
+            );
             if x * x + y * y <= radius * radius {
                 points.push((i as f64, j as f64));
             }
@@ -451,11 +499,26 @@ fn refine(r: &Autocorrelation, mut m: [f64; 4], period: f64, max_radius: f64) ->
         for _ in 0..2 {
             let (mut snn, mut spn) = ([0f64; 4], [0f64; 4]);
             for (i, j) in lattice_points(m, period, radius) {
-                let q = (period * (m[0] * i + m[1] * j), period * (m[2] * i + m[3] * j));
-                let Some(((px, py), v)) = r.peak_near(q) else { continue };
+                let q = (
+                    period * (m[0] * i + m[1] * j),
+                    period * (m[2] * i + m[3] * j),
+                );
+                let Some(((px, py), v)) = r.peak_near(q) else {
+                    continue;
+                };
                 let w = v.max(0.0);
-                snn = [snn[0] + w * i * i, snn[1] + w * i * j, snn[2] + w * j * i, snn[3] + w * j * j];
-                spn = [spn[0] + w * px * i, spn[1] + w * px * j, spn[2] + w * py * i, spn[3] + w * py * j];
+                snn = [
+                    snn[0] + w * i * i,
+                    snn[1] + w * i * j,
+                    snn[2] + w * j * i,
+                    snn[3] + w * j * j,
+                ];
+                spn = [
+                    spn[0] + w * px * i,
+                    spn[1] + w * px * j,
+                    spn[2] + w * py * i,
+                    spn[3] + w * py * j,
+                ];
             }
             let d = det(snn);
             if !(d > 1e-12 * (snn[0] + snn[3]).powi(2)) {
@@ -481,7 +544,12 @@ fn lattice_score(r: &Autocorrelation, m: [f64; 4], period: f64, radius: f64) -> 
     let pts = lattice_points(m, period, radius);
     let values: Vec<f64> = pts
         .iter()
-        .filter_map(|&(i, j)| r.interpolate(period * (m[0] * i + m[1] * j), period * (m[2] * i + m[3] * j)))
+        .filter_map(|&(i, j)| {
+            r.interpolate(
+                period * (m[0] * i + m[1] * j),
+                period * (m[2] * i + m[3] * j),
+            )
+        })
         .collect();
     if values.is_empty() {
         f64::NEG_INFINITY
@@ -531,14 +599,27 @@ impl Lattices {
     /// (the largest lag in the 3 × 3 around each), as `((x, y), value)`.
     pub fn basis_peaks(&self, m: [f64; 4]) -> [Option<((f64, f64), f64)>; 2] {
         let p = self.period;
-        [self.autocorrelation.peak_near((p * m[0], p * m[2])), self.autocorrelation.peak_near((p * m[1], p * m[3]))]
+        [
+            self.autocorrelation.peak_near((p * m[0], p * m[2])),
+            self.autocorrelation.peak_near((p * m[1], p * m[3])),
+        ]
     }
 }
 
 /// Steps 1 to 3 of [`estimate`]: `None` if the window is too small for the lags, no
 /// candidate is asked for, or the window is constant.
-pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &Sync) -> Option<Lattices> {
-    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
+pub fn lattices(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    sync: &Sync,
+) -> Option<Lattices> {
+    assert_eq!(
+        Some(plane.len()),
+        width.checked_mul(height),
+        "buffer size does not match the image"
+    );
     let period = (TILE * chip) as f64;
     let (ww, wh) = (width.min(sync.window), height.min(sync.window));
     let max_lag = (ww.min(wh) / 3).max((1.5 * sync.max_scale * period).ceil() as usize + 2);
@@ -546,9 +627,12 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
         return None;
     }
     let (x0, y0) = ((width - ww) / 2, (height - wh) / 2);
-    let window: Vec<u8> = (0..wh).flat_map(|y| plane[(y0 + y) * width + x0..][..ww].iter().copied()).collect();
+    let window: Vec<u8> = (0..wh)
+        .flat_map(|y| plane[(y0 + y) * width + x0..][..ww].iter().copied())
+        .collect();
     let filtered = prefilter(&window, ww, wh, chip, Prefilter::Wiener);
-    let (r, spectrum) = autocorrelation_spectrum(&filtered, ww, wh, max_lag, sync.whiten, sync.harmonic)?;
+    let (r, spectrum) =
+        autocorrelation_spectrum(&filtered, ww, wh, max_lag, sync.whiten, sync.harmonic)?;
 
     let (lo, hi) = (sync.min_scale * period - 1.0, sync.max_scale * period + 1.0);
     let l = max_lag as i64 - 1;
@@ -573,14 +657,19 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
         }
     }
     peaks.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
-    let vectors: Vec<(f64, i64, i64)> = if sync.vote { peaks.iter().take(VOTE_VECTORS).copied().collect() } else { Vec::new() };
+    let vectors: Vec<(f64, i64, i64)> = if sync.vote {
+        peaks.iter().take(VOTE_VECTORS).copied().collect()
+    } else {
+        Vec::new()
+    };
     // Below the range of section 15 the peaks are chosen apart: the PEAKS highest within
     // [CORE_MIN_SCALE, max_scale], exactly those of that range, and the PEAKS highest below
     // it, so that short lags of the content cannot crowd out the tile's own peaks (results
     // file 2026-12-02-scale-default: rotations of 3° lost on a real image without this).
     let core_lo = CORE_MIN_SCALE.max(sync.min_scale) * period - 1.0;
-    let (core, below): (Vec<_>, Vec<_>) =
-        peaks.into_iter().partition(|&(_, dx, dy)| ((dx * dx + dy * dy) as f64).sqrt() >= core_lo);
+    let (core, below): (Vec<_>, Vec<_>) = peaks
+        .into_iter()
+        .partition(|&(_, dx, dy)| ((dx * dx + dy * dy) as f64).sqrt() >= core_lo);
     let mut peaks: Vec<(f64, i64, i64)> = core.into_iter().take(PEAKS).collect();
     peaks.extend(below.into_iter().take(PEAKS));
 
@@ -600,21 +689,35 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
             if sync.vote {
                 coarse_maps.push(coarse);
             }
-            let Some(m) = refine(&r, coarse, period, radius) else { continue };
+            let Some(m) = refine(&r, coarse, period, radius) else {
+                continue;
+            };
             if !in_scale_range(m, s_lo, s_hi) {
                 continue;
             }
-            found.push(Estimate { map: m, score: lattice_score(&r, m, period, radius) });
+            found.push(Estimate {
+                map: m,
+                score: lattice_score(&r, m, period, radius),
+            });
         }
     }
     if sync.vote {
         // The lattices most of the peaks vote for, among those not already refined above.
         let points = local_maxima(&r, lo, radius);
         let voted = vote_bases(&vectors, &points, period, lo, radius);
-        for coarse in voted.into_iter().filter(|c| !coarse_maps.iter().any(|d| near_coarse(*c, *d))).take(VOTED) {
-            let Some(m) = refine(&r, coarse, period, radius) else { continue };
+        for coarse in voted
+            .into_iter()
+            .filter(|c| !coarse_maps.iter().any(|d| near_coarse(*c, *d)))
+            .take(VOTED)
+        {
+            let Some(m) = refine(&r, coarse, period, radius) else {
+                continue;
+            };
             if in_scale_range(m, s_lo, s_hi) && !found.iter().any(|e| same_map(e.map, m)) {
-                found.push(Estimate { map: m, score: lattice_score(&r, m, period, radius) });
+                found.push(Estimate {
+                    map: m,
+                    score: lattice_score(&r, m, period, radius),
+                });
             }
         }
     }
@@ -630,9 +733,14 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
                 let mid = half((b1.0 + b2.0, b1.1 + b2.1));
                 for (u, v) in [(half(b1), b2), (b1, half(b2)), (mid, b2)] {
                     let (u, v) = reduce((u.0 * period, u.1 * period), (v.0 * period, v.1 * period));
-                    let Some(m) = refine(&r, orient(u, v, period), period, radius) else { continue };
+                    let Some(m) = refine(&r, orient(u, v, period), period, radius) else {
+                        continue;
+                    };
                     if in_scale_range(m, s_lo, s_hi) && !found.iter().any(|e| same_map(e.map, m)) {
-                        found.push(Estimate { map: m, score: lattice_score(&r, m, period, radius) });
+                        found.push(Estimate {
+                            map: m,
+                            score: lattice_score(&r, m, period, radius),
+                        });
                         next.push(m);
                     }
                 }
@@ -640,8 +748,21 @@ pub fn lattices(plane: &[u8], width: usize, height: usize, chip: usize, sync: &S
             queue = next;
         }
     }
-    found.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.map.partial_cmp(&b.map).unwrap_or(core::cmp::Ordering::Equal)));
-    Some(Lattices { autocorrelation: r, period, radius, peaks, found, spectrum })
+    found.sort_by(|a, b| {
+        b.score.total_cmp(&a.score).then(
+            a.map
+                .partial_cmp(&b.map)
+                .unwrap_or(core::cmp::Ordering::Equal),
+        )
+    });
+    Some(Lattices {
+        autocorrelation: r,
+        period,
+        radius,
+        peaks,
+        found,
+        spectrum,
+    })
 }
 
 /// Annulus peaks whose pairs [`vote_bases`] considers (with [`Sync::vote`]).
@@ -692,7 +813,13 @@ fn local_maxima(r: &Autocorrelation, lo: f64, radius: f64) -> Vec<(f64, i64, i64
 /// coarse maps of the lattices with at least [`MIN_VOTES`] votes, by share, then votes,
 /// then the order of the pairs, each lattice once. The heights of the peaks are not used:
 /// a lattice of many moderate peaks (the tile's) can outvote one of a few high ones.
-pub fn vote_bases(vectors: &[(f64, i64, i64)], points: &[(f64, i64, i64)], period: f64, lo: f64, radius: f64) -> Vec<[f64; 4]> {
+pub fn vote_bases(
+    vectors: &[(f64, i64, i64)],
+    points: &[(f64, i64, i64)],
+    period: f64,
+    lo: f64,
+    radius: f64,
+) -> Vec<[f64; 4]> {
     let mut ranked: Vec<(f64, usize, usize, [f64; 4])> = Vec::new();
     for i in 0..vectors.len() {
         for j in i + 1..vectors.len() {
@@ -706,15 +833,26 @@ pub fn vote_bases(vectors: &[(f64, i64, i64)], points: &[(f64, i64, i64)], perio
             if ranked.iter().any(|r| near_coarse(r.3, coarse)) {
                 continue;
             }
-            let basis = [period * coarse[0], period * coarse[1], period * coarse[2], period * coarse[3]];
+            let basis = [
+                period * coarse[0],
+                period * coarse[1],
+                period * coarse[2],
+                period * coarse[3],
+            ];
             let d = det(basis);
             let inv = [basis[3] / d, -basis[1] / d, -basis[2] / d, basis[0] / d];
             let votes = points
                 .iter()
                 .filter(|&&(_, x, y)| {
                     let (x, y) = (x as f64, y as f64);
-                    let (n1, n2) = ((inv[0] * x + inv[1] * y).round(), (inv[2] * x + inv[3] * y).round());
-                    let (ex, ey) = (x - basis[0] * n1 - basis[1] * n2, y - basis[2] * n1 - basis[3] * n2);
+                    let (n1, n2) = (
+                        (inv[0] * x + inv[1] * y).round(),
+                        (inv[2] * x + inv[3] * y).round(),
+                    );
+                    let (ex, ey) = (
+                        x - basis[0] * n1 - basis[1] * n2,
+                        y - basis[2] * n1 - basis[3] * n2,
+                    );
                     (n1, n2) != (0.0, 0.0) && ex.hypot(ey) <= 1.0 + n1.abs().max(n2.abs()) / 4.0
                 })
                 .count();
@@ -725,7 +863,10 @@ pub fn vote_bases(vectors: &[(f64, i64, i64)], points: &[(f64, i64, i64)], perio
             let mut count = 0usize;
             for n2 in -reach..=reach {
                 for n1 in -reach..=reach {
-                    let (x, y) = (basis[0] * n1 as f64 + basis[1] * n2 as f64, basis[2] * n1 as f64 + basis[3] * n2 as f64);
+                    let (x, y) = (
+                        basis[0] * n1 as f64 + basis[1] * n2 as f64,
+                        basis[2] * n1 as f64 + basis[3] * n2 as f64,
+                    );
                     let len = x.hypot(y);
                     if (n1, n2) != (0, 0) && len >= lo && len <= radius {
                         count += 1;
@@ -765,7 +906,10 @@ pub fn harmonic_coverage(spectrum: &Spectrum, m: [f64; 4], period: f64) -> f64 {
                 continue;
             }
             let (i, j) = (i as f64, j as f64);
-            let (fx, fy) = ((g[0] * i + g[1] * j) / period, (g[2] * i + g[3] * j) / period);
+            let (fx, fy) = (
+                (g[0] * i + g[1] * j) / period,
+                (g[2] * i + g[3] * j) / period,
+            );
             let kx = ((fx * nx as f64).round() as i64).rem_euclid(nx) as usize;
             let ky = ((fy * ny as f64).round() as i64).rem_euclid(ny) as usize;
             all += 1;
@@ -793,13 +937,25 @@ pub fn harmonic_coverage(spectrum: &Spectrum, m: [f64; 4], period: f64) -> f64 {
 ///    below `min_score`, and those within [`SAME_MAP`] of a better one, are dropped; with a
 ///    range below [`CORE_MIN_SCALE`], one place is kept for the best map of the range of
 ///    section 15 ([`select`]).
-pub fn estimate(plane: &[u8], width: usize, height: usize, chip: usize, sync: &Sync) -> Vec<Estimate> {
-    let Some(mut lat) = lattices(plane, width, height, chip, sync) else { return Vec::new() };
+pub fn estimate(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    sync: &Sync,
+) -> Vec<Estimate> {
+    let Some(mut lat) = lattices(plane, width, height, chip, sync) else {
+        return Vec::new();
+    };
     if sync.dense {
         lat.found = drop_sublattices(lat.found, sync.min_relative_score);
     }
     match (&lat.spectrum, sync.harmonic) {
-        (Some(s), true) => select_by(&lat.found, sync, Some(&|m| harmonic_coverage(s, m, lat.period))),
+        (Some(s), true) => select_by(
+            &lat.found,
+            sync,
+            Some(&|m| harmonic_coverage(s, m, lat.period)),
+        ),
         _ => select(&lat.found, sync),
     }
 }
@@ -816,17 +972,35 @@ fn select(found: &[Estimate], sync: &Sync) -> Vec<Estimate> {
 
 /// [`select`], with the maps that pass the floors ordered by `order` (highest first, ties in
 /// the order of `found`) before the places are filled, if it is given ([`Sync::harmonic`]).
-fn select_by(found: &[Estimate], sync: &Sync, order: Option<&dyn Fn([f64; 4]) -> f64>) -> Vec<Estimate> {
-    let floor = found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
-    let mut eligible: Vec<Estimate> = found.iter().take_while(|e| e.score >= floor).copied().collect();
+fn select_by(
+    found: &[Estimate],
+    sync: &Sync,
+    order: Option<&dyn Fn([f64; 4]) -> f64>,
+) -> Vec<Estimate> {
+    let floor = found
+        .first()
+        .map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0))
+        .max(sync.min_score);
+    let mut eligible: Vec<Estimate> = found
+        .iter()
+        .take_while(|e| e.score >= floor)
+        .copied()
+        .collect();
     if let Some(key) = order {
-        let mut keyed: Vec<(f64, usize, Estimate)> = eligible.iter().enumerate().map(|(i, e)| (key(e.map), i, *e)).collect();
+        let mut keyed: Vec<(f64, usize, Estimate)> = eligible
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (key(e.map), i, *e))
+            .collect();
         keyed.sort_by(|p, q| q.0.total_cmp(&p.0).then(p.1.cmp(&q.1)));
         eligible = keyed.into_iter().map(|k| k.2).collect();
     }
     let mut out: Vec<Estimate> = Vec::new();
     for e in eligible {
-        if !same_map(e.map, IDENTITY) && !out.iter().any(|o| same_map(o.map, e.map)) && out.len() < sync.candidates {
+        if !same_map(e.map, IDENTITY)
+            && !out.iter().any(|o| same_map(o.map, e.map))
+            && out.len() < sync.candidates
+        {
             out.push(e);
         }
     }
@@ -838,10 +1012,13 @@ fn select_by(found: &[Estimate], sync: &Sync, order: Option<&dyn Fn([f64; 4]) ->
         let core = |m: [f64; 4]| in_scale_range(m, CORE_MIN_SCALE, sync.max_scale);
         if !out.iter().any(|o| core(o.map)) {
             let mut old = found.iter().filter(|e| core(e.map)).peekable();
-            let floor = old.peek().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
-            let reserved = old
-                .take_while(|e| e.score >= floor)
-                .find(|e| !same_map(e.map, IDENTITY) && !out.iter().any(|o| same_map(o.map, e.map)));
+            let floor = old
+                .peek()
+                .map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0))
+                .max(sync.min_score);
+            let reserved = old.take_while(|e| e.score >= floor).find(|e| {
+                !same_map(e.map, IDENTITY) && !out.iter().any(|o| same_map(o.map, e.map))
+            });
             if let Some(&e) = reserved {
                 if out.len() == sync.candidates {
                     out.pop();
@@ -887,19 +1064,30 @@ pub fn drop_sublattices(found: Vec<Estimate>, min_relative: f64) -> Vec<Estimate
             inv[2] * a[0] + inv[3] * a[2],
             inv[2] * a[1] + inv[3] * a[3],
         ];
-        let unit = n.map(f64::round) == [1.0, 0.0, 0.0, 1.0] || n.map(f64::round) == [-1.0, 0.0, 0.0, -1.0];
-        n.iter().all(|v| (v - v.round()).abs() <= SUBLATTICE_TOLERANCE).then(|| (det(a) / d, unit))
+        let unit = n.map(f64::round) == [1.0, 0.0, 0.0, 1.0]
+            || n.map(f64::round) == [-1.0, 0.0, 0.0, -1.0];
+        n.iter()
+            .all(|v| (v - v.round()).abs() <= SUBLATTICE_TOLERANCE)
+            .then(|| (det(a) / d, unit))
     };
     let dropped = |i: usize, a: &Estimate| {
-        found.iter().enumerate().any(|(j, b)| match index(a.map, b.map) {
-            Some((r, _)) if r >= 1.5 => b.score >= min_relative * a.score.max(0.0),
-            // Another basis of the same lattice; two nearby estimates of one basis (`B⁻¹ A`
-            // near ±I) are both kept.
-            Some((r, unit)) => j < i && !unit && (r.abs() - 1.0).abs() < 0.1,
-            None => false,
-        })
+        found
+            .iter()
+            .enumerate()
+            .any(|(j, b)| match index(a.map, b.map) {
+                Some((r, _)) if r >= 1.5 => b.score >= min_relative * a.score.max(0.0),
+                // Another basis of the same lattice; two nearby estimates of one basis (`B⁻¹ A`
+                // near ±I) are both kept.
+                Some((r, unit)) => j < i && !unit && (r.abs() - 1.0).abs() < 0.1,
+                None => false,
+            })
     };
-    found.iter().enumerate().filter(|&(i, a)| !dropped(i, a)).map(|(_, a)| *a).collect()
+    found
+        .iter()
+        .enumerate()
+        .filter(|&(i, a)| !dropped(i, a))
+        .map(|(_, a)| *a)
+        .collect()
 }
 
 /// Two maps within [`SAME_MAP`] of each other in every entry.
@@ -916,15 +1104,25 @@ pub fn same_map(p: [f64; 4], q: [f64; 4]) -> bool {
 /// plane's aspect at scale `1 / √det`, whose corners map inside the plane; samples within
 /// half a pixel of the edge take the edge value. Returns it with its width and height.
 pub fn warp(plane: &[u8], width: usize, height: usize, map: [f64; 4]) -> (Vec<u8>, usize, usize) {
-    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
+    assert_eq!(
+        Some(plane.len()),
+        width.checked_mul(height),
+        "buffer size does not match the image"
+    );
     let d = det(map);
-    assert!(d > 0.0 && d.is_finite(), "the map must preserve orientation");
+    assert!(
+        d > 0.0 && d.is_finite(),
+        "the map must preserve orientation"
+    );
     let s = d.sqrt();
     let (cx, cy) = (width as f64 / 2.0, height as f64 / 2.0);
     let (ax, ay) = (cx / s, cy / s);
     let mut t: f64 = 1.0;
     for (sx, sy) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
-        let (px, py) = (map[0] * sx * ax + map[1] * sy * ay, map[2] * sx * ax + map[3] * sy * ay);
+        let (px, py) = (
+            map[0] * sx * ax + map[1] * sy * ay,
+            map[2] * sx * ax + map[3] * sy * ay,
+        );
         if px != 0.0 {
             t = t.min(cx / px.abs());
         }
@@ -932,7 +1130,10 @@ pub fn warp(plane: &[u8], width: usize, height: usize, map: [f64; 4]) -> (Vec<u8
             t = t.min(cy / py.abs());
         }
     }
-    let (ow, oh) = ((2.0 * t * ax).floor() as usize, (2.0 * t * ay).floor() as usize);
+    let (ow, oh) = (
+        (2.0 * t * ax).floor() as usize,
+        (2.0 * t * ay).floor() as usize,
+    );
     let mut out = Vec::with_capacity(ow * oh);
     let (ocx, ocy) = (ow as f64 / 2.0, oh as f64 / 2.0);
     let sample = |x: f64, y: f64| -> f64 {
@@ -950,7 +1151,10 @@ pub fn warp(plane: &[u8], width: usize, height: usize, map: [f64; 4]) -> (Vec<u8
         let qy = y as f64 + 0.5 - ocy;
         for x in 0..ow {
             let qx = x as f64 + 0.5 - ocx;
-            let (px, py) = (cx + map[0] * qx + map[1] * qy, cy + map[2] * qx + map[3] * qy);
+            let (px, py) = (
+                cx + map[0] * qx + map[1] * qy,
+                cy + map[2] * qx + map[3] * qy,
+            );
             out.push(sample(px - 0.5, py - 0.5).round() as u8);
         }
     }
@@ -976,12 +1180,20 @@ impl Homography {
     /// `x = (A − y gᵀ)⁻¹ y`; `None` where that matrix is singular.
     fn source(&self, y: (f64, f64)) -> Option<(f64, f64)> {
         let [a, b, c, d] = self.a;
-        let m = [a - y.0 * self.g[0], b - y.0 * self.g[1], c - y.1 * self.g[0], d - y.1 * self.g[1]];
+        let m = [
+            a - y.0 * self.g[0],
+            b - y.0 * self.g[1],
+            c - y.1 * self.g[0],
+            d - y.1 * self.g[1],
+        ];
         let det = m[0] * m[3] - m[1] * m[2];
         if det.abs() < 1e-12 {
             return None;
         }
-        Some(((m[3] * y.0 - m[1] * y.1) / det, (m[0] * y.1 - m[2] * y.0) / det))
+        Some((
+            (m[3] * y.0 - m[1] * y.1) / det,
+            (m[0] * y.1 - m[2] * y.0) / det,
+        ))
     }
 
     /// The Jacobian of the map at the undistorted point that lands at `y`:
@@ -993,7 +1205,12 @@ impl Homography {
             return None;
         }
         let [a, b, c, d] = self.a;
-        Some([(a - y.0 * self.g[0]) / s, (b - y.0 * self.g[1]) / s, (c - y.1 * self.g[0]) / s, (d - y.1 * self.g[1]) / s])
+        Some([
+            (a - y.0 * self.g[0]) / s,
+            (b - y.0 * self.g[1]) / s,
+            (c - y.1 * self.g[0]) / s,
+            (d - y.1 * self.g[1]) / s,
+        ])
     }
 
     /// The image of the undistorted point `x` (relative to the centres); `None` behind the
@@ -1037,7 +1254,10 @@ pub fn estimate_homography(
     // can replace a window's map and spoil the fit, and the homography then fits as it does without the voting
     // (a real keystone with JPEG was lost with the voting in the windows, results file
     // 2026-12-03-lattice-scoring).
-    let sync = &Sync { vote: false, ..*sync };
+    let sync = &Sync {
+        vote: false,
+        ..*sync
+    };
     let n = sync.windows;
     let mut local = Vec::new();
     if n < 2 {
@@ -1049,10 +1269,21 @@ pub fn estimate_homography(
     // scale, as the reference or as a window's map, spoils the fit (a keystone was lost on a
     // real image). Only when it yields none, the reference is the best map of the full range
     // (after the densest-lattice choice), and the windows search that range.
-    let narrow = Sync { min_scale: sync.min_scale.max(CORE_MIN_SCALE), dense: false, ..*sync };
+    let narrow = Sync {
+        min_scale: sync.min_scale.max(CORE_MIN_SCALE),
+        dense: false,
+        ..*sync
+    };
     let best = |s: &Sync| {
-        lattices(plane, width, height, chip, s)
-            .and_then(|l| (if s.dense { drop_sublattices(l.found, s.min_relative_score) } else { l.found }).first().copied())
+        lattices(plane, width, height, chip, s).and_then(|l| {
+            (if s.dense {
+                drop_sublattices(l.found, s.min_relative_score)
+            } else {
+                l.found
+            })
+            .first()
+            .copied()
+        })
     };
     let Some((reference, windowed)) = best(&narrow).map(|r| (r, narrow)).or_else(|| {
         if narrow == *sync {
@@ -1063,25 +1294,62 @@ pub fn estimate_homography(
     }) else {
         return (local, None);
     };
-    let found = |l: Lattices| if windowed.dense { drop_sublattices(l.found, windowed.min_relative_score) } else { l.found };
+    let found = |l: Lattices| {
+        if windowed.dense {
+            drop_sublattices(l.found, windowed.min_relative_score)
+        } else {
+            l.found
+        }
+    };
     let side = 2 * width.min(height) / (n + 1);
-    let step = |extent: usize| if n > 1 { (extent - side) as f64 / (n - 1) as f64 } else { 0.0 };
+    let step = |extent: usize| {
+        if n > 1 {
+            (extent - side) as f64 / (n - 1) as f64
+        } else {
+            0.0
+        }
+    };
     let (sx, sy) = (step(width), step(height));
     for j in 0..n {
         for i in 0..n {
-            let (x0, y0) = ((i as f64 * sx).round() as usize, (j as f64 * sy).round() as usize);
+            let (x0, y0) = (
+                (i as f64 * sx).round() as usize,
+                (j as f64 * sy).round() as usize,
+            );
             let mut sub = Vec::with_capacity(side * side);
             for y in y0..y0 + side {
                 sub.extend_from_slice(&plane[y * width + x0..y * width + x0 + side]);
             }
-            let Some(lat) = lattices(&sub, side, side, chip, &Sync { window: side, ..windowed }) else { continue };
+            let Some(lat) = lattices(
+                &sub,
+                side,
+                side,
+                chip,
+                &Sync {
+                    window: side,
+                    ..windowed
+                },
+            ) else {
+                continue;
+            };
             let lat_found = found(lat);
-            let floor = lat_found.first().map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0)).max(sync.min_score);
-            let near = lat_found.iter().filter(|e| e.score >= floor).min_by(|p, q| {
-                frobenius(p.map, reference.map).total_cmp(&frobenius(q.map, reference.map)).then(q.score.total_cmp(&p.score))
-            });
+            let floor = lat_found
+                .first()
+                .map_or(0.0, |e| sync.min_relative_score * e.score.max(0.0))
+                .max(sync.min_score);
+            let near = lat_found
+                .iter()
+                .filter(|e| e.score >= floor)
+                .min_by(|p, q| {
+                    frobenius(p.map, reference.map)
+                        .total_cmp(&frobenius(q.map, reference.map))
+                        .then(q.score.total_cmp(&p.score))
+                });
             if let Some(e) = near {
-                let c = (x0 as f64 + side as f64 / 2.0 - width as f64 / 2.0, y0 as f64 + side as f64 / 2.0 - height as f64 / 2.0);
+                let c = (
+                    x0 as f64 + side as f64 / 2.0 - width as f64 / 2.0,
+                    y0 as f64 + side as f64 / 2.0 - height as f64 / 2.0,
+                );
                 local.push((c, e.map, e.score));
             }
         }
@@ -1097,9 +1365,21 @@ pub fn estimate_homography(
         }
         Some(r)
     };
-    let unpack = |p: &[f64; 6]| Homography { a: [p[0], p[1], p[2], p[3]], g: [p[4], p[5]] };
-    let mut p = [reference.map[0], reference.map[1], reference.map[2], reference.map[3], 0.0, 0.0];
-    let Some(mut r) = residuals(&unpack(&p)) else { return (local, None) };
+    let unpack = |p: &[f64; 6]| Homography {
+        a: [p[0], p[1], p[2], p[3]],
+        g: [p[4], p[5]],
+    };
+    let mut p = [
+        reference.map[0],
+        reference.map[1],
+        reference.map[2],
+        reference.map[3],
+        0.0,
+        0.0,
+    ];
+    let Some(mut r) = residuals(&unpack(&p)) else {
+        return (local, None);
+    };
     for _ in 0..20 {
         // Columns of the Jacobian of the residuals, by forward differences.
         let mut cols = Vec::with_capacity(6);
@@ -1107,25 +1387,47 @@ pub fn estimate_homography(
             let eps = if k < 4 { 1e-6 } else { 1e-9 };
             let mut q = p;
             q[k] += eps;
-            let Some(rq) = residuals(&unpack(&q)) else { return (local, None) };
-            cols.push(rq.iter().zip(&r).map(|(a, b)| (a - b) / eps).collect::<Vec<f64>>());
+            let Some(rq) = residuals(&unpack(&q)) else {
+                return (local, None);
+            };
+            cols.push(
+                rq.iter()
+                    .zip(&r)
+                    .map(|(a, b)| (a - b) / eps)
+                    .collect::<Vec<f64>>(),
+            );
         }
         // Normal equations (JᵀJ) δ = −Jᵀ r, scaled per column for conditioning.
-        let scale: Vec<f64> = cols.iter().map(|c| c.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-300)).collect();
+        let scale: Vec<f64> = cols
+            .iter()
+            .map(|c| c.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-300))
+            .collect();
         let mut m = [[0f64; 7]; 6];
         for a in 0..6 {
             for b in 0..6 {
-                m[a][b] = cols[a].iter().zip(&cols[b]).map(|(x, y)| x * y).sum::<f64>() / (scale[a] * scale[b]);
+                m[a][b] = cols[a]
+                    .iter()
+                    .zip(&cols[b])
+                    .map(|(x, y)| x * y)
+                    .sum::<f64>()
+                    / (scale[a] * scale[b]);
             }
             m[a][6] = -cols[a].iter().zip(&r).map(|(x, y)| x * y).sum::<f64>() / scale[a];
         }
-        let Some(delta) = solve6(m) else { return (local, None) };
+        let Some(delta) = solve6(m) else {
+            return (local, None);
+        };
         let mut q = p;
         for k in 0..6 {
             q[k] += delta[k] / scale[k];
         }
-        let Some(rq) = residuals(&unpack(&q)) else { return (local, None) };
-        let (old, new) = (r.iter().map(|v| v * v).sum::<f64>(), rq.iter().map(|v| v * v).sum::<f64>());
+        let Some(rq) = residuals(&unpack(&q)) else {
+            return (local, None);
+        };
+        let (old, new) = (
+            r.iter().map(|v| v * v).sum::<f64>(),
+            rq.iter().map(|v| v * v).sum::<f64>(),
+        );
         // A step that does not lower the residual ends the iteration at the last point.
         if new >= old {
             break;
@@ -1137,7 +1439,10 @@ pub fn estimate_homography(
     let s = det(h.a).max(0.0).sqrt();
     let weight: f64 = local.iter().map(|l| l.2).sum();
     let rms = (r.iter().map(|v| v * v).sum::<f64>() / (4.0 * weight)).sqrt();
-    let ok = rms <= MAX_FIT_RMS && s >= windowed.min_scale && s <= windowed.max_scale && h.a.iter().chain(&h.g).all(|v| v.is_finite());
+    let ok = rms <= MAX_FIT_RMS
+        && s >= windowed.min_scale
+        && s <= windowed.max_scale
+        && h.a.iter().chain(&h.g).all(|v| v.is_finite());
     (local, ok.then_some(h))
 }
 
@@ -1171,8 +1476,17 @@ fn solve6(mut m: [[f64; 7]; 6]) -> Option<[f64; 6]> {
 /// the plane (found by bisection on its size); a projective map takes the rectangle to the
 /// convex quadrilateral of its corners' images, so every sample is then inside. `None` if
 /// no rectangle of at least 2 × 2 pixels fits.
-pub fn warp_homography(plane: &[u8], width: usize, height: usize, h: &Homography) -> Option<(Vec<u8>, usize, usize)> {
-    assert_eq!(Some(plane.len()), width.checked_mul(height), "buffer size does not match the image");
+pub fn warp_homography(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    h: &Homography,
+) -> Option<(Vec<u8>, usize, usize)> {
+    assert_eq!(
+        Some(plane.len()),
+        width.checked_mul(height),
+        "buffer size does not match the image"
+    );
     let d = det(h.a);
     if !(d > 0.0 && d.is_finite()) {
         return None;
@@ -1180,9 +1494,12 @@ pub fn warp_homography(plane: &[u8], width: usize, height: usize, h: &Homography
     let (cx, cy) = (width as f64 / 2.0, height as f64 / 2.0);
     let (ax, ay) = (cx / d.sqrt(), cy / d.sqrt());
     let fits = |t: f64| {
-        [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].iter().all(|&(sx, sy)| {
-            h.apply((sx * t * ax, sy * t * ay)).is_some_and(|(px, py)| px.abs() <= cx && py.abs() <= cy)
-        })
+        [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)]
+            .iter()
+            .all(|&(sx, sy)| {
+                h.apply((sx * t * ax, sy * t * ay))
+                    .is_some_and(|(px, py)| px.abs() <= cx && py.abs() <= cy)
+            })
     };
     let (mut lo, mut hi) = (0.0f64, 1.5f64);
     for _ in 0..50 {
@@ -1193,7 +1510,10 @@ pub fn warp_homography(plane: &[u8], width: usize, height: usize, h: &Homography
             hi = mid;
         }
     }
-    let (ow, oh) = ((2.0 * lo * ax).floor() as usize, (2.0 * lo * ay).floor() as usize);
+    let (ow, oh) = (
+        (2.0 * lo * ax).floor() as usize,
+        (2.0 * lo * ay).floor() as usize,
+    );
     if ow < 2 || oh < 2 {
         return None;
     }
@@ -1204,7 +1524,10 @@ pub fn warp_homography(plane: &[u8], width: usize, height: usize, h: &Homography
         for x in 0..ow {
             let qx = x as f64 + 0.5 - ocx;
             let (px, py) = h.apply((qx, qy))?;
-            let (sx, sy) = ((cx + px - 0.5).clamp(0.0, (width - 1) as f64), (cy + py - 0.5).clamp(0.0, (height - 1) as f64));
+            let (sx, sy) = (
+                (cx + px - 0.5).clamp(0.0, (width - 1) as f64),
+                (cy + py - 0.5).clamp(0.0, (height - 1) as f64),
+            );
             let (x0, y0) = (sx.floor() as usize, sy.floor() as usize);
             let (x1, y1) = ((x0 + 1).min(width - 1), (y0 + 1).min(height - 1));
             let (fx, fy) = (sx - x0 as f64, sy - y0 as f64);
@@ -1279,7 +1602,9 @@ mod tests {
     fn fft_matches_a_direct_dft_and_inverts() {
         let mut rng = Rng(0x5eed_0f0f);
         for n in [1usize, 2, 4, 8, 64] {
-            let x: Vec<(f64, f64)> = (0..n).map(|_| (rng.unit() - 0.5, rng.unit() - 0.5)).collect();
+            let x: Vec<(f64, f64)> = (0..n)
+                .map(|_| (rng.unit() - 0.5, rng.unit() - 0.5))
+                .collect();
             let (mut re, mut im): (Vec<f64>, Vec<f64>) = x.iter().copied().unzip();
             fft(&mut re, &mut im, false);
             for k in 0..n {
@@ -1289,11 +1614,17 @@ mod tests {
                     sr += a * t.cos() - b * t.sin();
                     si += a * t.sin() + b * t.cos();
                 }
-                assert!((re[k] - sr).abs() < 1e-9 && (im[k] - si).abs() < 1e-9, "n {n} k {k}");
+                assert!(
+                    (re[k] - sr).abs() < 1e-9 && (im[k] - si).abs() < 1e-9,
+                    "n {n} k {k}"
+                );
             }
             fft(&mut re, &mut im, true);
             for (j, &(a, b)) in x.iter().enumerate() {
-                assert!((re[j] - a).abs() < 1e-12 && (im[j] - b).abs() < 1e-12, "n {n} j {j}");
+                assert!(
+                    (re[j] - a).abs() < 1e-12 && (im[j] - b).abs() < 1e-12,
+                    "n {n} j {j}"
+                );
             }
         }
     }
@@ -1313,7 +1644,8 @@ mod tests {
                 for x in 0..w as i64 {
                     let (x2, y2) = (x + dx, y + dy);
                     if (0..w as i64).contains(&x2) && (0..h as i64).contains(&y2) {
-                        s += (v[(y * w as i64 + x) as usize] - mean) * (v[(y2 * w as i64 + x2) as usize] - mean);
+                        s += (v[(y * w as i64 + x) as usize] - mean)
+                            * (v[(y2 * w as i64 + x2) as usize] - mean);
                     }
                 }
             }
@@ -1323,11 +1655,18 @@ mod tests {
         for dy in -(l as i64)..=l as i64 {
             for dx in -(l as i64)..=l as i64 {
                 let got = r.at(dx, dy).unwrap();
-                assert!((got - direct(dx, dy) / zero).abs() < 1e-10, "lag ({dx}, {dy})");
+                assert!(
+                    (got - direct(dx, dy) / zero).abs() < 1e-10,
+                    "lag ({dx}, {dy})"
+                );
             }
         }
         assert_eq!(r.at(l as i64 + 1, 0), None);
-        assert_eq!(autocorrelation(&[3.0; 64], 8, 8, 2), None, "a constant plane");
+        assert_eq!(
+            autocorrelation(&[3.0; 64], 8, 8, 2),
+            None,
+            "a constant plane"
+        );
     }
 
     #[test]
@@ -1341,17 +1680,33 @@ mod tests {
         let (u, v) = reduce(a, b);
         let m = orient(u, v, 8.0);
         let want = [c, -s, s, c];
-        assert!(m.iter().zip(&want).all(|(x, y)| (x - y).abs() < 1e-12), "{m:?}");
+        assert!(
+            m.iter().zip(&want).all(|(x, y)| (x - y).abs() < 1e-12),
+            "{m:?}"
+        );
         // The sign of the angle is kept: −10° gives the transpose.
         let m = orient((8.0 * c, -8.0 * s), (8.0 * s, 8.0 * c), 8.0);
-        assert!(m.iter().zip(&[c, s, -s, c]).all(|(x, y)| (x - y).abs() < 1e-12), "{m:?}");
+        assert!(
+            m.iter()
+                .zip(&[c, s, -s, c])
+                .all(|(x, y)| (x - y).abs() < 1e-12),
+            "{m:?}"
+        );
     }
 
     /// A `side × side` plane: the pattern of `id` with chip size `chip` at amplitude `a`, as
     /// a continuous function sampled at `c + M⁻¹ (q − c)` for every pixel centre `q` (so the
     /// pattern appears distorted by `m`), plus uniform noise of ±`noise` around 128. Nearest
     /// chip, no interpolation, so it does not share code with [`warp`].
-    fn distorted(id: u32, chip: usize, a: f64, noise: f64, side: usize, m: [f64; 4], seed: u64) -> Vec<u8> {
+    fn distorted(
+        id: u32,
+        chip: usize,
+        a: f64,
+        noise: f64,
+        side: usize,
+        m: [f64; 4],
+        seed: u64,
+    ) -> Vec<u8> {
         let s = rakkan_format::signs(&Key::poc(), id);
         let d = det(m);
         let inv = [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d];
@@ -1375,9 +1730,19 @@ mod tests {
     /// [`distorted`] under a homography: pixel centre `q` samples the pattern at `H⁻¹ q`,
     /// with `H⁻¹` from the adjugate of the 3 × 3 matrix `[A 0; gᵀ 1]` (not from
     /// [`Homography`]'s own methods).
-    fn distorted_h(id: u32, chip: usize, a: f64, noise: f64, side: usize, h: Homography, seed: u64) -> Vec<u8> {
+    fn distorted_h(
+        id: u32,
+        chip: usize,
+        a: f64,
+        noise: f64,
+        side: usize,
+        h: Homography,
+        seed: u64,
+    ) -> Vec<u8> {
         let s = rakkan_format::signs(&Key::poc(), id);
-        let m = [h.a[0], h.a[1], 0.0, h.a[2], h.a[3], 0.0, h.g[0], h.g[1], 1.0];
+        let m = [
+            h.a[0], h.a[1], 0.0, h.a[2], h.a[3], 0.0, h.g[0], h.g[1], 1.0,
+        ];
         let inv = [
             m[4] * m[8] - m[5] * m[7],
             m[2] * m[7] - m[1] * m[8],
@@ -1411,11 +1776,19 @@ mod tests {
     fn noise_is_not_detected_with_windows() {
         let key = Key::poc();
         let mut rng = Rng(0x5eed_0116);
-        let sync = Sync { windows: 3, ..Sync::default() };
+        let sync = Sync {
+            windows: 3,
+            ..Sync::default()
+        };
         for case in 0..4 {
-            let plane: Vec<u8> = (0..256 * 256).map(|_| (96.0 + rng.unit() * 64.0) as u8).collect();
+            let plane: Vec<u8> = (0..256 * 256)
+                .map(|_| (96.0 + rng.unit() * 64.0) as u8)
+                .collect();
             let (d, _) = detect_synced(&key, &plane, 256, 256, 2, Prefilter::Wiener, None, &sync);
-            assert!(!matches!(d.decide(0.0), crate::Decision::Detected(_)), "case {case}");
+            assert!(
+                !matches!(d.decide(0.0), crate::Decision::Detected(_)),
+                "case {case}"
+            );
         }
     }
 
@@ -1423,15 +1796,28 @@ mod tests {
     /// [`Homography::apply`] at the source point.
     #[test]
     fn homography_jacobian_matches_finite_differences() {
-        let h = Homography { a: [1.02, 0.03, -0.01, 0.97], g: [2e-4, -1.5e-4] };
+        let h = Homography {
+            a: [1.02, 0.03, -0.01, 0.97],
+            g: [2e-4, -1.5e-4],
+        };
         for x in [(0.0, 0.0), (100.0, -80.0), (-200.0, 150.0)] {
             let y = h.apply(x).unwrap();
             let j = h.jacobian_at(y).unwrap();
             let e = 1e-4;
-            let dx = |u: (f64, f64), v: (f64, f64)| ((u.0 - v.0) / (2.0 * e), (u.1 - v.1) / (2.0 * e));
-            let cx = dx(h.apply((x.0 + e, x.1)).unwrap(), h.apply((x.0 - e, x.1)).unwrap());
-            let cy = dx(h.apply((x.0, x.1 + e)).unwrap(), h.apply((x.0, x.1 - e)).unwrap());
-            assert!(near(j, [cx.0, cy.0, cx.1, cy.1], 1e-7), "{x:?}: {j:?} vs {cx:?} {cy:?}");
+            let dx =
+                |u: (f64, f64), v: (f64, f64)| ((u.0 - v.0) / (2.0 * e), (u.1 - v.1) / (2.0 * e));
+            let cx = dx(
+                h.apply((x.0 + e, x.1)).unwrap(),
+                h.apply((x.0 - e, x.1)).unwrap(),
+            );
+            let cy = dx(
+                h.apply((x.0, x.1 + e)).unwrap(),
+                h.apply((x.0, x.1 - e)).unwrap(),
+            );
+            assert!(
+                near(j, [cx.0, cy.0, cx.1, cy.1], 1e-7),
+                "{x:?}: {j:?} vs {cx:?} {cy:?}"
+            );
         }
     }
 
@@ -1441,20 +1827,47 @@ mod tests {
     #[test]
     fn windows_recover_a_homography_and_read_under_it() {
         let key = Key::poc();
-        let truth = Homography { a: [1.0, 0.0, 0.0, 1.0], g: [0.0, 2.5e-4] };
+        let truth = Homography {
+            a: [1.0, 0.0, 0.0, 1.0],
+            g: [0.0, 2.5e-4],
+        };
         let side = 512;
         let plane = distorted_h(0xC0FFEE, 2, 6.0, 12.0, side, truth, 9);
-        let sync = Sync { windows: 3, ..Sync::default() };
+        let sync = Sync {
+            windows: 3,
+            ..Sync::default()
+        };
         let (local, fit) = estimate_homography(&plane, side, side, 2, &sync);
         assert!(local.len() >= 6, "{local:?}");
         let fit = fit.expect("a fit");
-        assert!(near(fit.a, truth.a, 5e-3) && (fit.g[0] - truth.g[0]).abs() < 2e-5 && (fit.g[1] - truth.g[1]).abs() < 2e-5, "{fit:?}");
+        assert!(
+            near(fit.a, truth.a, 5e-3)
+                && (fit.g[0] - truth.g[0]).abs() < 2e-5
+                && (fit.g[1] - truth.g[1]).abs() < 2e-5,
+            "{fit:?}"
+        );
         let affine = Sync::default();
-        let (d0, _) = detect_synced(&key, &plane, side, side, 2, Prefilter::Wiener, None, &affine);
+        let (d0, _) = detect_synced(
+            &key,
+            &plane,
+            side,
+            side,
+            2,
+            Prefilter::Wiener,
+            None,
+            &affine,
+        );
         let (d1, _) = detect_synced(&key, &plane, side, side, 2, Prefilter::Wiener, None, &sync);
-        assert!(!matches!(d0.decide(0.0), crate::Decision::Detected(_)), "{:?}", d0.decide(0.0));
+        assert!(
+            !matches!(d0.decide(0.0), crate::Decision::Detected(_)),
+            "{:?}",
+            d0.decide(0.0)
+        );
         assert_eq!(d1.decide(0.0), crate::Decision::Detected(0xC0FFEE));
-        assert!(d1.decodable > d0.decodable, "the homography adds one map of hypotheses");
+        assert!(
+            d1.decodable > d0.decodable,
+            "the homography adds one map of hypotheses"
+        );
     }
 
     fn rotation(degrees: f64) -> [f64; 4] {
@@ -1494,8 +1907,20 @@ mod tests {
         let m = rotation(3.0);
         let plane = distorted(0xC0FFEE, 2, 6.0, 12.0, 256, m, 7);
         let plain = crate::detect_with(&key, &plane, 256, 256, 2);
-        assert!(!matches!(plain.decide(0.0), crate::Decision::Detected(_)), "{plain:?}");
-        let (d, e) = detect_synced(&key, &plane, 256, 256, 2, Prefilter::Wiener, None, &Sync::default());
+        assert!(
+            !matches!(plain.decide(0.0), crate::Decision::Detected(_)),
+            "{plain:?}"
+        );
+        let (d, e) = detect_synced(
+            &key,
+            &plane,
+            256,
+            256,
+            2,
+            Prefilter::Wiener,
+            None,
+            &Sync::default(),
+        );
         assert_eq!(d.decide(0.0), crate::Decision::Detected(0xC0FFEE));
         assert!(near(d.best().unwrap().map, m, 1e-3), "{:?}", d.best());
         assert!(e.len() <= Sync::default().candidates);
@@ -1507,9 +1932,21 @@ mod tests {
     fn undistorted_mark_adds_no_map() {
         let key = Key::poc();
         let plane = distorted(0xC0FFEE, 2, 6.0, 12.0, 256, IDENTITY, 8);
-        let (d, e) = detect_synced(&key, &plane, 256, 256, 2, Prefilter::Wiener, None, &Sync::default());
+        let (d, e) = detect_synced(
+            &key,
+            &plane,
+            256,
+            256,
+            2,
+            Prefilter::Wiener,
+            None,
+            &Sync::default(),
+        );
         assert!(e.is_empty(), "{e:?}");
-        assert_eq!(d, crate::detect_prefiltered(&key, &plane, 256, 256, 2, Prefilter::Wiener));
+        assert_eq!(
+            d,
+            crate::detect_prefiltered(&key, &plane, 256, 256, 2, Prefilter::Wiener)
+        );
     }
 
     #[test]
@@ -1517,9 +1954,23 @@ mod tests {
         let key = Key::poc();
         for seed in 0..6 {
             let mut rng = Rng(0x5eed_1000 + seed);
-            let plane: Vec<u8> = (0..192 * 192).map(|_| (100.0 + rng.unit() * 40.0) as u8).collect();
-            let (d, e) = detect_synced(&key, &plane, 192, 192, 2, Prefilter::Wiener, None, &Sync::default());
-            assert!(!matches!(d.decide(0.0), crate::Decision::Detected(_)), "seed {seed}: {d:?}");
+            let plane: Vec<u8> = (0..192 * 192)
+                .map(|_| (100.0 + rng.unit() * 40.0) as u8)
+                .collect();
+            let (d, e) = detect_synced(
+                &key,
+                &plane,
+                192,
+                192,
+                2,
+                Prefilter::Wiener,
+                None,
+                &Sync::default(),
+            );
+            assert!(
+                !matches!(d.decide(0.0), crate::Decision::Detected(_)),
+                "seed {seed}: {d:?}"
+            );
             assert!(e.len() <= 2);
             assert_eq!(d.decodable % 256, 0);
         }
@@ -1551,9 +2002,20 @@ mod tests {
         let mark = distorted(0xC0FFEE, 2, 6.0, 2.0, 256, m, 9);
         let plane = with_checks(&mark, 256, 15.0, 12.0, 60.0);
         let plain = Sync::default();
-        let found = |sync: &Sync| estimate(&plane, 256, 256, 2, sync).iter().any(|e| near(e.map, m, 2e-3));
-        assert!(!found(&plain), "the plain estimate should miss the tile: {:?}", estimate(&plane, 256, 256, 2, &plain));
-        let white = Sync { whiten: Some(WHITEN), ..plain };
+        let found = |sync: &Sync| {
+            estimate(&plane, 256, 256, 2, sync)
+                .iter()
+                .any(|e| near(e.map, m, 2e-3))
+        };
+        assert!(
+            !found(&plain),
+            "the plain estimate should miss the tile: {:?}",
+            estimate(&plane, 256, 256, 2, &plain)
+        );
+        let white = Sync {
+            whiten: Some(WHITEN),
+            ..plain
+        };
         assert!(found(&white), "{:?}", estimate(&plane, 256, 256, 2, &white));
         let (d, _) = detect_synced(&key, &plane, 256, 256, 2, Prefilter::Wiener, None, &white);
         assert_eq!(d.decide(0.0), crate::Decision::Detected(0xC0FFEE));
@@ -1564,21 +2026,40 @@ mod tests {
     /// tile under periodic content still scores above it.
     #[test]
     fn score_floor_drops_the_maps_of_noise() {
-        let white = Sync { whiten: Some(WHITEN), ..Sync::default() };
-        let floored = Sync { min_score: MIN_SCORE, ..white };
+        let white = Sync {
+            whiten: Some(WHITEN),
+            ..Sync::default()
+        };
+        let floored = Sync {
+            min_score: MIN_SCORE,
+            ..white
+        };
         let mut noisy = 0;
         for seed in 0..6 {
             let mut rng = Rng(0x5eed_2000 + seed);
-            let plane: Vec<u8> = (0..256 * 256).map(|_| (100.0 + rng.unit() * 40.0) as u8).collect();
+            let plane: Vec<u8> = (0..256 * 256)
+                .map(|_| (100.0 + rng.unit() * 40.0) as u8)
+                .collect();
             let e = estimate(&plane, 256, 256, 2, &white);
             noisy += e.len();
             assert!(e.iter().all(|e| e.score < MIN_SCORE), "seed {seed}: {e:?}");
-            assert!(estimate(&plane, 256, 256, 2, &floored).is_empty(), "seed {seed}");
+            assert!(
+                estimate(&plane, 256, 256, 2, &floored).is_empty(),
+                "seed {seed}"
+            );
         }
         assert!(noisy > 0, "noise should yield some maps without the floor");
         let m = rotation(3.0);
-        let plane = with_checks(&distorted(0xC0FFEE, 2, 6.0, 2.0, 256, m, 9), 256, 15.0, 12.0, 60.0);
-        assert!(estimate(&plane, 256, 256, 2, &floored).iter().any(|e| near(e.map, m, 2e-3)));
+        let plane = with_checks(
+            &distorted(0xC0FFEE, 2, 6.0, 2.0, 256, m, 9),
+            256,
+            15.0,
+            12.0,
+            60.0,
+        );
+        assert!(estimate(&plane, 256, 256, 2, &floored)
+            .iter()
+            .any(|e| near(e.map, m, 2e-3)));
     }
 
     /// The weights of [`whiten_power`]: a flat spectrum weighs nothing, an isolated line its
@@ -1586,7 +2067,11 @@ mod tests {
     #[test]
     fn whitening_weights_lines_by_their_ratio_to_the_ring() {
         let (nx, ny) = (32, 16);
-        let w = Whiten { radius: 4, floor: 3.0, cap: 20.0 };
+        let w = Whiten {
+            radius: 4,
+            floor: 3.0,
+            cap: 20.0,
+        };
         let mut flat = vec![2.0; nx * ny];
         whiten_power(&mut flat, nx, ny, w);
         assert!(flat.iter().all(|&v| v == 0.0), "{flat:?}");
@@ -1594,14 +2079,25 @@ mod tests {
         lines[3 * nx + 5] = 9.0; // ratio 9: weight 6
         lines[10 * nx + 30] = 1000.0; // clipped to 20; wraps around the right edge
         whiten_power(&mut lines, nx, ny, w);
-        assert!((lines[3 * nx + 5] - 6.0).abs() < 1e-12, "{}", lines[3 * nx + 5]);
+        assert!(
+            (lines[3 * nx + 5] - 6.0).abs() < 1e-12,
+            "{}",
+            lines[3 * nx + 5]
+        );
         assert!((lines[10 * nx + 30] - 20.0).abs() < 1e-12);
         // A neighbour of the strong line has it in its 3 × 3, not in its ring: weight 0.
         assert_eq!(lines[10 * nx + 31], 0.0);
         // A bin two away has it in its ring, so its ratio falls below 1.
         assert_eq!(lines[10 * nx], 0.0);
-        let others = lines.iter().enumerate().filter(|&(i, _)| i != 3 * nx + 5 && i != 10 * nx + 30);
-        assert!(others.clone().all(|(_, &v)| v == 0.0), "{:?}", others.filter(|(_, v)| **v != 0.0).collect::<Vec<_>>());
+        let others = lines
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != 3 * nx + 5 && i != 10 * nx + 30);
+        assert!(
+            others.clone().all(|(_, &v)| v == 0.0),
+            "{:?}",
+            others.filter(|(_, v)| **v != 0.0).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -1631,17 +2127,34 @@ mod tests {
     /// eight cases, so this fails without the separate choice.
     #[test]
     fn a_wider_range_keeps_every_map_of_the_narrow_one() {
-        let narrow = Sync { whiten: Some(WHITEN), ..Sync::default() };
-        let wide = Sync { min_scale: WIDE_MIN_SCALE, ..narrow };
-        for (i, period) in [20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 44.0, 48.0].into_iter().enumerate() {
+        let narrow = Sync {
+            whiten: Some(WHITEN),
+            ..Sync::default()
+        };
+        let wide = Sync {
+            min_scale: WIDE_MIN_SCALE,
+            ..narrow
+        };
+        for (i, period) in [20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 44.0, 48.0]
+            .into_iter()
+            .enumerate()
+        {
             let m = rotation(3.0);
             let mark = distorted(0xC0FFEE, 2, 2.0, 2.0, 256, m, 20 + i as u64);
             let plane = with_checks(&mark, 256, period, 7.0 * i as f64, 20.0);
-            let maps = |sync: &Sync| lattices(&plane, 256, 256, 2, sync).map_or(Vec::new(), |l| l.found);
+            let maps =
+                |sync: &Sync| lattices(&plane, 256, 256, 2, sync).map_or(Vec::new(), |l| l.found);
             let (n, w) = (maps(&narrow), maps(&wide));
-            assert!(n.iter().any(|e| near(e.map, m, 2e-3)), "period {period}: the tile is not refined at all");
+            assert!(
+                n.iter().any(|e| near(e.map, m, 2e-3)),
+                "period {period}: the tile is not refined at all"
+            );
             for e in &n {
-                assert!(w.iter().any(|f| same_map(f.map, e.map)), "period {period}: {:?} not refined with the wider range", e.map);
+                assert!(
+                    w.iter().any(|f| same_map(f.map, e.map)),
+                    "period {period}: {:?} not refined with the wider range",
+                    e.map
+                );
             }
         }
     }
@@ -1653,19 +2166,50 @@ mod tests {
     /// (cases found by search). Fails if the reference or the windows take the full range.
     #[test]
     fn a_wider_range_keeps_the_homography_of_the_narrow_one() {
-        let narrow = Sync { whiten: Some(WHITEN), min_score: MIN_SCORE, windows: 3, ..Sync::default() };
-        let wide = Sync { min_scale: WIDE_MIN_SCALE, dense: true, ..narrow };
-        let truth = Homography { a: [1.0, 0.0, 0.0, 1.0], g: [0.0, 2.5e-4] };
-        for (amp, contrast, period, turn, seed) in [(2.0, 10.0, 32.0, 21.0, 12), (4.0, 20.0, 32.0, 21.0, 12), (4.0, 50.0, 36.0, 28.0, 13)] {
+        let narrow = Sync {
+            whiten: Some(WHITEN),
+            min_score: MIN_SCORE,
+            windows: 3,
+            ..Sync::default()
+        };
+        let wide = Sync {
+            min_scale: WIDE_MIN_SCALE,
+            dense: true,
+            ..narrow
+        };
+        let truth = Homography {
+            a: [1.0, 0.0, 0.0, 1.0],
+            g: [0.0, 2.5e-4],
+        };
+        for (amp, contrast, period, turn, seed) in [
+            (2.0, 10.0, 32.0, 21.0, 12),
+            (4.0, 20.0, 32.0, 21.0, 12),
+            (4.0, 50.0, 36.0, 28.0, 13),
+        ] {
             let mark = distorted_h(0xC0FFEE, 2, amp, 12.0, 512, truth, seed);
             let plane = with_checks(&mark, 512, period, turn, contrast);
             let (local, fit) = estimate_homography(&plane, 512, 512, 2, &narrow);
-            assert!(fit.is_some(), "{amp} {contrast} {period}: no fit to begin with");
-            assert_eq!(estimate_homography(&plane, 512, 512, 2, &wide), (local.clone(), fit), "{amp} {contrast} {period}");
+            assert!(
+                fit.is_some(),
+                "{amp} {contrast} {period}: no fit to begin with"
+            );
+            assert_eq!(
+                estimate_homography(&plane, 512, 512, 2, &wide),
+                (local.clone(), fit),
+                "{amp} {contrast} {period}"
+            );
             // The peak voting stays out of the windows (a real keystone with JPEG was lost
             // with it there, results file 2026-12-03-lattice-scoring).
-            let voting = Sync { vote: true, harmonic: true, ..wide };
-            assert_eq!(estimate_homography(&plane, 512, 512, 2, &voting), (local, fit), "{amp} {contrast} {period}: voting");
+            let voting = Sync {
+                vote: true,
+                harmonic: true,
+                ..wide
+            };
+            assert_eq!(
+                estimate_homography(&plane, 512, 512, 2, &voting),
+                (local, fit),
+                "{amp} {contrast} {period}: voting"
+            );
         }
     }
 
@@ -1684,14 +2228,45 @@ mod tests {
         let texture = [0.558, -0.558, 0.626, 0.626];
         let texture_other_basis = [0.558, 0.558, -0.626, 0.626]; // the same lattice, its basis turned by 90°
         let other = [0.9, 0.1, -0.1, 0.9];
-        let kept = |v: Vec<Estimate>| drop_sublattices(v, 0.75).iter().map(|e| e.map).collect::<Vec<_>>();
-        assert_eq!(kept(vec![e(half, 0.2), e(tile, 0.19), e(quarter, 0.18), e(other, 0.1)]), vec![tile, other]);
-        assert_eq!(kept(vec![e(half, 0.2), e(tile, 0.1)]), vec![half, tile], "a weak superlattice drops nothing");
-        assert_eq!(kept(vec![e(texture, 0.116), e(texture_other_basis, 0.116), e(other, 0.096)]), vec![texture, other]);
-        assert_eq!(kept(vec![e(texture_other_basis, 0.116), e(texture, 0.116)]), vec![texture_other_basis]);
+        let kept = |v: Vec<Estimate>| {
+            drop_sublattices(v, 0.75)
+                .iter()
+                .map(|e| e.map)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            kept(vec![
+                e(half, 0.2),
+                e(tile, 0.19),
+                e(quarter, 0.18),
+                e(other, 0.1)
+            ]),
+            vec![tile, other]
+        );
+        assert_eq!(
+            kept(vec![e(half, 0.2), e(tile, 0.1)]),
+            vec![half, tile],
+            "a weak superlattice drops nothing"
+        );
+        assert_eq!(
+            kept(vec![
+                e(texture, 0.116),
+                e(texture_other_basis, 0.116),
+                e(other, 0.096)
+            ]),
+            vec![texture, other]
+        );
+        assert_eq!(
+            kept(vec![e(texture_other_basis, 0.116), e(texture, 0.116)]),
+            vec![texture_other_basis]
+        );
         let nearby = [0.905, 0.005, 0.001, 0.92]; // another estimate of the same basis (a keystone)
         let first = [0.903, -0.016, -0.001, 0.918];
-        assert_eq!(kept(vec![e(first, 0.067), e(nearby, 0.065)]), vec![first, nearby], "both estimates are kept");
+        assert_eq!(
+            kept(vec![e(first, 0.067), e(nearby, 0.065)]),
+            vec![first, nearby],
+            "both estimates are kept"
+        );
     }
 
     /// The reserved place: a woven texture's lattice at scale 0.76, in two estimates more
@@ -1705,22 +2280,82 @@ mod tests {
         let weave = scaled(0.76, rotation(-31.2));
         let weave_again = [weave[0] + 0.003, weave[1], weave[2], weave[3] - 0.003];
         let tile = [1.002, 0.011, -0.004, 0.981];
-        let wide = Sync { whiten: Some(WHITEN), min_score: MIN_SCORE, min_scale: WIDE_MIN_SCALE, dense: true, ..Sync::default() };
-        let maps = |found: &[Estimate], sync: &Sync| select(found, sync).iter().map(|e| e.map).collect::<Vec<_>>();
+        let wide = Sync {
+            whiten: Some(WHITEN),
+            min_score: MIN_SCORE,
+            min_scale: WIDE_MIN_SCALE,
+            dense: true,
+            ..Sync::default()
+        };
+        let maps = |found: &[Estimate], sync: &Sync| {
+            select(found, sync)
+                .iter()
+                .map(|e| e.map)
+                .collect::<Vec<_>>()
+        };
         let found = [e(weave, 0.065), e(weave_again, 0.065), e(tile, 0.063)];
         assert_eq!(maps(&found, &wide), vec![weave, tile]);
         // Below the full range's floor (0.75 of 0.2) but above `min_score`, as the narrow range
         // would select it: it takes a free place.
-        assert_eq!(maps(&[e(weave, 0.2), e(tile, 0.03)], &wide), vec![weave, tile]);
-        assert_eq!(maps(&[e(weave, 0.2), e(tile, 0.01)], &wide), vec![weave], "below min_score");
+        assert_eq!(
+            maps(&[e(weave, 0.2), e(tile, 0.03)], &wide),
+            vec![weave, tile]
+        );
+        assert_eq!(
+            maps(&[e(weave, 0.2), e(tile, 0.01)], &wide),
+            vec![weave],
+            "below min_score"
+        );
         // A map of the narrow range already among the places, or a narrow range: no change.
-        assert_eq!(maps(&[e(weave, 0.065), e(tile, 0.064), e(weave_again, 0.063)], &wide), vec![weave, tile]);
-        let narrow = Sync { min_scale: CORE_MIN_SCALE, dense: false, ..wide };
-        assert_eq!(maps(&[e(tile, 0.065), e(IDENTITY, 0.064), e(scaled(1.1, tile), 0.03)], &narrow), vec![tile]);
+        assert_eq!(
+            maps(
+                &[e(weave, 0.065), e(tile, 0.064), e(weave_again, 0.063)],
+                &wide
+            ),
+            vec![weave, tile]
+        );
+        let narrow = Sync {
+            min_scale: CORE_MIN_SCALE,
+            dense: false,
+            ..wide
+        };
+        assert_eq!(
+            maps(
+                &[
+                    e(tile, 0.065),
+                    e(IDENTITY, 0.064),
+                    e(scaled(1.1, tile), 0.03)
+                ],
+                &narrow
+            ),
+            vec![tile]
+        );
         // The identity is skipped as a reserved map too, and the narrow range's own relative
         // floor applies: 0.75 of the identity's 0.2.
-        assert_eq!(maps(&[e(weave, 0.3), e(weave_again, 0.3), e(IDENTITY, 0.2), e(tile, 0.16)], &wide), vec![weave, tile]);
-        assert_eq!(maps(&[e(weave, 0.3), e(weave_again, 0.3), e(IDENTITY, 0.2), e(tile, 0.14)], &wide), vec![weave, weave_again]);
+        assert_eq!(
+            maps(
+                &[
+                    e(weave, 0.3),
+                    e(weave_again, 0.3),
+                    e(IDENTITY, 0.2),
+                    e(tile, 0.16)
+                ],
+                &wide
+            ),
+            vec![weave, tile]
+        );
+        assert_eq!(
+            maps(
+                &[
+                    e(weave, 0.3),
+                    e(weave_again, 0.3),
+                    e(IDENTITY, 0.2),
+                    e(tile, 0.14)
+                ],
+                &wide
+            ),
+            vec![weave, weave_again]
+        );
     }
 
     /// [`harmonic_coverage`] on a spectrum built by hand: lines at every harmonic of a tile
@@ -1736,7 +2371,10 @@ mod tests {
         let line = |w: &mut Vec<f64>, m: [f64; 4], n: (i64, i64)| {
             let (a, b, c, d) = (period * m[0], period * m[2], period * m[1], period * m[3]);
             let det = a * d - b * c;
-            let (fx, fy) = ((n.0 as f64 * d - b * n.1 as f64) / det, (a * n.1 as f64 - c * n.0 as f64) / det);
+            let (fx, fy) = (
+                (n.0 as f64 * d - b * n.1 as f64) / det,
+                (a * n.1 as f64 - c * n.0 as f64) / det,
+            );
             for sign in [1.0, -1.0] {
                 let kx = ((sign * fx * nx as f64).round() as i64).rem_euclid(nx as i64) as usize;
                 let ky = ((sign * fy * ny as f64).round() as i64).rem_euclid(ny as i64) as usize;
@@ -1755,13 +2393,25 @@ mod tests {
         for n in [(1, 0), (0, 1), (1, 1), (1, -1), (2, 0), (0, 2)] {
             line(&mut texture_only, texture, n);
         }
-        let both = Spectrum { nx, ny, weights: weights.iter().zip(&texture_only).map(|(a, b)| a.max(*b)).collect() };
+        let both = Spectrum {
+            nx,
+            ny,
+            weights: weights
+                .iter()
+                .zip(&texture_only)
+                .map(|(a, b)| a.max(*b))
+                .collect(),
+        };
         assert_eq!(harmonic_coverage(&both, tile, period), 1.0);
         let t = harmonic_coverage(&both, texture, period);
         assert!((6.0 / 112.0..0.15).contains(&t), "{t}");
         let off = harmonic_coverage(&both, tile.map(|v| 1.04 * v), period);
         assert!(off < 0.3, "{off}");
-        let empty = Spectrum { nx, ny, weights: vec![0.0; nx * ny] };
+        let empty = Spectrum {
+            nx,
+            ny,
+            weights: vec![0.0; nx * ny],
+        };
         assert_eq!(harmonic_coverage(&empty, tile, period), 0.0);
     }
 
@@ -1773,12 +2423,28 @@ mod tests {
         let period = 32.0;
         let round = |v: (f64, f64)| (v.0.round() as i64, v.1.round() as i64);
         let m = rotation(3.0);
-        let (a, b) = (round((period * m[0], period * m[2])), round((period * m[1], period * m[3])));
+        let (a, b) = (
+            round((period * m[0], period * m[2])),
+            round((period * m[1], period * m[3])),
+        );
         let t = rotation(20.0).map(|v| 0.9 * v);
-        let (ta, tb) = (round((period * t[0], period * t[2])), round((period * t[1], period * t[3])));
-        let half = |p: (i64, i64)| if p.1 > 0 || (p.1 == 0 && p.0 > 0) { p } else { (-p.0, -p.1) };
-        let vectors: Vec<(f64, i64, i64)> = [(0.9, ta), (0.8, tb), (0.05, a), (0.04, b)].iter().map(|&(v, p)| (v, half(p).0, half(p).1)).collect();
-        let mut points: Vec<(f64, i64, i64)> = vec![(0.9, half(ta).0, half(ta).1), (0.8, half(tb).0, half(tb).1)];
+        let (ta, tb) = (
+            round((period * t[0], period * t[2])),
+            round((period * t[1], period * t[3])),
+        );
+        let half = |p: (i64, i64)| {
+            if p.1 > 0 || (p.1 == 0 && p.0 > 0) {
+                p
+            } else {
+                (-p.0, -p.1)
+            }
+        };
+        let vectors: Vec<(f64, i64, i64)> = [(0.9, ta), (0.8, tb), (0.05, a), (0.04, b)]
+            .iter()
+            .map(|&(v, p)| (v, half(p).0, half(p).1))
+            .collect();
+        let mut points: Vec<(f64, i64, i64)> =
+            vec![(0.9, half(ta).0, half(ta).1), (0.8, half(tb).0, half(tb).1)];
         let (lo, radius) = (0.8 * period - 1.0, 150.0);
         for j in -6i64..=6 {
             for i in -6i64..=6 {
@@ -1794,7 +2460,10 @@ mod tests {
         assert_eq!(voted.first().copied(), Some(orient(ra, rb, period)));
         assert!(near(voted[0], m, 0.02), "{:?}", voted[0]);
         for (i, p) in voted.iter().enumerate() {
-            assert!(!voted[..i].iter().any(|q| near_coarse(*p, *q)), "listed twice: {p:?}");
+            assert!(
+                !voted[..i].iter().any(|q| near_coarse(*p, *q)),
+                "listed twice: {p:?}"
+            );
         }
         // Too few votes: nothing.
         assert!(vote_bases(&vectors, &points[..2], period, lo, radius).is_empty());
