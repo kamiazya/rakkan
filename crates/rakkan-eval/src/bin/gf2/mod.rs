@@ -46,7 +46,7 @@ impl Span {
                 sp.kernel.push(combo);
             } else {
                 sp.rows.push((v, combo));
-                sp.rows.sort_by(|a, b| b.0.cmp(&a.0));
+                sp.rows.sort_by_key(|r| core::cmp::Reverse(r.0));
             }
         }
         sp

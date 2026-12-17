@@ -112,7 +112,7 @@ fn reached(hist: &[u64; 65], p: f64) -> f64 {
 fn layout(seed: u32) -> Perm {
     let (mut x, mut p): (u32, Perm) = (seed, core::array::from_fn(|k| k));
     for i in (1..64).rev() {
-        p.swap(i, (xorshift(&mut x) as u64 * (i as u64 + 1) >> 32) as usize);
+        p.swap(i, ((xorshift(&mut x) as u64 * (i as u64 + 1)) >> 32) as usize);
     }
     p
 }
@@ -186,7 +186,7 @@ fn main() {
     println!("{}\n", gens.iter().map(|g| format!("`{g:#010x}`")).collect::<Vec<_>>().join(", "));
     let mut hist = BTreeMap::new();
     for &d in &span[1..] {
-        assert!((d & PARITY).count_ones() % 2 == 0 && d != POC && farther_than(&low, &cols, d, 3));
+        assert!((d & PARITY).count_ones().is_multiple_of(2) && d != POC && farther_than(&low, &cols, d, 3));
         *hist.entry(coset_weight(&low, &cols, s_lin(mask(d)), 4)).or_insert(0usize) += 1;
     }
     println!("All {} nonzero combinations have an even mask weight and no error pattern of weight up to 7 with their syndrome.", span.len() - 1);

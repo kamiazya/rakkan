@@ -442,7 +442,7 @@ fn periodic(seed: u32, index: usize, size: u32) -> (String, RgbImage) {
     for _ in 0..8 {
         rng.next();
     }
-    let angle = if (index / PERIODIC_KINDS.len()) % 4 == 0 { 0.0 } else { rng.range(-20.0, 20.0) };
+    let angle = if (index / PERIODIC_KINDS.len()).is_multiple_of(4) { 0.0 } else { rng.range(-20.0, 20.0) };
     let (c0, c1) = (rng.color(), rng.color());
     let sharp = rng.range(1.0, 6.0);
     let ratio = rng.range(1.0, 1.15);
@@ -1177,6 +1177,9 @@ fn parse_dims(s: &str) -> Result<(u32, u32), String> {
 // ---------------------------------------------------------------------------------------
 // Trials
 
+/// The smoothness of each passing hypothesis, and the hypotheses ignored with theirs.
+type Smoothness = (Vec<u32>, Vec<(Passing, u32)>);
+
 struct Trial {
     image: usize,
     amplitude: Option<u8>, // None: unmarked
@@ -1208,7 +1211,7 @@ struct Trial {
     stage: Option<u8>,
     /// With `--drop-smooth`: the smoothness of each passing hypothesis, and the hypotheses
     /// ignored with theirs; written then.
-    smooth: Option<(Vec<u32>, Vec<(Passing, u32)>)>,
+    smooth: Option<Smoothness>,
     /// With `--chip-grid`: the edge energies of every searched map; written then.
     chip_grid: Option<Vec<ChipGrid>>,
 }
