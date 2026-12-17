@@ -21,14 +21,19 @@ trap 'rm -rf "$tmp"' EXIT
 
 # The memory bound of every Lean and Lake process, read from check.sh (rss_kib, vm_kib, and
 # the reasons there), run with takakazu's scripts/lean-mem.py; `lake env true` only fetches
-# the evidentc package that holds it. A process over the bound stops this script before any
-# file of the crate is written.
+# the evidentc package that holds it, which must be at the revision pinned in check.sh, as
+# check.sh checks. A process over the bound stops this script before any file of the crate
+# is written.
 bound() { sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" "$here/check.sh"; }
 rss_kib=$(bound rss_kib)
 vm_kib=$(bound vm_kib)
+rev=$(sed -n 's/^rev=\([0-9a-f]\{40\}\)$/\1/p' "$here/check.sh")
 [ -n "$rss_kib" ] && [ -n "$vm_kib" ] || { echo "no memory bound in $here/check.sh" >&2; exit 1; }
+[ -n "$rev" ] || { echo "no pinned revision in $here/check.sh" >&2; exit 1; }
 export MALLOC_ARENA_MAX=2
 (cd "$here" && lake env true)
+got=$(git -C "$here/.lake/packages/evidentc" rev-parse HEAD)
+[ "$got" = "$rev" ] || { echo "evidentc is at $got, expected $rev" >&2; exit 1; }
 mem() {
   local status=0
   python3 -I "$here/.lake/packages/evidentc/scripts/lean-mem.py" "$rss_kib" --vm-kib "$vm_kib" \
