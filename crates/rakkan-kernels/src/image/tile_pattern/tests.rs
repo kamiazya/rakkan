@@ -24,22 +24,54 @@ const VECTORS_PIXEL: &str = include_str!("vectors_pixel.txt");
 /// file of the function (`vectors.txt` or `vectors_masked.txt` or `vectors_pixel.txt`), and the `words` words of the result
 /// are the columns from `expected` on.
 const FUNCTIONS: [Function; 3] = [
-    Function { name: "tile_pattern_word", arity: 8, expected: 8, words: 1, kind: Kind::Value },
-    Function { name: "tile_pattern_masked_word", arity: 9, expected: 9, words: 1, kind: Kind::Value },
-    Function { name: "tile_pattern_masked_pixel", arity: 8, expected: 8, words: 1, kind: Kind::Value },
+    Function {
+        name: "tile_pattern_word",
+        arity: 8,
+        expected: 8,
+        words: 1,
+        kind: Kind::Value,
+    },
+    Function {
+        name: "tile_pattern_masked_word",
+        arity: 9,
+        expected: 9,
+        words: 1,
+        kind: Kind::Value,
+    },
+    Function {
+        name: "tile_pattern_masked_pixel",
+        arity: 8,
+        expected: 8,
+        words: 1,
+        kind: Kind::Value,
+    },
 ];
 
 /// The Rust functions equal the Lean reference on every row of their vector files.
 #[test]
 fn rust_matches_lean_vectors() {
+    use crate::image::tile_pattern::{
+        tile_pattern_masked_pixel, tile_pattern_masked_word, tile_pattern_word,
+    };
     use crate::test_support::check_rust;
-    use crate::image::tile_pattern::{tile_pattern_word, tile_pattern_masked_word, tile_pattern_masked_pixel};
     let vectors_masked_rows = rows(VECTORS_MASKED, 10, 10);
     let vectors_pixel_rows = rows(VECTORS_PIXEL, 10, 9);
     let rows = rows(VECTORS, 10, 9);
-    check_rust(&rows, FUNCTIONS[0], |a| vec![tile_pattern_word(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7])]);
-    check_rust(&vectors_masked_rows, FUNCTIONS[1], |a| vec![tile_pattern_masked_word(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])]);
-    check_rust(&vectors_pixel_rows, FUNCTIONS[2], |a| vec![tile_pattern_masked_pixel(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7])]);
+    check_rust(&rows, FUNCTIONS[0], |a| {
+        vec![tile_pattern_word(
+            a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7],
+        )]
+    });
+    check_rust(&vectors_masked_rows, FUNCTIONS[1], |a| {
+        vec![tile_pattern_masked_word(
+            a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8],
+        )]
+    });
+    check_rust(&vectors_pixel_rows, FUNCTIONS[2], |a| {
+        vec![tile_pattern_masked_pixel(
+            a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7],
+        )]
+    });
 }
 
 /// The entry that imports every public function of the WESL module links with wesl against

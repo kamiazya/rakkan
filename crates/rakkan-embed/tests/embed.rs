@@ -3,11 +3,11 @@
 
 use core::num::NonZeroU32;
 use rakkan_embed::{
-    dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, embed_with, local_variance, masked_amplitude,
-    texture_amplitudes, Masking,
+    dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, embed_with,
+    local_variance, masked_amplitude, texture_amplitudes, Masking,
 };
-use rakkan_kernels::image::tile_pattern::tile_pattern_masked_word;
 use rakkan_format::{pattern_words, position, signs_coded, Channel, Code, Key, Pattern};
+use rakkan_kernels::image::tile_pattern::tile_pattern_masked_word;
 
 /// SplitMix64, used only to draw test cases (independent of the code under test).
 struct Rng(u64);
@@ -29,7 +29,11 @@ fn noisy_image(rng: &mut Rng, width: usize, height: usize, noise: i32) -> Vec<u8
     let base = 16 + rng.below(224) as i32;
     (0..width * height * 3)
         .map(|_| {
-            let n = if noise > 0 { rng.below(2 * noise as u64 + 1) as i32 - noise } else { 0 };
+            let n = if noise > 0 {
+                rng.below(2 * noise as u64 + 1) as i32 - noise
+            } else {
+                0
+            };
             (base + n).clamp(0, 255) as u8
         })
         .collect()
@@ -48,7 +52,10 @@ fn embed_touches_only_blue_and_clamps() {
             assert_eq!(a, b, "channel {} changed", i % 4);
         }
     }
-    assert!(img.chunks(4).any(|p| p[2] == 251), "some signs must be negative");
+    assert!(
+        img.chunks(4).any(|p| p[2] == 251),
+        "some signs must be negative"
+    );
 }
 
 #[test]
@@ -61,8 +68,26 @@ fn embedding_is_deterministic() {
         let img = noisy_image(&mut rng, w, h, 30);
         let mut a = img.clone();
         let mut b = img.clone();
-        embed_with(&Key::from_seed(seed), id, 2, Pattern::default(), &mut a, w, h, 3);
-        embed_with(&Key::from_seed(seed), id, 2, Pattern::default(), &mut b, w, h, 3);
+        embed_with(
+            &Key::from_seed(seed),
+            id,
+            2,
+            Pattern::default(),
+            &mut a,
+            w,
+            h,
+            3,
+        );
+        embed_with(
+            &Key::from_seed(seed),
+            id,
+            2,
+            Pattern::default(),
+            &mut b,
+            w,
+            h,
+            3,
+        );
         assert_eq!(a, b);
         assert_ne!(a, img);
     }
@@ -265,21 +290,48 @@ fn luma_adds_the_same_amount_to_rgb_in_chip_blocks() {
     for chip in CHIPS {
         let img = noisy_image(&mut rng, w, h, 10);
         let mut marked = img.clone();
-        embed_with(&Key::poc(), rng.next() as u32, 3, Pattern { chip, channel: Channel::Luma }, &mut marked, w, h, 3);
+        embed_with(
+            &Key::poc(),
+            rng.next() as u32,
+            3,
+            Pattern {
+                chip,
+                channel: Channel::Luma,
+            },
+            &mut marked,
+            w,
+            h,
+            3,
+        );
         let delta = |x: usize, y: usize, c: usize| {
             let i = (y * w + x) * 3 + c;
             marked[i] as i32 - img[i] as i32
         };
-        let (before, after) = (Channel::Luma.plane(&img, 3), Channel::Luma.plane(&marked, 3));
+        let (before, after) = (
+            Channel::Luma.plane(&img, 3),
+            Channel::Luma.plane(&marked, 3),
+        );
         let mut period_8_differs = false;
         for y in 0..h {
             for x in 0..w {
                 let d = delta(x, y, 0);
                 assert!(d == 3 || d == -3, "chip {chip} ({x}, {y}): {d}");
-                assert_eq!((delta(x, y, 1), delta(x, y, 2)), (d, d), "chip {chip} ({x}, {y})");
-                assert_eq!(after[y * w + x] as i32 - before[y * w + x] as i32, d, "luma moves by the amplitude");
+                assert_eq!(
+                    (delta(x, y, 1), delta(x, y, 2)),
+                    (d, d),
+                    "chip {chip} ({x}, {y})"
+                );
+                assert_eq!(
+                    after[y * w + x] as i32 - before[y * w + x] as i32,
+                    d,
+                    "luma moves by the amplitude"
+                );
                 // Constant inside each chip block, periodic with the tile of 8c.
-                assert_eq!(d, delta(x - x % chip, y - y % chip, 0), "chip {chip} ({x}, {y})");
+                assert_eq!(
+                    d,
+                    delta(x - x % chip, y - y % chip, 0),
+                    "chip {chip} ({x}, {y})"
+                );
                 if x >= 8 * chip {
                     assert_eq!(d, delta(x - 8 * chip, y, 0));
                 }
@@ -288,7 +340,11 @@ fn luma_adds_the_same_amount_to_rgb_in_chip_blocks() {
                 }
             }
         }
-        assert_eq!(period_8_differs, chip > 1, "chip {chip}: the pattern must not repeat every 8 pixels");
+        assert_eq!(
+            period_8_differs,
+            chip > 1,
+            "chip {chip}: the pattern must not repeat every 8 pixels"
+        );
     }
 }
 
@@ -299,7 +355,15 @@ fn local_variance_is_the_floored_window_variance_with_clamped_edges() {
     let mut rng = Rng(0x5eed_000a);
     for (w, h) in [(1, 1), (2, 9), (7, 7), (13, 5), (20, 17)] {
         for spread in [0u64, 3, 40, 256] {
-            let plane: Vec<u8> = (0..w * h).map(|_| if spread == 0 { 77 } else { rng.below(spread) as u8 }).collect();
+            let plane: Vec<u8> = (0..w * h)
+                .map(|_| {
+                    if spread == 0 {
+                        77
+                    } else {
+                        rng.below(spread) as u8
+                    }
+                })
+                .collect();
             for y in 0..h {
                 for x in 0..w {
                     let mut vals = Vec::new();
@@ -315,14 +379,21 @@ fn local_variance_is_the_floored_window_variance_with_clamped_edges() {
                     let dev: i64 = vals.iter().map(|p| (n * p - s).pow(2)).sum();
                     assert_eq!(dev % n, 0);
                     let expected = dev / n / (n * n);
-                    assert_eq!(local_variance(&plane, w, h, x, y) as i64, expected, "{w}x{h} ({x}, {y}) spread {spread}");
+                    assert_eq!(
+                        local_variance(&plane, w, h, x, y) as i64,
+                        expected,
+                        "{w}x{h} ({x}, {y}) spread {spread}"
+                    );
                 }
             }
         }
     }
     // A window of 25 zeros and 24 values of 255, near the largest variance.
     let plane: Vec<u8> = (0..49).map(|i| if i % 2 == 0 { 0 } else { 255 }).collect();
-    assert_eq!(local_variance(&plane, 7, 7, 3, 3), (49 * 24 * 65025 - (24u32 * 255).pow(2)) / 2401);
+    assert_eq!(
+        local_variance(&plane, 7, 7, 3, 3),
+        (49 * 24 * 65025 - (24u32 * 255).pow(2)) / 2401
+    );
 }
 
 // Expected value from the closed form k = min(max, isqrt(⌊G² (v + V0) / (256 V0)⌋)), in u64,
@@ -336,7 +407,11 @@ fn masked_amplitude_is_the_capped_floor_of_the_root() {
                     let m = Masking { knee, max };
                     let rhs = gain as u64 * gain as u64 * (v + knee) as u64;
                     let expected = (rhs / (256 * knee as u64)).isqrt().min(max as u64);
-                    assert_eq!(masked_amplitude(gain, v, m) as u64, expected, "G {gain} v {v} knee {knee} max {max}");
+                    assert_eq!(
+                        masked_amplitude(gain, v, m) as u64,
+                        expected,
+                        "G {gain} v {v} knee {knee} max {max}"
+                    );
                 }
             }
         }
@@ -353,7 +428,17 @@ fn masked_embedding_on_a_flat_image_is_the_uniform_one_at_gain_over_16() {
             let img: Vec<u8> = (0..w * h * 3).map(|i| [100u8, 140, 60][i % 3]).collect();
             for (gain, a) in [(0u8, 0u8), (15, 0), (16, 1), (31, 1), (40, 2), (64, 4)] {
                 let mut masked = img.clone();
-                embed_masked(&Key::poc(), 0xC0FFEE, gain, m, pattern, &mut masked, w, h, 3);
+                embed_masked(
+                    &Key::poc(),
+                    0xC0FFEE,
+                    gain,
+                    m,
+                    pattern,
+                    &mut masked,
+                    w,
+                    h,
+                    3,
+                );
                 let mut uniform = img.clone();
                 embed_with(&Key::poc(), 0xC0FFEE, a, pattern, &mut uniform, w, h, 3);
                 assert_eq!(masked, uniform, "chip {chip} {} G {gain}", channel.name());
@@ -371,7 +456,13 @@ fn masked_embedding_is_stronger_in_texture_with_the_uniform_signs() {
         let pattern = Pattern { chip: 1, channel };
         // Left half flat at 128, right half 128 ± 40; no value comes near the clamp.
         let img: Vec<u8> = (0..w * h * 3)
-            .map(|i| if (i / 3) % w < w / 2 { 128 } else { 88 + rng.below(81) as u8 })
+            .map(|i| {
+                if (i / 3) % w < w / 2 {
+                    128
+                } else {
+                    88 + rng.below(81) as u8
+                }
+            })
             .collect();
         let plane = channel.plane(&img, 3);
         let mut masked = img.clone();
@@ -384,7 +475,12 @@ fn masked_embedding_is_stronger_in_texture_with_the_uniform_signs() {
                 let i = (y * w + x) * 3 + 2;
                 let d = masked[i] as i64 - img[i] as i64;
                 let a = masked_amplitude(16, local_variance(&plane, w, h, x, y), m) as i64;
-                assert_eq!(d, a * (sign[i] as i64 - img[i] as i64), "{} ({x}, {y})", channel.name());
+                assert_eq!(
+                    d,
+                    a * (sign[i] as i64 - img[i] as i64),
+                    "{} ({x}, {y})",
+                    channel.name()
+                );
                 if x < w / 2 - 3 {
                     flat += d.abs();
                 } else if x >= w / 2 + 3 {
@@ -394,7 +490,11 @@ fn masked_embedding_is_stronger_in_texture_with_the_uniform_signs() {
         }
         let n = ((w / 2 - 3) * h) as i64;
         assert_eq!(flat, n, "{}: amplitude 1 in the flat half", channel.name());
-        assert!(textured > 2 * n, "{}: texture gets more ({textured} vs {flat})", channel.name());
+        assert!(
+            textured > 2 * n,
+            "{}: texture gets more ({textured} vs {flat})",
+            channel.name()
+        );
     }
 }
 
@@ -427,10 +527,25 @@ fn per_pixel_amplitudes_that_are_constant_give_the_uniform_embedding() {
                     let img = banded_image(&mut rng, w, h);
                     let id = rng.next() as u32;
                     let mut masked = img.clone();
-                    embed_amplitudes(&Key::poc(), id, code, &vec![a; w * h], pattern, &mut masked, w, h, 3);
+                    embed_amplitudes(
+                        &Key::poc(),
+                        id,
+                        code,
+                        &vec![a; w * h],
+                        pattern,
+                        &mut masked,
+                        w,
+                        h,
+                        3,
+                    );
                     let mut uniform = img.clone();
                     embed_coded(&Key::poc(), id, code, a, pattern, &mut uniform, w, h, 3);
-                    assert_eq!(masked, uniform, "{code:?} chip {chip} {} A {a}", channel.name());
+                    assert_eq!(
+                        masked,
+                        uniform,
+                        "{code:?} chip {chip} {} A {a}",
+                        channel.name()
+                    );
                 }
             }
         }
@@ -450,7 +565,17 @@ fn texture_amplitudes_give_the_masked_embedding() {
             embed_masked(&Key::poc(), 9, gain, m, pattern, &mut a, w, h, 3);
             let mut b = img.clone();
             let amplitudes = texture_amplitudes(&channel.plane(&img, 3), w, h, gain, m);
-            embed_amplitudes(&Key::poc(), 9, Code::Plain, &amplitudes, pattern, &mut b, w, h, 3);
+            embed_amplitudes(
+                &Key::poc(),
+                9,
+                Code::Plain,
+                &amplitudes,
+                pattern,
+                &mut b,
+                w,
+                h,
+                3,
+            );
             assert_eq!(a, b, "{} G {gain}", channel.name());
         }
     }
@@ -463,16 +588,24 @@ fn texture_amplitudes_give_the_masked_embedding() {
 fn the_rounding_threshold_is_even_over_the_tile_positions() {
     let (w, h) = (256, 256);
     assert!((0..h).all(|y| (0..w).all(|x| dither(x, y) < 65_536)));
-    let a: Vec<u8> = (0..w * h).map(|i| ((128 * 256 + dither(i % w, i / w)) >> 16) as u8).collect();
+    let a: Vec<u8> = (0..w * h)
+        .map(|i| ((128 * 256 + dither(i % w, i / w)) >> 16) as u8)
+        .collect();
     let mut count = [0u32; 64];
     for (i, &x) in a.iter().enumerate() {
         assert!(x <= 1);
         count[(i % w) % 8 + 8 * ((i / w) % 8)] += x as u32;
     }
     let total: u32 = count.iter().sum();
-    assert!((total as f64 / (w * h) as f64 - 0.5).abs() < 0.01, "share {total}");
+    assert!(
+        (total as f64 / (w * h) as f64 - 0.5).abs() < 0.01,
+        "share {total}"
+    );
     for (k, &c) in count.iter().enumerate() {
-        assert!((c as f64 / 1024.0 - 0.5).abs() < 0.08, "position {k}: {c} of 1024");
+        assert!(
+            (c as f64 / 1024.0 - 0.5).abs() < 0.08,
+            "position {k}: {c} of 1024"
+        );
     }
 }
 
@@ -487,11 +620,35 @@ fn channel_weights_give_blue_and_luma_embeddings() {
             for a in [0u8, 1, 2, 4] {
                 let img = banded_image(&mut rng, w, h);
                 let id = rng.next() as u32;
-                for (weights, channel) in [([0, 0, 256], Channel::Blue), ([256, 256, 256], Channel::Luma)] {
+                for (weights, channel) in [
+                    ([0, 0, 256], Channel::Blue),
+                    ([256, 256, 256], Channel::Luma),
+                ] {
                     let mut got = img.clone();
-                    embed_channels(&Key::poc(), id, code, 256 * a as u32, &vec![weights; w * h], chip, &mut got, w, h, 3);
+                    embed_channels(
+                        &Key::poc(),
+                        id,
+                        code,
+                        256 * a as u32,
+                        &vec![weights; w * h],
+                        chip,
+                        &mut got,
+                        w,
+                        h,
+                        3,
+                    );
                     let mut want = img.clone();
-                    embed_coded(&Key::poc(), id, code, a, Pattern { chip, channel }, &mut want, w, h, 3);
+                    embed_coded(
+                        &Key::poc(),
+                        id,
+                        code,
+                        a,
+                        Pattern { chip, channel },
+                        &mut want,
+                        w,
+                        h,
+                        3,
+                    );
                     assert_eq!(got, want, "{code:?} chip {chip} {} A {a}", channel.name());
                 }
             }
