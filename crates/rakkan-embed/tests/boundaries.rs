@@ -2,6 +2,8 @@
 //! `usize`, unsupported channel counts and chip sizes, saturation of the chip size and of
 //! the amplitude, and the byte offsets of the word function that the GPU program uses. Every
 //! buffer here is small or empty; no test allocates an image of the sizes it names.
+// The extreme sizes below are `usize` constants of 64-bit targets, such as `1 << 63`.
+#![cfg(target_pointer_width = "64")]
 
 use rakkan_embed::{
     dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, local_variance,
@@ -268,6 +270,44 @@ fn per_pixel_inputs_must_match_the_number_of_pixels() {
         });
         assert!(m.contains("one weight triple per pixel"), "{n}: {m}");
     }
+    // Both wrong: the pixel buffer is reported, not the per-pixel input.
+    let mut short = vec![100u8; 11];
+    let m = panic_message(|| {
+        embed_amplitudes(
+            &key,
+            7,
+            Code::Parity,
+            &[1; 3],
+            Pattern::default(),
+            &mut short,
+            2,
+            2,
+            3,
+        )
+    });
+    assert!(
+        m.contains("buffer size does not match the image"),
+        "amplitudes: {m}"
+    );
+    let m = panic_message(|| {
+        embed_channels(
+            &key,
+            7,
+            Code::Parity,
+            256,
+            &[[256; 3]; 3],
+            1,
+            &mut short,
+            2,
+            2,
+            3,
+        )
+    });
+    assert!(
+        m.contains("buffer size does not match the image"),
+        "channels: {m}"
+    );
+    assert_eq!(short, vec![100u8; 11], "nothing was written");
     assert_eq!(img, vec![100u8; 12], "nothing was written");
 }
 

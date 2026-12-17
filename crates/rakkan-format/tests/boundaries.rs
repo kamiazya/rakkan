@@ -1,5 +1,7 @@
 //! Boundary tests of the format: tile positions at extreme coordinates and chip sizes, and
 //! the planes the detector reads at the extreme byte values.
+// The extreme sizes below are `usize` constants of 64-bit targets, such as `1 << 32`.
+#![cfg(target_pointer_width = "64")]
 
 use rakkan_format::{blue_plane, position, Channel, TILE};
 
