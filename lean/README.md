@@ -30,9 +30,10 @@ the WESL modules and the test vectors). The unit test module at the end of three
 modules is not printed by a generator; `regenerate.sh` reads it from the committed file, and
 reads nothing from takakazu but the `evidentc` library that the generators build against.
 `generate-crate.sh` builds the proofs and writes those files into `crates/rakkan-kernels`;
-commit the result. The other files of that crate
-(`Cargo.toml`, `build.rs`, `src/lib.rs`, the domain modules, `src/test_support.rs`, and each
-model's `tests.rs` and `link_entry.wesl`) are written by hand.
+commit the result. The 15 files and their SHA-256 are listed in `evident-kernels.sha256`; the
+other files of that crate are written by hand and listed in
+`crates/rakkan-kernels/hand-written.txt`. Those two lists are the single source for which file
+is which (`PROVENANCE.md`).
 
 `check.sh` (CI job `lean`) builds the proofs, checks the axioms of the main theorems with the
 same lists and rules as the source experiments (with takakazu's `scripts/check-axioms.py` at
@@ -46,7 +47,7 @@ of takakazu's checks at the pinned commit), with takakazu's `scripts/lean-mem.py
 when a process goes over it; only the fetch of the `evidentc` package is not bounded. Neither
 the takakazu crate's
 manifests, `link_entry.wesl` and `tests.rs` files nor the hand-written files of
-`crates/rakkan-kernels` are compared.
+`crates/rakkan-kernels` (`hand-written.txt`) are compared.
 
 ```sh
 bash lean/generate-crate.sh   # write the generated files of crates/rakkan-kernels

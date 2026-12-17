@@ -25,26 +25,18 @@ What Lean establishes, per the manifests of takakazu's `evident-kernels` at the 
 
 The crate also ships the same kernels as the WESL package `rakkan_kernels`, which the GPU shaders import. It needs Rust 1.97.1 or later, the MSRV of its `wesl` dependencies. Its tests compare each Rust function with the test vectors that the Lean generators print, and link every WESL module with `wesl` and validate it with `naga`; unlike takakazu's crate it has no opt-in test that runs the WESL functions with wgpu, and the CI job `gpu` (`crates/rakkan-embed/run.sh`) runs the WESL functions that the shaders import.
 
-The generated files of `crates/rakkan-kernels` are listed below and in `lean/evident-kernels.sha256`; every other file of the crate is written by hand and listed in `crates/rakkan-kernels/hand-written.txt` (`Cargo.toml`, `build.rs`, `src/lib.rs`, the domain modules `src/random.rs`, `src/image.rs` and `src/checksum.rs`, `src/test_support.rs`, and each model's `tests.rs` and `link_entry.wesl`). The test `tests/file_classification.rs` checks that each file of the crate is in exactly one of the two lists, once. The files in parentheses are adapted from the same files of takakazu's crate with the crate and WESL package renamed, the unused models and the Cargo features removed, and the GPU test left out.
+The machine-readable lists are the single source for which files of `crates/rakkan-kernels` are generated and which are written by hand: the generated files and their SHA-256 are in `lean/evident-kernels.sha256`, every other file of the crate is in `crates/rakkan-kernels/hand-written.txt`, and the test `tests/file_classification.rs` checks that each file of the crate is in exactly one of the two lists, once. This file does not repeat them. The hand-written files, except `hand-written.txt` and `tests/file_classification.rs`, which rakkan added to check this classification, are adapted from the same files of takakazu's crate, with the crate and WESL package renamed, the unused models and the Cargo features removed, and the GPU test left out.
 
-SHA-256 of the generated files (the same in both crates), and of the manifests in takakazu at the commit above:
+SHA-256 of the manifests in takakazu at the commit above (the SHA-256 of the generated files, the same in both crates, are in `lean/evident-kernels.sha256`):
 
 | File | SHA-256 |
 |---|---|
-| `crates/rakkan-kernels/src/random/xorshift32.rs` | `42ddc7eb9ec9a2b7b64a4ff82fbf91c6fec82bde1065e4785ab5e875c1c429d4` |
-| `crates/rakkan-kernels/src/random/chip_word.rs` | `1cde305a0941f2bdf5bcf7759acbf4b1bce74edae45d1aa972dc5c91402070e2` |
-| `crates/rakkan-kernels/src/checksum/crc16_ccitt_false.rs` | `6bdcd3f96350d0f553833bb4a3d5ab386acde6bb4e8b6cb164c55c763f799413` |
-| `crates/rakkan-kernels/src/image/tile_pattern.rs` | `2100d52a656ffa3ddc311ca70e4148750adf56423909cf9943e76290d1199c45` |
 | takakazu `crates/evident-kernels/manifests/random/xorshift32.json` | `46e924f324a3622c275058b57f9e6dc33e343db097bf4a28ef4c36671a16f16e` |
 | takakazu `crates/evident-kernels/manifests/random/chip_word.json` | `666c617eeb2b46a8d2fbd94f35b9cb7129874acbf2adb14ba4d727de9968f34b` |
 | takakazu `crates/evident-kernels/manifests/checksum/crc16_ccitt_false.json` | `53eb1716452c34e0fc381411ace5ccbfe54f581263b72c50133c49a088d98c2b` |
 | takakazu `crates/evident-kernels/manifests/image/tile_pattern.json` | `b95d9a4d9f8d7228f0e3df4c5777cda60268b394a1130b9bdef73493cf62c7c1` |
-| `crates/rakkan-kernels/src/shaders/random/xorshift32.wesl` | `647fda06a1574fd581c2eb58fb05ea34e1438fcd2ade51cd6a8f4be996e1e40b` |
-| `crates/rakkan-kernels/src/shaders/random/chip_word.wesl` | `fcc0be5d26cf1bb76363f879097be4d59396ea6a8ccfdf08c98433ab1135858c` |
-| `crates/rakkan-kernels/src/shaders/checksum/crc16_ccitt_false.wesl` | `79d17d3b9b00a668548a4d77a49b889a6274fc68fa4b6a6928c97adec4c6c02d` |
-| `crates/rakkan-kernels/src/shaders/image/tile_pattern.wesl` | `0fe64e2bf640844194db04834b1a8a6c23703e9354314781a539b9aaee267c75` |
 
-At `d4100d6`, every generated Rust and WESL file, and every manifest above, is unchanged from the takakazu commit that rakkan pinned before it (`7b452cb`): the twelve SHA-256 values are the same. The only change between the two commits is in the Lean sources of the generator (a lemma now taken from Lean core instead of a local copy). Compared with the pin before that (`5c73adf`), only the manifests differ: the wording of evidence (among it the Mesa and LLVM versions of the recorded lavapipe run) and, in `tile_pattern.json`, claims split by target (`_rust` and `_wesl`) and the proven claim `pixel_host_reference_loop`.
+At `d4100d6`, every generated Rust and WESL file, and every manifest above, is unchanged from the takakazu commit that rakkan pinned before it (`7b452cb`): the SHA-256 values of the eight Rust and WESL files of the four models (their entries in `lean/evident-kernels.sha256`) and of the four manifests, twelve in all, are the same. The only change between the two commits is in the Lean sources of the generator (a lemma now taken from Lean core instead of a local copy). Compared with the pin before that (`5c73adf`), only the manifests differ: the wording of evidence (among it the Mesa and LLVM versions of the recorded lavapipe run) and, in `tile_pattern.json`, claims split by target (`_rust` and `_wesl`) and the proven claim `pixel_host_reference_loop`.
 
 ## Lean models in `lean/`
 
@@ -74,7 +66,7 @@ Not checked here: the tests of the Rust workspace, the GPU embedding and `rakkan
 
 | Part of the shader | Origin |
 |---|---|
-| `tile_pattern_masked_word`: for each byte of the word, its offset `4w + j`, pixel, channel and `(x, y)`; the tile position `(⌊x / c⌋ mod 8) + 8 · (⌊y / c⌋ mod 8)` and the pattern bit there; the choice of bytes by the channel mask (blue, or R, G and B for luma); `min(v + A, 255)` or `max(v − A, 0)`; the byte packing of the word | Generated: imported from `rakkan_kernels::image::tile_pattern` (`src/shaders/image/tile_pattern.wesl`, SHA-256 above) |
+| `tile_pattern_masked_word`: for each byte of the word, its offset `4w + j`, pixel, channel and `(x, y)`; the tile position `(⌊x / c⌋ mod 8) + 8 · (⌊y / c⌋ mod 8)` and the pattern bit there; the choice of bytes by the channel mask (blue, or R, G and B for luma); `min(v + A, 255)` or `max(v − A, 0)`; the byte packing of the word | Generated: imported from `rakkan_kernels::image::tile_pattern` (`src/shaders/image/tile_pattern.wesl`, SHA-256 in `lean/evident-kernels.sha256`) |
 | The uniform parameters, the bindings, the word index `w` and its bound check | Hand-written |
 | The two pattern words `¬(G0 ⊕ ⌊p / 2³²⌋)` and `¬(G1 ⊕ (p mod 2³²))` of the packet `p`, computed once per image on the host by `rakkan_format::pattern_words` and passed as uniforms | Hand-written (the XOR, the complement, and the packet assembly with its parity), from the generated chip words and CRC |
 | The host program, the image set and the comparison (`crates/rakkan-embed/src/bin/rakkan-gpu.rs`) | Hand-written |
@@ -83,7 +75,7 @@ The CPU embedding uses the same split:
 
 | Part of `embed_coded` | Origin |
 |---|---|
-| `tile_pattern_masked_pixel`: the tile position of the pixel, the pattern bit, the choice of channels by the mask, add and clamp | Generated: `rakkan_kernels::image::tile_pattern` (`src/image/tile_pattern.rs`, SHA-256 above) |
+| `tile_pattern_masked_pixel`: the tile position of the pixel, the pattern bit, the choice of channels by the mask, add and clamp | Generated: `rakkan_kernels::image::tile_pattern` (`src/image/tile_pattern.rs`, SHA-256 in `lean/evident-kernels.sha256`) |
 | The pattern words, `rakkan_format::pattern_words` | Hand-written, shared with the GPU host |
 | The loop over rows and pixels, the packing of a pixel's first `min(channels, 4)` bytes into the lanes of a little-endian `u32` (lane `j` = channel `j`), writing back only those lanes, the conversions to `u32` and the argument checks | Hand-written; relies on the assumed host iteration (claim `pixel_host_iteration_rust` of the manifest, above) |
 
