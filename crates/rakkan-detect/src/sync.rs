@@ -2505,6 +2505,8 @@ mod tests {
     /// `diag(1, w)`, so `det = w` against the floor `1e-12 (1 + w)²`. At `w = EDGE` the two are
     /// equal and the fit is rejected; one step above it is accepted. A NaN determinant (from
     /// `w = +∞`: `∞ · 0`) is rejected; NaN and −∞ peaks weigh 0, so their determinant is 0.
+    /// Here the NaN appears on the first pass, where a `refine` that let it through would hang
+    /// rather than fail; [`refine_rejects_a_nan_determinant_on_the_last_pass`] fails instead.
     #[test]
     fn refine_rejects_a_nan_or_tiny_determinant() {
         const EDGE: f64 = 1.000000000002e-12;
@@ -2541,5 +2543,33 @@ mod tests {
             let m = fit(w).unwrap_or_else(|| panic!("w {w:e}"));
             assert!(near_coarse(m, IDENTITY), "w {w:e}: {m:?}");
         }
+    }
+
+    /// A NaN determinant on the second (last) pass of `refine`'s only radius, where nothing
+    /// after the check would reject it: a fit that let it through would return the NaN basis.
+    /// From the identity (period 8, radius 12), the autocorrelation is 1 at lags (8, 0) and
+    /// (0, 7) and `w` at (8, 6), 0 elsewhere. The first pass sees the points (1, 0), (0, 1),
+    /// (±1, 1) at (8, 0), (0, 8), (±8, 8), whose 3 × 3 searches miss (8, 6), and fits
+    /// `M = diag(1, 7/8)`. The second pass looks for (1, 1) at (8, 7) and finds `w`: for
+    /// `w = +∞` every entry of the normal matrix is infinite and its determinant `∞ · ∞ − ∞ ·
+    /// ∞` is NaN, which is rejected. For `w = 0` the fit is kept.
+    #[test]
+    fn refine_rejects_a_nan_determinant_on_the_last_pass() {
+        let fit = |w: f64| {
+            let lag = 12usize;
+            let side = 2 * lag + 1;
+            let mut values = vec![0.0; side * side];
+            let mut put = |x: usize, y: usize, v: f64| values[(y + lag) * side + x + lag] = v;
+            put(8, 0, 1.0);
+            put(0, 7, 1.0);
+            put(8, 6, w);
+            let r = Autocorrelation {
+                max_lag: lag,
+                values,
+            };
+            refine(&r, IDENTITY, 8.0, 12.0)
+        };
+        assert_eq!(fit(0.0), Some([1.0, 0.0, 0.0, 0.875]));
+        assert_eq!(fit(f64::INFINITY), None);
     }
 }
