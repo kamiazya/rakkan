@@ -614,6 +614,8 @@ fn algebra(sample: usize, threads: usize) {
                     .collect()
             };
             let res = par_chunks(&chosen, threads, work);
+            // `t` indexes the inner level of `res[x]` and is printed.
+            #[allow(clippy::needless_range_loop)]
             for t in 0..2 {
                 let range = |same: bool, h: usize| {
                     let v: Vec<u64> = (0..chosen.len())
@@ -878,6 +880,8 @@ fn phase_sums(
                                 }
                             }
                             let mean = total / (64.0 * block);
+                            // `tile`, `p.sum` and `p.sq` are indexed together by the position.
+                            #[allow(clippy::needless_range_loop)]
                             for k in 0..64 {
                                 let r = tile[k] - mean;
                                 p.sum[k] += r;
@@ -5143,6 +5147,8 @@ fn formats(out: &Path, threads: usize) {
                                 }
                             }
                             if !own {
+                                // The same (t, gr) cell of several nested arrays.
+                                #[allow(clippy::needless_range_loop)]
                                 for t in 0..2 {
                                     for gr in 0..3 {
                                         mc.sums[ri][0][t][gr] += per[t][gr];
@@ -5421,7 +5427,7 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
     let _ = writeln!(o, "# The number of formats: statistical misreads\n\nLevel M, search over 8 orientations, {} images of {}, conditions none and JPEG 75. A read is one member, image, condition, mark and reader shape. Event: a read with a passing hypothesis, except the mark's own format passing its ID. Expectation: the reads' fair-coin passes (union bound).\n", files.len(), dir.display());
     let _ = writeln!(o, "## Per mark and reader shape\n\n| Mark | Reader | Reads | Hypotheses per read, mean | Fair-coin expectation | Events | P(≥ events) |\n|---|---|---|---|---|---|---|");
     for k in std::iter::once(None).chain((0..SET_SHAPES.len()).map(Some)) {
-        for ri in 0..SET_SHAPES.len() {
+        for (ri, reader) in SET_SHAPES.iter().enumerate() {
             let rs: Vec<&CrossRow> = rows
                 .iter()
                 .map(|x| &x.2)
@@ -5433,7 +5439,7 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
                 o,
                 "| {} | {} | {reads} | {hyp:.0} | {fair:.2} | {events} | {:.3} |",
                 k.map_or("none".into(), |k| SET_SHAPES[k].name()),
-                SET_SHAPES[ri].name(),
+                reader.name(),
                 poisson_at_least(events, fair)
             );
         }
@@ -5460,7 +5466,7 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
         }
     }
     let _ = writeln!(o, "\n## The mark's own format\n\n| Mark | Reads | Right | Wrong | Unknown | Not detected |\n|---|---|---|---|---|---|");
-    for k in 0..SET_SHAPES.len() {
+    for (k, mark) in SET_SHAPES.iter().enumerate() {
         let ds: Vec<(Decision, u32)> = rows
             .iter()
             .filter_map(|x| match (x.2.own, x.2.mark) {
@@ -5480,7 +5486,7 @@ fn cross(dir: &Path, out: &Path, threads: usize) {
         let _ = writeln!(
             o,
             "| {} | {} | {right} | {wrong} | {unk} | {} |",
-            SET_SHAPES[k].name(),
+            mark.name(),
             ds.len(),
             ds.len() - right - wrong - unk
         );
@@ -5963,6 +5969,8 @@ mod tests {
                         }
                         let nf = p.n as f64;
                         let (mut bits, mut zs, mut ok) = (0u64, [0f64; 64], true);
+                        // `k` is the bit: it also picks the orientation's position and the key's chip.
+                        #[allow(clippy::needless_range_loop)]
                         for k in 0..64 {
                             let j = orientation(g, r)[k];
                             let mean = p.sum[j] / nf;

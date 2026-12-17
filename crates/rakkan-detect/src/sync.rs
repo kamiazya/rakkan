@@ -1463,6 +1463,8 @@ fn solve6(mut m: [[f64; 7]; 6]) -> Option<[f64; 6]> {
         for r in 0..6 {
             if r != c {
                 let f = m[r][c] / m[c][c];
+                // Row `r` −= f · row `c`: two rows of one matrix, column by column.
+                #[allow(clippy::needless_range_loop)]
                 for k in c..7 {
                     m[r][k] -= f * m[c][k];
                 }

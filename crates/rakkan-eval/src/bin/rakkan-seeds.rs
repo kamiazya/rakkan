@@ -452,6 +452,8 @@ fn mixed(
         _ => &[(0, 0), (1, 0), (0, 1), (1, 1)],
     };
     let (mut read, mut free) = (0u64, Vec::new());
+    // `k` is the tile position: it also gives (u, v) and the bit.
+    #[allow(clippy::needless_range_loop)]
     for k in 0..64 {
         let (u, v) = (k % 8 + dx, k / 8 + dy);
         let sum: i32 = window
