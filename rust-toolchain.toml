@@ -1,0 +1,5 @@
+# The toolchain of CI (RUST_TOOLCHAIN in .github/workflows/ci.yml, which checks that the two agree).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
