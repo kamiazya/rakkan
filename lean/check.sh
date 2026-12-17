@@ -22,13 +22,27 @@
 #      crates/rakkan-kernels, which generate-crate.sh writes. The other files of that crate are
 #      written by hand and are not compared.
 #
+# Every Lean and Lake process of these checks runs under the memory bound set below, with
+# takakazu's scripts/lean-mem.py; a process over it stops the check with a FAIL.
+#
 # Nothing is read from takakazu but the Lean library that the models build against and
-# scripts/check-axioms.py, both at the pinned commit.
+# scripts/check-axioms.py and scripts/lean-mem.py, all at the pinned commit.
 #
 # Exit code 0 means every check passed.
 #
 # Usage: bash lean/check.sh
 set -euo pipefail
+
+# The memory bound of every Lean and Lake process: resident memory (with swap) of each process,
+# in KiB, and virtual memory, in KiB. These are the values of the check.sh files of takakazu at
+# the pinned commit (its experiments and tests: rss_kib=3145728, vm_kib=67108864). The virtual
+# bound only stops a runaway allocation between two readings of the resident memory; with
+# lean-mem.py's default of 16 GiB, Lean 4.36 could not start its threads here (PROVENANCE.md,
+# "Pin of the evidentc library"). Two malloc arenas keep the address space that each thread
+# reserves small, as in takakazu's checks. generate-crate.sh reads these two values from here.
+rss_kib=3145728
+vm_kib=67108864
+export MALLOC_ARENA_MAX=2
 
 cd "$(dirname "$0")"
 if [ -d "$HOME/.elan/bin" ]; then
@@ -60,12 +74,30 @@ done
 rev=6c33f2d2f3336d46f8a89e7b2ab00f24894b5dd3
 evidentc=.lake/packages/evidentc
 
-step "lake build (checks the proofs)"
-lake build
+# `lake env true` only fetches the evidentc package at the revision of lake-manifest.json (it
+# builds nothing), so that scripts/lean-mem.py is there; it is the one Lake command not under
+# the bound.
+step "fetch the evidentc package"
+lake env true
 
 step "the evidentc package is takakazu $rev"
 got=$(git -C "$evidentc" rev-parse HEAD)
 [ "$got" = "$rev" ] || { echo "evidentc is at $got, expected $rev" >&2; exit 1; }
+
+# mem COMMAND [ARG...]: run COMMAND with each of its processes under the bound. lean-mem.py
+# exits with 3, after its own line on standard error, when a process went over the bound.
+mem() {
+  local status=0
+  python3 -I "$evidentc/scripts/lean-mem.py" "$rss_kib" --vm-kib "$vm_kib" -- "$@" || status=$?
+  if [ "$status" -eq 3 ]; then
+    echo "FAIL: a process of \`$*\` went over the memory bound of $rss_kib KiB of resident" \
+      "memory (rss_kib in lean/check.sh), or exited with 3; see the lean-mem line above" >&2
+  fi
+  return "$status"
+}
+
+step "lake build (checks the proofs), every process under $((rss_kib / 1024)) MiB of resident memory"
+mem lake build
 
 tmp="$(mktemp -d)"
 check_axioms="$evidentc/scripts/check-axioms.py"
@@ -73,7 +105,7 @@ check_axioms="$evidentc/scripts/check-axioms.py"
 step "axioms: IntegerPrng"
 # Lean breaks a long report over several lines; `join` puts each report on one line, and
 # fails on a line that is not a report.
-lake env lean Axioms/IntegerPrng.lean > "$tmp/integer-prng-axioms-raw.txt"
+mem lake env lean Axioms/IntegerPrng.lean > "$tmp/integer-prng-axioms-raw.txt"
 axioms=$(python3 -I claim_axioms.py join "$tmp/integer-prng-axioms-raw.txt")
 echo "$axioms"
 echo "$axioms" > "$tmp/integer-prng-axioms.txt"
@@ -82,14 +114,14 @@ python3 -I "$check_axioms" check --count 32 \
   --native IntegerPrng.step_injective <<<"$axioms"
 # Every theorem named by a proven claim of the manifest has an axiom report, and the claim
 # states Lean.ofReduceBool exactly where the theorem depends on it.
-lake exe gen-integer-prng manifest > "$tmp/integer-prng-manifest.json"
+mem lake exe gen-integer-prng manifest > "$tmp/integer-prng-manifest.json"
 python3 -I claim_axioms.py check "$tmp/integer-prng-axioms.txt" "$tmp/integer-prng-manifest.json"
 # Negative controls: the same check rejects the manifest with the statement of any one of those
 # theorems flipped, or with any one of them renamed to a theorem that has no report.
 python3 -I claim_axioms.py controls "$tmp/integer-prng-axioms.txt" "$tmp/integer-prng-manifest.json"
 
 step "axioms: ChipWord"
-axioms=$(lake env lean Axioms/ChipWord.lean)
+axioms=$(mem lake env lean Axioms/ChipWord.lean)
 echo "$axioms"
 # Only the bv_decide proof (wAcc_eq_chips) and the theorems built on it may trust the
 # compiler; the lowering theorems and the state theorems must not.
@@ -100,13 +132,13 @@ python3 -I "$check_axioms" check --count 24 \
   --native ChipWord.chipWordWgsl_eval <<<"$axioms"
 
 step "axioms: TilePattern"
-axioms=$(lake env lean Axioms/TilePattern.lean)
+axioms=$(mem lake env lean Axioms/TilePattern.lean)
 echo "$axioms"
 # Lean's three standard axioms only: no proof here may trust Lean.ofReduceBool.
 python3 -I "$check_axioms" check --count 51 <<<"$axioms"
 
 step "axioms: Crc16"
-axioms=$(lake env lean Axioms/Crc16.lean)
+axioms=$(mem lake env lean Axioms/Crc16.lean)
 echo "$axioms"
 # Only the bv_decide proofs (stepU32_eq, bytes_eq) and the theorems built on them may trust
 # the compiler; the lowering theorems must not.
@@ -119,7 +151,7 @@ python3 -I "$check_axioms" check --count 14 \
 
 step "regenerate the crate files of the four models"
 g="$tmp/crate"
-bash regenerate.sh "$g"
+mem bash regenerate.sh "$g"
 
 # compare DIR: diff -u each regenerated file against the file of the same path under DIR;
 # fails unless there are exactly 15 and none is empty or differs.
