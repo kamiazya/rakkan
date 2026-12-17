@@ -70,8 +70,9 @@ pub fn embed_with(
 /// writes back only those; bytes of channels 4 and more are never touched.
 ///
 /// Panics if `channels < 3`, if the chip size is 0, if `pixels` does not hold
-/// `width * height * channels` bytes, or if the image is not empty and `width` or `height`
-/// is `2³²` or more (the generated function takes `u32` coordinates).
+/// `width * height * channels` bytes (also when that product overflows `usize`), or if the
+/// image is not empty and `width` or `height` is `2³²` or more (the generated function takes
+/// `u32` coordinates).
 #[allow(clippy::too_many_arguments)]
 pub fn embed_coded(
     key: &Key,
@@ -86,7 +87,7 @@ pub fn embed_coded(
 ) {
     assert!(channels >= 3, "the image needs a blue channel");
     assert!(pattern.chip >= 1, "the chip size must be at least 1");
-    assert_eq!(pixels.len(), width * height * channels, "buffer size does not match the image");
+    assert_eq!(Some(pixels.len()), width.checked_mul(height).and_then(|n| n.checked_mul(channels)), "buffer size does not match the image");
     if pixels.is_empty() {
         return;
     }
@@ -206,7 +207,7 @@ pub fn embed_masked(
     assert!(channels >= 3, "the image needs a blue channel");
     assert!(pattern.chip >= 1, "the chip size must be at least 1");
     assert!((1..=255).contains(&masking.knee), "the knee must be in 1..=255");
-    assert_eq!(pixels.len(), width * height * channels, "buffer size does not match the image");
+    assert_eq!(Some(pixels.len()), width.checked_mul(height).and_then(|n| n.checked_mul(channels)), "buffer size does not match the image");
     let colours = match pattern.channel {
         Channel::Blue => 2..3,
         Channel::Luma => 0..3,
@@ -251,8 +252,8 @@ pub fn embed_amplitudes(
 ) {
     assert!(channels >= 3, "the image needs a blue channel");
     assert!(pattern.chip >= 1, "the chip size must be at least 1");
-    assert_eq!(pixels.len(), width * height * channels, "buffer size does not match the image");
-    assert_eq!(amplitudes.len(), width * height, "one amplitude per pixel");
+    assert_eq!(Some(pixels.len()), width.checked_mul(height).and_then(|n| n.checked_mul(channels)), "buffer size does not match the image");
+    assert_eq!(Some(amplitudes.len()), width.checked_mul(height), "one amplitude per pixel");
     let colours = match pattern.channel {
         Channel::Blue => 2..3,
         Channel::Luma => 0..3,
@@ -303,8 +304,8 @@ pub fn embed_channels(
 ) {
     assert!(channels >= 3, "the image needs a blue channel");
     assert!(chip >= 1, "the chip size must be at least 1");
-    assert_eq!(pixels.len(), width * height * channels, "buffer size does not match the image");
-    assert_eq!(weights.len(), width * height, "one weight triple per pixel");
+    assert_eq!(Some(pixels.len()), width.checked_mul(height).and_then(|n| n.checked_mul(channels)), "buffer size does not match the image");
+    assert_eq!(Some(weights.len()), width.checked_mul(height), "one weight triple per pixel");
     let s = signs_coded(key, id, code);
     for y in 0..height {
         for x in 0..width {
