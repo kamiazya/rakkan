@@ -521,7 +521,9 @@ fn refine(r: &Autocorrelation, mut m: [f64; 4], period: f64, max_radius: f64) ->
                 ];
             }
             let d = det(snn);
-            if !(d > 1e-12 * (snn[0] + snn[3]).powi(2)) {
+            // Rejected unless greater, so also when either side is NaN.
+            let floor = 1e-12 * (snn[0] + snn[3]).powi(2);
+            if d.partial_cmp(&floor) != Some(core::cmp::Ordering::Greater) {
                 return None;
             }
             let inv = [snn[3] / d, -snn[1] / d, -snn[2] / d, snn[0] / d];
@@ -893,7 +895,7 @@ fn near_coarse(p: [f64; 4], q: [f64; 4]) -> bool {
 /// with a lattice of its own into its few lines, so its lattice covers few of its harmonics.
 pub fn harmonic_coverage(spectrum: &Spectrum, m: [f64; 4], period: f64) -> f64 {
     let d = det(m);
-    if !(d.abs() > 1e-12) {
+    if d.is_nan() || d.abs() <= 1e-12 {
         return 0.0;
     }
     let g = [m[3] / d, -m[2] / d, -m[1] / d, m[0] / d];
@@ -2469,5 +2471,75 @@ mod tests {
         }
         // Too few votes: nothing.
         assert!(vote_bases(&vectors, &points[..2], period, lo, radius).is_empty());
+    }
+
+    /// `harmonic_coverage` with `m = [x, 0, 0, 1]` (so `det m = x` exactly) and a spectrum
+    /// whose every weight is positive: 1 when the determinant passes the check, 0 when it is
+    /// rejected. A NaN determinant is rejected, as before the check was written without `!`.
+    #[test]
+    fn harmonic_coverage_rejects_a_nan_or_tiny_determinant() {
+        let spectrum = Spectrum {
+            nx: 16,
+            ny: 16,
+            weights: vec![1.0; 256],
+        };
+        let coverage = |x: f64| harmonic_coverage(&spectrum, [x, 0.0, 0.0, 1.0], 8.0);
+        let rejected = [f64::NAN, 1e-12, -1e-12, 0.0, -0.0, 1e-12f64.next_down()];
+        for x in rejected {
+            assert_eq!(coverage(x), 0.0, "det {x:e}");
+        }
+        let passed = [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            1e-12f64.next_up(),
+            (-1e-12f64).next_down(),
+            1.0,
+        ];
+        for x in passed {
+            assert_eq!(coverage(x), 1.0, "det {x:e}");
+        }
+    }
+
+    /// `refine` from the identity (period 8, one step of radius 12) on an autocorrelation that
+    /// is 1 at lag (8, 0), `w` at lag (0, 8) and 0 elsewhere: the normal matrix is
+    /// `diag(1, w)`, so `det = w` against the floor `1e-12 (1 + w)²`. At `w = EDGE` the two are
+    /// equal and the fit is rejected; one step above it is accepted. A NaN determinant (from
+    /// `w = +∞`: `∞ · 0`) is rejected; NaN and −∞ peaks weigh 0, so their determinant is 0.
+    #[test]
+    fn refine_rejects_a_nan_or_tiny_determinant() {
+        const EDGE: f64 = 1.000000000002e-12;
+        let fit = |w: f64| {
+            let lag = 12usize;
+            let side = 2 * lag + 1;
+            let mut values = vec![0.0; side * side];
+            values[lag * side + lag + 8] = 1.0;
+            values[(lag + 8) * side + lag] = w;
+            let r = Autocorrelation {
+                max_lag: lag,
+                values,
+            };
+            refine(&r, IDENTITY, 8.0, 12.0)
+        };
+        // At run time, as in `refine` (a constant `powi` may be folded differently).
+        let e = std::hint::black_box(EDGE);
+        assert_eq!(
+            det([1.0, 0.0, 0.0, e]),
+            1e-12 * (1.0 + e).powi(2),
+            "the edge is exact"
+        );
+        for w in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            0.0,
+            EDGE,
+            EDGE.next_down(),
+        ] {
+            assert_eq!(fit(w), None, "w {w:e}");
+        }
+        for w in [EDGE.next_up(), 1.0] {
+            let m = fit(w).unwrap_or_else(|| panic!("w {w:e}"));
+            assert!(near_coarse(m, IDENTITY), "w {w:e}: {m:?}");
+        }
     }
 }
