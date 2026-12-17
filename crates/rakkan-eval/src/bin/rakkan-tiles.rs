@@ -5868,6 +5868,28 @@ mod tests {
     use rakkan_detect::{detect_coded, LevelDetector};
     use rakkan_embed::embed_level;
 
+    /// The hand-written `xorshift` of this binary is the generated `xorshift32_step`, bit for
+    /// bit: the first output from 1 (270369, worked out by hand), every state with one bit set
+    /// or clear and the extremes, and 2^20 consecutive states of a seeded stream.
+    #[test]
+    fn xorshift_is_the_generated_step() {
+        use rakkan_kernels::random::xorshift32::xorshift32_step;
+        let mut x = 1;
+        assert_eq!((xorshift(&mut x), x), (270_369, 270_369));
+        let mut states = vec![0, 0x7FFF_FFFF, 0xFFFF_FFFE, u32::MAX];
+        states.extend((0..32).flat_map(|i| [1u32 << i, !(1u32 << i)]));
+        for s in states {
+            let mut x = s;
+            assert_eq!(xorshift(&mut x), xorshift32_step(s), "state {s:#010x}");
+            assert_eq!(x, xorshift32_step(s), "state {s:#010x}");
+        }
+        let (mut x, mut y) = (0x2026_1217u32, 0x2026_1217u32);
+        for i in 0..1 << 20 {
+            y = xorshift32_step(y);
+            assert_eq!(xorshift(&mut x), y, "step {i}");
+        }
+    }
+
     /// SplitMix64 noise around mid-grey (independent of the code under test).
     fn noisy(state: &mut u64, w: usize, h: usize, spread: u64) -> Vec<u8> {
         (0..w * h * 3)
