@@ -194,6 +194,19 @@ jobs:
       - name: Proofs, axioms and generated files
         run: bash lean/check.sh
 
+      # A package of its own with another evidentc pin (lean/generation-request/lakefile.toml),
+      # so its build is cached apart from lean/.lake.
+      - name: Cache lean/generation-request/.lake
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: lean/generation-request/.lake
+          key: lake-generation-request-${{ runner.os }}-${{ hashFiles('lean/generation-request/lean-toolchain', 'lean/generation-request/lakefile.toml', 'lean/generation-request/lake-manifest.json') }}
+
+      # The generation request of rakkan-kernels against the crate's files, beside the
+      # classification of tests/file_classification.rs (lean/generation-request/check.sh).
+      - name: Generation request of rakkan-kernels
+        run: bash lean/generation-request/check.sh
+
   reuse:
     name: REUSE
     runs-on: ubuntu-24.04

@@ -7,3 +7,4 @@
 /datasets/*/png/
 # The build directory of the Lean project, with the packages Lake fetches.
 /lean/.lake/
+/lean/generation-request/.lake/
