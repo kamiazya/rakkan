@@ -95,6 +95,10 @@ def modelSearchPath : List System.FilePath := [
   "../.lake/packages/evidentc/.lake/build/lib/lean",
   "../.lake/packages/evidentc/std/.lake/build/lib/lean"]
 
+/- Loading with `loadExts := true` and initializers enabled is what makes matchers known to
+`exportable`; without them a matcher reads as an ordinary definition. Running the models'
+initializers in this process is safe only while this package imports Lean core and the
+request module alone, so that no initializer here can clash with one of the models'. -/
 unsafe def loadModelsImpl : IO Lean.Environment := do
   let saved ← Lean.searchPathRef.get
   Lean.searchPathRef.set

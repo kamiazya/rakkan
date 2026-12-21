@@ -47,6 +47,11 @@ rev=$(sed -n 's/^rev = "\([0-9a-f]\{40\}\)"$/\1/p' lakefile.toml)
 [ -n "$rss_kib" ] && [ -n "$vm_kib" ] || { echo "no memory bound in ../check.sh" >&2; exit 1; }
 [ "$(printf '%s\n' "$rev" | grep -c .)" -eq 1 ] || { echo "expected one rev in lakefile.toml" >&2; exit 1; }
 evidentc=.lake/packages/evidentc
+# The models' .olean files are read by this package's Lean, so both must be the same toolchain.
+cmp -s lean-toolchain ../lean-toolchain || {
+  echo "lean-toolchain differs from ../lean-toolchain; the models' .olean files would not load" >&2
+  exit 1
+}
 
 step "fetch the evidentc package"
 lake env true
