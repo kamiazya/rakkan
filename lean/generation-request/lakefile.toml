@@ -15,7 +15,7 @@ defaultTargets = ["RakkanRequest"]
 [[require]]
 name = "evidentc"
 git = "https://github.com/kamiazya/takakazu"
-rev = "b54f31d8de53004ecceec41066d7f8e6a3dafb7b"
+rev = "ffff998ced64671ad689bcaca2f32cf1d352cb73"
 
 [[lean_lib]]
 name = "RakkanRequest"
