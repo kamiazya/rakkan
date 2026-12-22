@@ -1,10 +1,10 @@
 name: ci
 
-# Build and tests (with the examples of the README and the docs), rustfmt and Clippy, the output of the default
-# against its reference digests, the GPU embedding against the CPU on Mesa lavapipe, the Lean
-# models in lean/ (proofs, axioms, and their generated files against crates/rakkan-kernels
-# and the hashes in lean/evident-kernels.sha256), the REUSE check, and the licenses, sources and advisories
-# of the dependencies.
+# Build and tests (with the examples of the README and the docs), rustfmt and Clippy, the
+# output of the default against its reference digests, the GPU embedding against the CPU on
+# Mesa lavapipe, the Lean models in lean/ (proofs, axioms, and their generated files against
+# crates/rakkan-kernels and the hashes in lean/evident-kernels.sha256), the REUSE check, and
+# the licenses, sources and advisories of the dependencies.
 # The job `ci` fails unless every other job succeeded; it is the required status check.
 # No path filter, so that the required check always reports.
 on:
@@ -20,8 +20,6 @@ permissions:
   contents: read
 
 env:
-  # The latest stable release when last raised (wesl 0.6.0, behind feature `gpu`, needs 1.97).
-  RUST_TOOLCHAIN: 1.100.1
   CARGO_DENY_VERSION: 0.22.2
   REUSE_VERSION: 6.3.0
   # The elan installer at a pinned commit; it installs the toolchain of lean/lean-toolchain.
@@ -38,10 +36,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+      # The other jobs reuse this step (*install-rust). Only a full version (x.y.z) is accepted,
+      # so the job fails instead of falling back to the runner's default toolchain. Setting
+      # RUSTUP_TOOLCHAIN also keeps rustup from adding the components of rust-toolchain.toml.
+      - &install-rust
+        name: Install the Rust version of rust-toolchain.toml
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+          version="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::rust-toolchain.toml has no single line channel = \"x.y.z\"."
+            exit 1
+          fi
+          rustup toolchain install "$version" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
 
       - name: Cache cargo
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -51,7 +58,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-test-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
 
       - name: Build
         run: cargo build --workspace --all-targets --locked
@@ -67,8 +74,8 @@ jobs:
         run: cargo test -p rakkan-embed --doc --locked -- ReadmeDoctests docs_doctests
 
   # rustfmt and Clippy with warnings as errors, also with the feature gpu. The generated
-  # modules of rakkan-kernels are skipped by rustfmt in their hand-written parents.
-  # rust-toolchain.toml pins the same toolchain for local builds.
+  # modules of rakkan-kernels are skipped by rustfmt, and the Clippy lints that
+  # image::tile_pattern triggers are allowed, in their hand-written parents.
   lint:
     name: rustfmt and Clippy
     runs-on: ubuntu-24.04
@@ -78,13 +85,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust ${{ env.RUST_TOOLCHAIN }} with rustfmt and Clippy
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy
-          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+      - *install-rust
 
-      - name: rust-toolchain.toml names the same toolchain
-        run: grep -qx "channel = \"$RUST_TOOLCHAIN\"" rust-toolchain.toml
+      - name: Add rustfmt and Clippy
+        run: rustup component add rustfmt clippy
 
       - name: Cache cargo
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -94,7 +98,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: cargo-lint-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-lint-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
 
       - name: rustfmt
         run: cargo fmt --all -- --check
@@ -116,10 +120,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+      - *install-rust
 
       - name: Cache cargo
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -129,7 +130,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: cargo-release-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-release-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
 
       - name: Build rakkan-eval
         run: cargo build --release --locked -p rakkan-eval
@@ -151,10 +152,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+      - *install-rust
 
       - name: Install lavapipe and the Vulkan loader
         run: |
@@ -219,10 +217,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+      - *install-rust
 
       - name: Cache cargo-deny
         id: deny-cache

@@ -2,7 +2,7 @@
 
 Code pull requests are not accepted for now; see [CONTRIBUTING.md](../../CONTRIBUTING.md). This page is for anyone who wants to check what the documents claim: run the tests, compare the GPU shader with the CPU, or repeat a measurement.
 
-CI uses the Rust version named by `RUST_TOOLCHAIN` in `.github/workflows/ci.yml`. Every command uses `--locked`, so `Cargo.lock` decides the dependencies.
+CI uses the Rust version named by `channel` in `rust-toolchain.toml`. Every command uses `--locked`, so `Cargo.lock` decides the dependencies.
 
 ## Tests
 
