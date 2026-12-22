@@ -3,10 +3,10 @@
 # crate crates/rakkan-kernels generated from them, and with the SHA-256 recorded from
 # takakazu's evident-kernels crate that they were copied with.
 #
-#   1. lake build: the proofs of the four models (IntegerPrng, ChipWord, TilePattern, Crc16)
-#      and their four generators.
+#   1. lake build: the proofs of the four models (IntegerPrng, ChipWord, TilePattern, Crc16),
+#      their four generators, and rakkan's own theorems about the CRC (PayloadCrc).
 #   2. The axioms of the main theorems, with the same lists and the same rules as the check.sh
-#      of each source experiment in takakazu: Lean's three standard axioms only, and
+#      of each source experiment in takakazu (the list of PayloadCrc is rakkan's own): Lean's three standard axioms only, and
 #      Lean.ofReduceBool (or, from Lean 4.36, the auxiliary axiom NAME._native.TACTIC.ax_*
 #      that native_decide and bv_decide add) only in the theorems named below with --native.
 #      The checker is takakazu's scripts/check-axioms.py at the pinned commit. For IntegerPrng,
@@ -148,6 +148,16 @@ python3 -I "$check_axioms" check --count 14 \
   --native Crc16.crcProgram_eval \
   --native Crc16.crcRust_eval \
   --native Crc16.crcWgsl_eval <<<"$axioms"
+
+step "axioms: PayloadCrc"
+axioms=$(mem lake env lean Axioms/PayloadCrc.lean)
+echo "$axioms"
+# Only the theorem built on Crc16.crcRust_eval may trust the compiler, through the two
+# bv_decide proofs of Crc16 (stepU32_eq, bytes_eq); the two about the model must not.
+python3 -I "$check_axioms" check --count 3 \
+  --native Crc16.stepU32_eq \
+  --native Crc16.bytes_eq \
+  --native PayloadCrc.crcRust_payload <<<"$axioms"
 
 step "regenerate the crate files of the four models"
 g="$tmp/crate"

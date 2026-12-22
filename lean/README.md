@@ -12,7 +12,11 @@ are copied from takakazu commit `d4100d6863233e17c46a83a9a8a409f09d2988c4`:
 | `TilePattern.lean`, `TilePattern/`, `Axioms/TilePattern.lean`, `Generate/TilePattern.lean` | `tile-pattern/` | `tile_pattern_masked_word`, `tile_pattern_masked_pixel` (and `tile_pattern_word`, in the same module) |
 | `Crc16.lean`, `Crc16/`, `Axioms/Crc16.lean`, `Generate/Crc16.lean` | `crc16/` | `crc16_ccitt_false_magic_id` |
 
-The files are byte-identical to their sources; only their paths differ (each experiment's
+`PayloadCrc.lean` and `Axioms/PayloadCrc.lean` are not copies. They are rakkan's own theorems
+about the copied CRC model, on which `rakkan_format::payload_crc` relies. No generator reads
+them.
+
+The copied files are byte-identical to their sources; only their paths differ (each experiment's
 `Main.lean` and `Axioms.lean` moved under `Generate/` and `Axioms/`). The models depend on
 takakazu's `evidentc` library (and, through it, its std library, the Lake package `evident`),
 pinned in `lakefile.toml` and `lake-manifest.json` to a later commit,
@@ -38,7 +42,7 @@ is which (`PROVENANCE.md`).
 `check.sh` (CI job `lean`) builds the proofs, checks the axioms of the main theorems with the
 same lists and rules as the source experiments (with takakazu's `scripts/check-axioms.py` at
 the pinned commit, and, for the proven claims of the IntegerPrng manifest, with `claim_axioms.py`
-and its negative controls), regenerates the 15 files, compares their SHA-256 with
+and its negative controls) and those of `PayloadCrc`, regenerates the 15 files, compares their SHA-256 with
 `evident-kernels.sha256` (recorded from the same files of takakazu's crate `evident-kernels`
 at `d4100d6`) and compares the files with the committed files of `crates/rakkan-kernels`;
 any difference fails it. `check.sh` and `generate-crate.sh` build, elaborate and run the
