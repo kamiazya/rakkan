@@ -71,7 +71,7 @@ for tool in lake git python3 diff sed grep awk sha256sum; do
   command -v "$tool" >/dev/null || { echo "FAIL: required tool not found: $tool" >&2; exit 127; }
 done
 
-rev=6c33f2d2f3336d46f8a89e7b2ab00f24894b5dd3
+rev=fee578cefa04ec2d875954e787448a3b29d0167f
 evidentc=.lake/packages/evidentc
 
 # `lake env true` only fetches the evidentc package at the revision of lake-manifest.json (it
