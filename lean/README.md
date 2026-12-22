@@ -16,6 +16,14 @@ are copied from takakazu commit `d4100d6863233e17c46a83a9a8a409f09d2988c4`:
 about the copied CRC model, on which `rakkan_format::payload_crc` relies. No generator reads
 them.
 
+`EvidentcApi.lean` is not a copy either. It lists the names of the `evidentc` library and the
+scripts of its repository that the files here use, grouped by what they are for, and `lake build`
+fails with each listed name that the pinned library does not have. When you raise the pin, run
+`lake update evidentc` and then `lake build EvidentcApi` in this directory first, to see what
+moved. Update it in the same
+pull request as a change in what the files here use; the build does not detect a use that the
+list lacks.
+
 The copied files are byte-identical to their sources; only their paths differ (each experiment's
 `Main.lean` and `Axioms.lean` moved under `Generate/` and `Axioms/`). The models depend on
 takakazu's `evidentc` library (and, through it, its std library, the Lake package `evident`),

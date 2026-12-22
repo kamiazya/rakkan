@@ -4,7 +4,8 @@
 # takakazu's evident-kernels crate that they were copied with.
 #
 #   1. lake build: the proofs of the four models (IntegerPrng, ChipWord, TilePattern, Crc16),
-#      their four generators, and rakkan's own theorems about the CRC (PayloadCrc).
+#      their four generators, rakkan's own theorems about the CRC (PayloadCrc), and the list of
+#      the evidentc names that they use (EvidentcApi), which fails on a name that is gone.
 #   2. The axioms of the main theorems, with the same lists and the same rules as the check.sh
 #      of each source experiment in takakazu (the list of PayloadCrc is rakkan's own): Lean's three standard axioms only, and
 #      Lean.ofReduceBool (or, from Lean 4.36, the auxiliary axiom NAME._native.TACTIC.ax_*
