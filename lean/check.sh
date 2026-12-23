@@ -152,12 +152,9 @@ python3 -I "$check_axioms" check --count 14 \
 step "axioms: PayloadCrc"
 axioms=$(mem lake env lean Axioms/PayloadCrc.lean)
 echo "$axioms"
-# Only the theorem built on Crc16.crcRust_eval may trust the compiler, through the two
-# bv_decide proofs of Crc16 (stepU32_eq, bytes_eq); the two about the model must not.
-python3 -I "$check_axioms" check --count 3 \
-  --native Crc16.stepU32_eq \
-  --native Crc16.bytes_eq \
-  --native PayloadCrc.crcRust_payload <<<"$axioms"
+# Lean's three standard axioms only: rakkan's own proofs do not use the bv_decide proofs of
+# Crc16 (stepU32_eq, bytes_eq), nor the theorems built on them.
+python3 -I "$check_axioms" check --count 5 <<<"$axioms"
 
 step "regenerate the crate files of the four models"
 g="$tmp/crate"
