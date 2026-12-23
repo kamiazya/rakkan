@@ -2,8 +2,9 @@
 # Runs the embedding shaders (uniform with the default packet code of level L, the default
 # level against rakkan_embed::embed, masked, and uniform with the plain packet code) on
 # Mesa lavapipe (the llvmpipe Vulkan driver, which runs on the CPU) and compares them byte
-# for byte with the CPU reference;
-# then runs five negative controls, each a copy of the shaders with one place broken, which
+# for byte with the CPU reference, and the generated CRC value by value with a reference
+# written from its definition;
+# then runs seven negative controls, each a copy of the shaders with one place broken, which
 # must fail. The parity of the packet code is computed on the host (rakkan_format), not in
 # a shader, so no control breaks it here; its tests are in rakkan-format.
 #
@@ -36,12 +37,13 @@ echo "== conformance"
 "$bin"
 
 # mutant NAME FILE SED_EXPRESSION PATTERN_AFTER: copies the shaders, applies the edit to
-# FILE, checks that it took effect, and requires exit code 1 with some mismatched bytes.
+# FILE, checks that it took effect, and requires exit code 1 with some mismatched bytes, or
+# CRC values for crc_values.wesl.
 mutant() {
   local name=$1 file=$2 expr=$3 after=$4
   echo "== negative control: $name"
   mkdir -p "$out/$name"
-  cp shaders/embed.wesl shaders/embed_masked.wesl "$out/$name/"
+  cp shaders/*.wesl "$out/$name/"
   sed -i "$expr" "$out/$name/$file"
   grep -qF "$after" "$out/$name/$file"
   set +e
@@ -49,8 +51,12 @@ mutant() {
   local code=$?
   set -e
   cat "$out/$name.txt"
-  if [ "$code" != 1 ] || ! grep -qE '^[0-9]+ cases, .* [1-9][0-9]* bytes mismatched$' "$out/$name.txt"; then
-    echo "negative control $name: exit code $code, expected 1 with mismatched bytes" >&2
+  local mismatch='^[0-9]+ cases, .* [1-9][0-9]* bytes mismatched$'
+  if [ "$file" = crc_values.wesl ]; then
+    mismatch='^[0-9]+ inputs, [1-9][0-9]* CRC values mismatched$'
+  fi
+  if [ "$code" != 1 ] || ! grep -qE "$mismatch" "$out/$name.txt"; then
+    echo "negative control $name: exit code $code, expected 1 with mismatches" >&2
     exit 1
   fi
 }
@@ -65,6 +71,10 @@ mutant window embed_masked.wesl 's/const RADIUS: i32 = 3;/const RADIUS: i32 = 2;
 # The amplitude rule excludes the boundary 256 k^2 knee = rhs.
 mutant boundary embed_masked.wesl 's/if 256u \* n \* n \* params.knee > rhs {/if 256u * n * n * params.knee >= rhs {/' \
   'if 256u * n * n * params.knee >= rhs {'
-echo "negative controls: all five broken shaders were detected"
+# The CRC in the packet of the masked embedding has its lowest bit flipped.
+mutant masked-crc embed_masked.wesl 's/params\.id) & 0xFFFFu;/params.id) \& 0xFFFFu; crc ^= 1u;/; s/let crc = /var crc = /' 'crc ^= 1u;'
+# The CRC is wrong for one ID only, 0xFFFFFFFF.
+mutant crc-one-id crc_values.wesl 's/rows\[i\]\.y);/rows[i].y) ^ u32(rows[i].y == 0xFFFFFFFFu);/' '^ u32(rows[i].y == 0xFFFFFFFFu);'
+echo "negative controls: all seven broken shaders were detected"
 # The last lines above are the output of a negative control, so restate the result.
-echo "result: the default (level L, parity code), default-level, masked and plain-packet embeddings match the CPU reference; all five negative controls failed as required"
+echo "result: the default (level L, parity code), default-level, masked and plain-packet embeddings match the CPU reference, and the CRC values match theirs; all seven negative controls failed as required"

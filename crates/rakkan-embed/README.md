@@ -24,10 +24,10 @@ The key, the packet and the pattern come from `rakkan-format`. Detection is in
   `rakkan_embed::embed_with(&key, id, amplitude, pattern, &mut pixels, width, height, channels)`,
   read by `rakkan_detect::detect_with` without a prefilter.
 - GPU comparison: `bash crates/rakkan-embed/run.sh` from the workspace root. It compares the
-  default packet code (parity), the default level against `embed`, the masked embedding and
-  the plain packet code, then checks that five broken copies of the shaders fail. It builds
-  `rakkan-gpu` with the feature `gpu`, which adds wgpu, wesl and pollster; the library
-  does not need them. Requirements are listed at the top of `run.sh`.
+  default packet code (parity), the default level against `embed`, the masked embedding, the
+  plain packet code and the values of the generated CRC, then checks that seven broken copies
+  of the shaders fail. It builds `rakkan-gpu` with the feature `gpu`, which adds wgpu, wesl
+  and pollster; the library does not need them. Requirements are listed at the top of `run.sh`.
 
 ## License
 
