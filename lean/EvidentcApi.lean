@@ -99,6 +99,7 @@ def compilerCore : List Lean.Name := [
   ``Evidentc.Ir.Program.toWgsl, ``Evidentc.Ir.Program.toWgsl?, ``Evidentc.Ir.Program.toWgsl?_eval,
   ``Evidentc.Ir.Program.toWgsl?_noConstArith, ``Evidentc.Ir.Program.toWgsl?_ok_iff,
   ``Evidentc.Ir.Program.toWgsl_eval, ``Evidentc.Ir.Program.toWgsl_noConstArith,
+  ``Evidentc.Target.validName,
   -- The emitted functions of `u32` programs.
   ``Evidentc.Rust.U32FnDef, ``Evidentc.Rust.U32FnDef.eval, ``Evidentc.Wgsl.U32FnDef,
   ``Evidentc.Wgsl.U32FnDef.eval, ``Evidentc.Wgsl.U32FnDef.noConstArith,

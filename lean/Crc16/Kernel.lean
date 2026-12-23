@@ -32,7 +32,8 @@ theorem Ir.Program.toRust?_eval (name : String) (p : Ir.Program) (f : Rust.U32Fn
   Evidentc.Ir.Program.toRust?_eval name p f hf args
 
 theorem Ir.Program.toRust?_ok_iff (name : String) (p : Ir.Program) :
-    (∃ f, p.toRust? name = .ok f) ↔ p.checked = true :=
+    (∃ f, p.toRust? name = .ok f) ↔
+      p.checked = true ∧ Target.validName name = true :=
   Evidentc.Ir.Program.toRust?_ok_iff name p
 
 theorem Ir.Program.toWgsl_eval (name : String) (p : Ir.Program) (h : p.checked = true)
@@ -44,7 +45,8 @@ theorem Ir.Program.toWgsl?_eval (name : String) (p : Ir.Program) (f : Wgsl.U32Fn
   Evidentc.Ir.Program.toWgsl?_eval name p f hf args
 
 theorem Ir.Program.toWgsl?_ok_iff (name : String) (p : Ir.Program) :
-    (∃ f, p.toWgsl? name = .ok f) ↔ p.checked = true :=
+    (∃ f, p.toWgsl? name = .ok f) ↔
+      p.checked = true ∧ Target.validName name = true :=
   Evidentc.Ir.Program.toWgsl?_ok_iff name p
 
 /-! ## The kernel -/

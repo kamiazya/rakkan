@@ -24,16 +24,18 @@ moved. Update it in the same
 pull request as a change in what the files here use; the build does not detect a use that the
 list lacks.
 
-The copied files are byte-identical to their sources; only their paths differ (each experiment's
-`Main.lean` and `Axioms.lean` moved under `Generate/` and `Axioms/`). The models depend on
+The copied files are byte-identical to their sources, except for the statements of two lemmas in
+`Crc16/Kernel.lean` (`PROVENANCE.md`, "Pin of the `evidentc` library"). Their paths differ (each
+experiment's `Main.lean` and `Axioms.lean` moved under `Generate/` and `Axioms/`). The models depend on
 takakazu's `evidentc` library (and, through it, its std library, the Lake package `evident`),
 pinned in `lakefile.toml` and `lake-manifest.json` to a later commit,
-`6c33f2d2f3336d46f8a89e7b2ab00f24894b5dd3`, and fetched by Lake into `.lake/packages`. At that
+`fee578cefa04ec2d875954e787448a3b29d0167f`, and fetched by Lake into `.lake/packages`. At that
 commit the source experiments and the crate `evident-kernels` are no longer in takakazu. When
-the pin was raised from `d4100d6`, every generator output, the axiom reports and the 15 files
+the pin was raised from `d4100d6` to `6c33f2d`, every generator output, the axiom reports and the 15 files
 were produced with both pins and compared byte for byte (measured on 2026-12-17): the 15 files
 and the axiom reports are identical, and the only other difference is the namespace of one name
-in the IntegerPrng contract and mapping layers and so their fingerprints. The details are in
+in the IntegerPrng contract and mapping layers and so their fingerprints. From `6c33f2d` to the
+present pin, every generator output is identical (measured on 2026-12-22). The details are in
 `PROVENANCE.md` ("Pin of the `evidentc` library").
 
 `regenerate.sh` runs the generators with the commands of takakazu's crate assembly at
