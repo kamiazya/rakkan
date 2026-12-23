@@ -20,7 +20,7 @@ The WESL compute shaders of `rakkan-embed` (feature `gpu`) are compared byte for
 bash crates/rakkan-embed/run.sh
 ```
 
-It needs the Vulkan loader and lavapipe (on Debian and Ubuntu, `apt-get install mesa-vulkan-drivers libvulkan1`). The script also runs negative controls, copies of the shaders with one place broken, which must fail.
+The script also compares the generated CRC with a CRC written from its definition, value by value. It needs the Vulkan loader and lavapipe (on Debian and Ubuntu, `apt-get install mesa-vulkan-drivers libvulkan1`). It runs negative controls too, copies of the shaders with one place broken, which must fail.
 
 ## The evaluation harness
 

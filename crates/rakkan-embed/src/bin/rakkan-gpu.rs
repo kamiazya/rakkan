@@ -1,6 +1,7 @@
 // Runs the embedding shader `shaders/embed.wesl` with wgpu on the Vulkan backend and
 // compares every byte of its output with `rakkan_embed::embed_coded` (the CPU reference) on
-// the same image, ID, seed, amplitude, chip size, channel and packet code, in four sets:
+// the same image, ID, seed, amplitude, chip size, channel and packet code, in four sets
+// (and, in a fifth, the values of the generated CRC):
 //
 // 1. the default packet code, that of the default level `rakkan_format::Level::default()`
 //    (level L, the parity code), over the uniform image set;
@@ -9,7 +10,11 @@
 //    same packet as the CPU default;
 // 3. the masked embedding, `shaders/embed_masked.wesl` against `rakkan_embed::embed_masked`;
 // 4. the plain packet code (code 0, spec sections 3 to 6) over the uniform image
-//    set, against `rakkan_embed::embed_with`.
+//    set, against `rakkan_embed::embed_with`;
+// 5. no image: the generated CRC itself, `shaders/crc_values.wesl`, value by value against a
+//    CRC written here from its definition (`crc_reference`) and against the generated Rust
+//    function, on the inputs of `crc_inputs`, among them the test vectors that Lean printed,
+//    whose expected values are compared too. A finite test, not a proof for every input.
 //
 // For `embed.wesl`, the host computes the two pattern words with
 // `rakkan_format::pattern_words`, the same function `embed_coded` calls. So sets 1, 2 and 4
@@ -21,21 +26,23 @@
 //
 // Usage: rakkan-gpu [SHADER_DIR]
 //
-// SHADER_DIR (default: shaders/ of this crate) holds `embed.wesl` and `embed_masked.wesl`.
+// SHADER_DIR (default: shaders/ of this crate) holds `embed.wesl`, `embed_masked.wesl` and
+// `crc_values.wesl`.
 // Each is linked with the wesl compiler through `rakkan_kernels::shaders::PACKAGE`, and the
 // linked WGSL is passed to wgpu. The image sets are fixed and built here (see `cases` and
 // `masked_cases`).
 //
 // Prints the adapter, the number of cases and bytes, the number of bytes the CPU changed,
 // the number of mismatched bytes, and FNV-1a 64 hashes of all inputs and outputs, for each
-// of the four comparisons. Exit code 0 if every byte matched, 1 if one did not, 2 on a usage or
-// setup error.
+// of the four image comparisons, and the number of inputs and of mismatched values of the CRC.
+// Exit code 0 if every byte and value matched, 1 if one did not, 2 on a usage or setup error.
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
 use rakkan_embed::{embed, embed_coded, embed_masked, Masking};
-use rakkan_format::{pattern_words, Channel, Code, Key, Level, Pattern};
+use rakkan_format::{pattern_words, Channel, Code, Key, Level, Pattern, MAGIC};
+use rakkan_kernels::checksum::crc16_ccitt_false::crc16_ccitt_false_magic_id;
 use rakkan_kernels::random::xorshift32::xorshift32_step;
 use wgpu::util::DeviceExt;
 
@@ -345,45 +352,53 @@ fn run_gpu(
             usage: wgpu::BufferUsages::STORAGE,
         })
     });
-    let size = padded.len() as u64;
+    let buffers: Vec<&wgpu::Buffer> = match &source_buf {
+        None => vec![&params_buf, &image_buf],
+        Some(source) => vec![&params_buf, source, &image_buf],
+    };
+    let mut out = dispatch(
+        device,
+        queue,
+        pipeline,
+        &buffers,
+        &image_buf,
+        (padded.len() / 4) as u32,
+    );
+    out.truncate(len);
+    out
+}
+
+/// Runs `pipeline` with `buffers` at the bindings 0, 1, ... of group 0 and enough workgroups
+/// for `items` invocations, and returns the bytes of `output`.
+fn dispatch(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipeline: &wgpu::ComputePipeline,
+    buffers: &[&wgpu::Buffer],
+    output: &wgpu::Buffer,
+    items: u32,
+) -> Vec<u8> {
+    let size = output.size();
     let read_buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let entries = match &source_buf {
-        None => vec![
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: image_buf.as_entire_binding(),
-            },
-        ],
-        Some(source) => vec![
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: source.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: image_buf.as_entire_binding(),
-            },
-        ],
-    };
+    let entries: Vec<wgpu::BindGroupEntry> = buffers
+        .iter()
+        .zip(0..)
+        .map(|(buffer, binding)| wgpu::BindGroupEntry {
+            binding,
+            resource: buffer.as_entire_binding(),
+        })
+        .collect();
     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
         entries: &entries,
     });
-    let groups = ((padded.len() / 4) as u32).div_ceil(WORKGROUP);
+    let groups = items.div_ceil(WORKGROUP);
     let (gx, gy) = if groups <= MAX_GROUPS_X {
         (groups, 1)
     } else {
@@ -396,7 +411,7 @@ fn run_gpu(
         pass.set_bind_group(0, &bind, &[]);
         pass.dispatch_workgroups(gx, gy, 1);
     }
-    encoder.copy_buffer_to_buffer(&image_buf, 0, &read_buf, 0, size);
+    encoder.copy_buffer_to_buffer(output, 0, &read_buf, 0, size);
     queue.submit([encoder.finish()]);
     let slice = read_buf.slice(..);
     slice.map_async(wgpu::MapMode::Read, |r| {
@@ -408,12 +423,11 @@ fn run_gpu(
             timeout: None,
         })
         .unwrap_or_else(|e| fail(format!("waiting for the GPU failed: {e}")));
-    let mut out = slice
+    let out = slice
         .get_mapped_range()
         .unwrap_or_else(|e| fail(format!("cannot read the output buffer: {e}")))
         .to_vec();
     read_buf.unmap();
-    out.truncate(len);
     out
 }
 
@@ -546,6 +560,135 @@ fn compare(
     mismatched
 }
 
+/// CRC-16/CCITT-FALSE from its definition (polynomial 0x1021, initial value 0xFFFF, no
+/// reflection, no final xor), bit by bit: the reference of the CRC comparison. It shares no
+/// code with the generated functions.
+fn crc_reference(data: &[u8]) -> u16 {
+    data.iter().fold(0xFFFF, |crc, &byte| {
+        (0..8).fold(crc ^ (byte as u16) << 8, |c, _| {
+            if c & 0x8000 != 0 {
+                c << 1 ^ 0x1021
+            } else {
+                c << 1
+            }
+        })
+    })
+}
+
+/// The test vectors of the generated CRC: lines `magic id crc` (decimal), computed by
+/// compiled Lean from the mathematical definition (see `rakkan-kernels`).
+const CRC_VECTORS: &str =
+    include_str!("../../../rakkan-kernels/src/checksum/crc16_ccitt_false/vectors.txt");
+
+/// [`crc_reference`] of the six bytes that the generated functions hash: the low 16 bits of
+/// `magic`, then `id`, both big-endian.
+fn crc_reference_magic_id(magic: u32, id: u32) -> u32 {
+    let mut data = [0; 6];
+    data[..2].copy_from_slice(&(magic as u16).to_be_bytes());
+    data[2..].copy_from_slice(&id.to_be_bytes());
+    crc_reference(&data) as u32
+}
+
+/// The inputs `(magic, id)` of the CRC comparison: the inputs of [`CRC_VECTORS`], every
+/// 16-bit magic with six IDs at the ends and the middle of the range, every ID with one bit
+/// set or one bit clear with the magics 0, [`MAGIC`] and 0xFFFF, and 2^20 pseudorandom pairs
+/// (SplitMix64, fixed seed), half of them with [`MAGIC`], the only magic of the format.
+fn crc_inputs() -> Vec<(u32, u32)> {
+    let mut inputs = Vec::new();
+    for line in CRC_VECTORS.lines().filter(|l| !l.starts_with('#')) {
+        let row: Vec<u32> = line
+            .split(' ')
+            .map(|n| n.parse().expect("vectors.txt holds decimal numbers"))
+            .collect();
+        let [magic, id, crc] = row[..] else {
+            panic!("vectors.txt: {line:?}")
+        };
+        assert_eq!(
+            crc_reference_magic_id(magic, id),
+            crc,
+            "vectors.txt: {line:?}"
+        );
+        inputs.push((magic, id));
+    }
+    assert!(!inputs.is_empty(), "vectors.txt has no rows");
+    println!("{} Lean test vectors equal the reference", inputs.len());
+    for magic in 0..=0xFFFF {
+        for id in [0, 1, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFE, 0xFFFF_FFFF] {
+            inputs.push((magic, id));
+        }
+    }
+    for magic in [0, MAGIC as u32, 0xFFFF] {
+        for i in 0..32 {
+            inputs.push((magic, 1 << i));
+            inputs.push((magic, !(1 << i)));
+        }
+    }
+    let mut state = 0x5eed_0c2cu64;
+    for i in 0..1 << 20 {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        let magic = if i % 2 == 0 {
+            MAGIC as u32
+        } else {
+            (z >> 48) as u32
+        };
+        inputs.push((magic, z as u32));
+    }
+    inputs
+}
+
+/// Runs the generated WESL CRC on [`crc_inputs`], prints the counts, and returns the number
+/// of inputs on which it or the generated Rust CRC is not [`crc_reference`]. The whole `u32`
+/// is compared, so the high 16 bits must be zero.
+fn compare_crc(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipeline: &wgpu::ComputePipeline,
+) -> usize {
+    // The published check value of CRC-16/CCITT-FALSE.
+    assert_eq!(crc_reference(b"123456789"), 0x29B1);
+    let inputs = crc_inputs();
+    // The third word starts as a value that no CRC has, so a row the shader skips is found.
+    let rows: Vec<u8> = inputs
+        .iter()
+        .flat_map(|&(magic, id)| [magic, id, u32::MAX, 0])
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: &rows,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+    });
+    let out = dispatch(
+        device,
+        queue,
+        pipeline,
+        &[&buffer],
+        &buffer,
+        inputs.len() as u32,
+    );
+    let mut mismatched = 0;
+    for (&(magic, id), row) in inputs.iter().zip(out.as_chunks::<16>().0) {
+        let gpu = u32::from_le_bytes([row[8], row[9], row[10], row[11]]);
+        let cpu = crc16_ccitt_false_magic_id(magic, id);
+        let expected = crc_reference_magic_id(magic, id);
+        if gpu != expected || cpu != expected {
+            mismatched += 1;
+            if mismatched <= 5 {
+                println!("  magic {magic:#06x} id {id:#010x}: expected {expected:#06x}, cpu {cpu:#x}, gpu {gpu:#x}");
+            }
+        }
+    }
+    println!(
+        "{} inputs, {mismatched} CRC values mismatched",
+        inputs.len()
+    );
+    mismatched
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() > 2 {
@@ -636,7 +779,23 @@ fn main() {
     } else {
         println!("all GPU output bytes equal rakkan_embed::embed_with (the plain packet)");
     }
-    if default_code > 0 || default_level > 0 || default_cases.is_empty() || masked > 0 || plain > 0
+    println!("CRC values (crc_values.wesl), against a reference written from the definition:");
+    let crc = compare_crc(
+        &device,
+        &queue,
+        &pipeline(&device, &shaders, "crc_values.wesl"),
+    );
+    if crc > 0 {
+        println!("FAILED: some CRC values of the GPU or the CPU differ from the reference");
+    } else {
+        println!("all CRC values of the GPU and the CPU equal the reference");
+    }
+    if default_code > 0
+        || default_level > 0
+        || default_cases.is_empty()
+        || masked > 0
+        || plain > 0
+        || crc > 0
     {
         exit(1);
     }
