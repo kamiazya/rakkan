@@ -1,5 +1,6 @@
 import ChipWord
-import Evidentc
+import Evidentc.Report
+import Evidentc.Target.Cost
 
 /-!
 Generator. The Rust and WESL functions are printed from the ASTs `ChipWord.chipWordRust`,
