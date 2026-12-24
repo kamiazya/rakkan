@@ -59,11 +59,16 @@ the takakazu crate's
 manifests, `link_entry.wesl` and `tests.rs` files nor the hand-written files of
 `crates/rakkan-kernels` (`hand-written.txt`) are compared.
 
-`check.sh` builds only the modules of `evidentc` that these models and generators import, directly
-or through other modules. Before raising the pin, check that takakazu's CI job `library`, which
-builds every module of the library (reusing cached builds) and checks the axioms of its theorems,
-succeeded at the new commit, or at another commit of its main branch with the same library sources,
-`tests/library/` and Lake files: a commit that changes only documents may have no run of its own.
+takakazu verifies the whole library; rakkan verifies the part that it depends on. `check.sh` builds
+the modules of `evidentc` that these models and generators import, directly or through other modules,
+and checks the axioms of the theorems named in `Axioms/`, not of every theorem in those modules. When
+a file here imports another module, `check.sh` builds that module too. The axiom lists do not grow by
+themselves: name the theorems that rakkan relies on in `Axioms/`, and update their count in `check.sh`.
+
+Before raising the pin, check that takakazu's CI job `library`, which builds every module of the
+library (reusing cached builds) and checks the axioms of its theorems, succeeded at the new commit, or
+at another commit of its main branch with the same library sources, `tests/library/`, `scripts/`,
+`lean-toolchain` and Lake files: a commit that changes only documents may have no run of its own.
 
 ```sh
 bash lean/generate-crate.sh   # write the generated files of crates/rakkan-kernels
