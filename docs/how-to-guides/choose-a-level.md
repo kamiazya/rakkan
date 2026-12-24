@@ -41,6 +41,50 @@ assert!(detector.fair_coin_bound() < 2e-5);
 
 `rakkan_embed::embed` and `rakkan_detect::detect` are the same as `embed_level` and `LevelDetector` at `Level::L`. A level can also be named at run time with `Level::from_name("H")`.
 
+## Check the size of the image
+
+`embed` does not report an image that is too small to be read back. In the [image size report](../contributing/results/2026-12-01-capacity.md), these were the smallest sizes at which at least 36 of the 40 real images were read:
+
+| Level | Not processed | After JPEG, quality 95 to 75 | After JPEG, quality 50 | After a crop to 50 % of each side |
+|---|---|---|---|---|
+| `L` | 135 × 300 | not at any size | not at any size | 540 × 1200 |
+| `M` | 360 × 800 | 360 × 800 | 540 × 1200 | 720 × 1600 |
+| `H` | 230 × 512 | 230 × 512 | 230 × 512 | 540 × 1200 |
+
+The crop column gives the size before the crop. The report tried a fixed list of sizes, all close to 9:20, with the wallpapers scaled to fit, so take these as a guide and not as a limit that holds for your images. From 540 × 1200 up, some or all of the wallpapers were enlarged, which makes them smoother; photographs taken at those sizes may read less well.
+
+## Do not enlarge the image
+
+The detectors of `L` and `M` expect the image at its original size. `H` estimates the scale, up to 1.25 times the original size ([specification](../reference/specification.md), section 15). In the [rotation and scale report](../contributing/results/2026-12-04-logpolar-candidates.md), it read all 40 synthetic images enlarged to 120 %, and none of 96 images (synthetic, periodic and real) enlarged to 140 %. Sizes in between were not measured there.
+
+## Read back the file you deliver
+
+A mark that reads from the pixels in memory can still be lost when the image is saved. Before you deliver an image:
+
+1. Embed, then save it in the format, quality and size that you will deliver.
+2. Decode that saved file again. Do not reuse the pixels you embedded into.
+3. Run the detector of the same level on the decoded pixels, and check that the answer is `Detected` with your ID.
+
+If it is not, see [when the mark is not read](#when-the-mark-is-not-read), and start again from the unmarked original. This checks one file, once: a service that compresses or resizes the image again can still remove the mark.
+
+## When the mark is not read
+
+`decide` gives `NotDetected` when the detector could read bits but found no mark with this key, and `Unknown` when it cannot give one answer ([specification](../reference/specification.md), section 6). Neither shows that the image was never marked.
+
+| Answer | What to suspect | What to do |
+|---|---|---|
+| `NotDetected` | The image was marked at `L`, then saved as JPEG or resized | The mark is lost. Embed again in the original: at `M` if the image will only be saved as JPEG, at `H` if it will be downscaled |
+| `NotDetected` | The reader uses another level or key | Use those of the embedding, or [read without knowing the level](read-without-knowing-the-level.md) |
+| `NotDetected` | The image was marked at `M` and downscaled | Resize it back to the original size if you know it, or [search the scale](read-downscaled-images.md), at 70 times the false-detection bound |
+| `NotDetected` | The image is too small | Compare it with the size table above. Embed again in a larger original; a stronger level can need a larger image, not a smaller one |
+| `NotDetected` | The image was processed beyond what its level survives | Embed again in the original, at a stronger level |
+| `NotDetected` | There was no mark | Nothing. The detector cannot tell this from a lost mark |
+| `Unknown`, `found.decodable` is 0 | Nothing could be decoded: the image is flat and has no mark left, or it is too small to hold the pattern | If it is too small, use a larger image; a stronger level does not help, because the tile of `M` and `H` is larger (32 pixels, against 8 at `L`). If a flat image lost its mark, embed again in the original, at a stronger level |
+| `Unknown`, `found.passing` holds different IDs | Two IDs passed the check | Do not pick one. If the image you have just embedded already gives this, use another ID in the unmarked original: [a few IDs always do at `L`](../contributing/results/2026-12-04-risky-ids.md) |
+| `Unknown`, `found.passing` holds one ID | The mark is weaker than the threshold given to `decide` | Treat it as not read |
+
+Do not try more levels, keys or scales until one of them answers: every search adds to the chance of a false detection. The two searches linked above count this in their bound; trying by hand does not.
+
 ## If you do not know the level at reading time
 
 A detector told the wrong level does not read the mark. If images of several levels reach the same reader, [read without knowing the level](read-without-knowing-the-level.md).
