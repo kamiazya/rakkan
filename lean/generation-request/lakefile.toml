@@ -1,0 +1,21 @@
+# A check of the generation request of crates/rakkan-kernels (RakkanRequest.lean) with
+# takakazu's Evidentc.GenerationRequest, against the crate's real file tree (check.sh here).
+#
+# It is a package of its own so that the package in lean/ keeps its evidentc pin: Lake allows one
+# evidentc per package graph, and this one is pinned to a commit that has the module. The module
+# imports Lean core only. The models are not compiled here: Check.lean loads the environment
+# that lean/ builds (its own evidentc pin) and checks the request against it.
+#
+# Moving to another evidentc commit is the `rev` line below and `lake update evidentc` (which
+# rewrites lake-manifest.json); check.sh reads the rev from this line and fails when the
+# fetched package is at another.
+name = "rakkan-generation-request"
+defaultTargets = ["RakkanRequest"]
+
+[[require]]
+name = "evidentc"
+git = "https://github.com/kamiazya/takakazu"
+rev = "ffff998ced64671ad689bcaca2f32cf1d352cb73"
+
+[[lean_lib]]
+name = "RakkanRequest"
