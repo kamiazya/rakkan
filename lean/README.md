@@ -19,7 +19,8 @@ same as the copied `Crc16.crcRust_eval` and `Crc16.crcWgsl_eval`, but their proo
 `bv_decide`: they, and `PayloadCrc.crcRust_payload`, use only Lean's three standard axioms. The
 copied theorems, which the comments of the generated files name, still trust `bv_decide`.
 
-The copied files are byte-identical to their sources, except for the statements of two lemmas in
+The copied files are byte-identical to their sources, except for the imports of the four
+generators, which name the library modules they use, and for the statements of two lemmas in
 `Crc16/Kernel.lean` (`PROVENANCE.md`, "Pin of the `evidentc` library"). Their paths differ (each
 experiment's `Main.lean` and `Axioms.lean` moved under `Generate/` and `Axioms/`). The models depend on
 takakazu's `evidentc` library (and, through it, its std library, the Lake package `evident`),
@@ -57,6 +58,12 @@ when a process goes over it; only the fetch of the `evidentc` package is not bou
 the takakazu crate's
 manifests, `link_entry.wesl` and `tests.rs` files nor the hand-written files of
 `crates/rakkan-kernels` (`hand-written.txt`) are compared.
+
+`check.sh` builds only the modules of `evidentc` that these models and generators import, directly
+or through other modules. Before raising the pin, check that takakazu's CI job `library`, which
+builds every module of the library (reusing cached builds) and checks the axioms of its theorems,
+succeeded at the new commit, or at another commit of its main branch with the same library sources,
+`tests/library/` and Lake files: a commit that changes only documents may have no run of its own.
 
 ```sh
 bash lean/generate-crate.sh   # write the generated files of crates/rakkan-kernels

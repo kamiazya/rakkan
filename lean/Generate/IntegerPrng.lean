@@ -1,5 +1,8 @@
 import IntegerPrng
-import Evidentc
+import Evidentc.ContractTarget
+import Evidentc.Fingerprint
+import Evidentc.Report
+import Evidentc.Target.Cost
 
 /-!
 Generator. Code is produced from the operation list `xorshift32`, not from a
