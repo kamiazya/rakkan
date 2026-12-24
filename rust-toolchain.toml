@@ -1,4 +1,6 @@
-# The toolchain of CI (RUST_TOOLCHAIN in .github/workflows/ci.yml, which checks that the two agree).
+# The Rust version of local builds and of CI, which reads the channel line below
+# (.github/workflows/ci.yml) and accepts only a full version, x.y.z.
+# The latest stable release when last raised (wesl 0.6.0, behind feature `gpu`, needs 1.97).
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]
