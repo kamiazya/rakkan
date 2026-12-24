@@ -19,6 +19,14 @@ same as the copied `Crc16.crcRust_eval` and `Crc16.crcWgsl_eval`, but their proo
 `bv_decide`: they, and `PayloadCrc.crcRust_payload`, use only Lean's three standard axioms. The
 copied theorems, which the comments of the generated files name, still trust `bv_decide`.
 
+`EvidentcApi.lean` is not a copy either. It lists the names of the `evidentc` library and the
+scripts of its repository that the files here use, grouped by what they are for, and `lake build`
+fails with each listed name that the pinned library does not have. When you raise the pin, run
+`lake update evidentc` and then `lake build EvidentcApi` in this directory first, to see what
+moved. Update it in the same
+pull request as a change in what the files here use; the build does not detect a use that the
+list lacks.
+
 The copied files are byte-identical to their sources, except for the statements of two lemmas in
 `Crc16/Kernel.lean` (`PROVENANCE.md`, "Pin of the `evidentc` library"). Their paths differ (each
 experiment's `Main.lean` and `Axioms.lean` moved under `Generate/` and `Axioms/`). The models depend on

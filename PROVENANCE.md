@@ -83,6 +83,8 @@ Measured on 2026-12-17 (Linux, 4 CPUs, 15 GiB of memory), by running every gener
 - The build prints 36 new deprecation warnings for `EvidentStd` names in `lean/` (34 in `Generate/IntegerPrng.lean`, 2 in `IntegerPrng/Contract.lean`); nothing in `lean/` turns warnings into errors. Renaming them would change the copied files and is not done here.
 - `bash lean/check.sh` passes. Run with every process under 8 GiB of resident memory (takakazu's `scripts/lean-mem.py 8388608 --vm-kib 67108864` at the pin; with its default 16 GiB of virtual memory, Lean 4.36 could not start its threads), the largest process used 1.85 GiB, and the run took 299 s after a first attempt had built some of the library's modules. `Evidentc.lean`, which the generators import, imports 107 modules at `6c33f2d` instead of 44.
 
+The names of the library that `lean/` uses are listed in `lean/EvidentcApi.lean`, and the build requires each of them; a pin raise that renames or removes one updates that list.
+
 Not checked here: the tests of the Rust workspace, the GPU embedding and `rakkan-eval --synthetic 100`; they do not read `lean/`, their inputs in `crates/rakkan-kernels` are unchanged, and they run in CI.
 
 ### Script adapted from takakazu
