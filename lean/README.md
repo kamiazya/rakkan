@@ -14,7 +14,10 @@ are copied from takakazu commit `d4100d6863233e17c46a83a9a8a409f09d2988c4`:
 
 `PayloadCrc.lean` and `Axioms/PayloadCrc.lean` are not copies. They are rakkan's own theorems
 about the copied CRC model, on which `rakkan_format::payload_crc` relies. No generator reads
-them.
+them. `PayloadCrc.crcRust_eval_crcMagicId` and `PayloadCrc.crcWgsl_eval_crcMagicId` state the
+same as the copied `Crc16.crcRust_eval` and `Crc16.crcWgsl_eval`, but their proofs do not use
+`bv_decide`: they, and `PayloadCrc.crcRust_payload`, use only Lean's three standard axioms. The
+copied theorems, which the comments of the generated files name, still trust `bv_decide`.
 
 The copied files are byte-identical to their sources, except for the statements of two lemmas in
 `Crc16/Kernel.lean` (`PROVENANCE.md`, "Pin of the `evidentc` library"). Their paths differ (each
