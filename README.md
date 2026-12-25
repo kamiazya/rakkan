@@ -1,6 +1,16 @@
 # rakkan
 
-An invisible watermark that carries a 32-bit ID in an image, with a detector that reads it back after crops, JPEG compression and, at the stronger levels, rotation and perspective, and that rarely finds a mark where there is none.
+An invisible watermark that carries a 32-bit ID in an image, with a detector that reads it back and that rarely finds a mark where there is none.
+
+What a mark survives depends on the level it is embedded at. **The default, `L`, does not survive JPEG or resizing**: at every JPEG quality measured, from 95 down to 50, the ID was lost in every test image.
+
+| Level | After these, most of the test images were still read | Visibility |
+|---|---|---|
+| `L` (default) | lossless storage (PNG, for example), crops | least visible |
+| `M` | also JPEG down to quality 50, but not resizing, unless the original size is restored | more visible |
+| `H` | also rotations up to ±10°, mild perspective, and downscales to 75 % and 50 % (less reliable if the 50 % downscale is then saved as JPEG) | most visible |
+
+A stronger level also has a higher estimated chance of a false detection. [Choose a level](docs/how-to-guides/choose-a-level.md) before you embed; it has the numbers and the limits.
 
 **Status: research preview.** The format, the API and the defaults may change in any release, and marks made by one preview are not promised to be readable by the next (see [docs/reference/formats.md](docs/reference/formats.md)). How often the detector returns `unknown` or a false detection is still being investigated; for some unassigned keys and kinds of content, false detections are already known to exceed the estimate. Using rakkan is not recommended until a release that is not marked as a preview. rakkan is a working name.
 
@@ -21,6 +31,17 @@ Some integer computations of the pattern (the PRNG, the chip words, the CRC and 
 
 ## Usage
 
+Add the crates from a checkout of this repository, with the path to it:
+
+```toml
+[dependencies]
+rakkan-format = { path = "../rakkan/crates/rakkan-format" }
+rakkan-embed = { path = "../rakkan/crates/rakkan-embed" }
+rakkan-detect = { path = "../rakkan/crates/rakkan-detect" }
+```
+
+This program embeds an ID at the default level and reads it back:
+
 ```rust
 use rakkan_detect::Decision;
 use rakkan_format::Key;
@@ -28,8 +49,8 @@ use rakkan_format::Key;
 // The key comes from a namespace (SHA-256, then xorshift32 chips).
 let key = Key::from_namespace("rakkan-poc").expect("the namespace gives a nonzero seed");
 
-// A 128 × 128 RGB image with a little noise. Detection needs some texture: in a perfectly
-// flat image every tile looks the same, and the result is `Decision::Unknown`.
+// A 128 × 128 RGB image with a little noise. Without a mark, a perfectly flat image has
+// nothing to decode, and the result is `Decision::Unknown` instead of `NotDetected`.
 let (width, height, channels) = (128, 128, 3);
 let mut state = 1u32;
 let mut pixels: Vec<u8> = (0..width * height * channels)
@@ -48,6 +69,8 @@ assert_eq!(found.decide(0.0), Decision::Detected(42));
 ```
 
 CI runs this example as a doctest of `rakkan-embed`.
+
+If the image will be saved as JPEG, embed and read at `M` instead, as in [this example](docs/how-to-guides/choose-a-level.md#embed-and-read-at-a-level), and [read the saved file back](docs/how-to-guides/choose-a-level.md#read-back-the-file-you-deliver) before you deliver it. If no ID comes back, see [when the mark is not read](docs/how-to-guides/choose-a-level.md#when-the-mark-is-not-read).
 
 ## Documentation
 
