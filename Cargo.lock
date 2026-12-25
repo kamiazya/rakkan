@@ -949,6 +949,7 @@ name = "rakkan-kernels"
 version = "0.0.0-preview"
 dependencies = [
  "naga",
+ "rakkan-kernels",
  "wesl",
  "wesl-core",
 ]
