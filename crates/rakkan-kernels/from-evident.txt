@@ -4,19 +4,17 @@
 # and checked byte for byte against it; their content at that point was byte-identical to the
 # generator output (see PROVENANCE.md). They are now the source of truth and may be edited
 # directly. Every other file of the crate is in hand-written.txt; tests/file_classification.rs
-# fails when a file of the crate is in neither list, in both, or listed but missing.
+# fails when a file of the crate is in neither list, in both, or listed but missing. Three of
+# the 15 generated files held only functions that nothing used and were removed with them.
 src/checksum/crc16_ccitt_false.rs
 src/checksum/crc16_ccitt_false/vectors.txt
 src/image/tile_pattern.rs
-src/image/tile_pattern/vectors.txt
 src/image/tile_pattern/vectors_masked.txt
 src/image/tile_pattern/vectors_pixel.txt
 src/random/chip_word.rs
 src/random/chip_word/vectors.txt
 src/random/xorshift32.rs
-src/random/xorshift32/host.rs
 src/random/xorshift32/vectors.txt
 src/shaders/checksum/crc16_ccitt_false.wesl
 src/shaders/image/tile_pattern.wesl
 src/shaders/random/chip_word.wesl
-src/shaders/random/xorshift32.wesl

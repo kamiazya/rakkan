@@ -92,8 +92,8 @@ fn every_file_is_generated_or_hand_written() {
     crate_files(root, root, &mut files);
     assert_eq!(
         generated.len(),
-        15,
-        "from-evident.txt lists the 15 files from Evident"
+        12,
+        "from-evident.txt lists the 12 files from Evident that are still in the crate"
     );
     let problems = classification_problems(&files, &generated, &hand_written);
     assert!(
