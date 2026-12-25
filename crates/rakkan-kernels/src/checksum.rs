@@ -1,5 +1,5 @@
-//! Checksums. Written by hand; the module is generated.
+//! Checksums. Written by hand; the module is from Evident.
 
-// Generated from the Lean model; checked by hash (lean/evident-kernels.sha256).
+// From Evident (from-evident.txt), now edited by hand; rustfmt keeps the generated layout.
 #[rustfmt::skip]
 pub mod crc16_ccitt_false;

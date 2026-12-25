@@ -1,8 +1,8 @@
-//! Random number generation. Written by hand; the modules are generated.
+//! Random number generation. Written by hand; the modules are from Evident.
 
-// Generated from the Lean model; checked by hash (lean/evident-kernels.sha256).
+// From Evident (from-evident.txt), now edited by hand; rustfmt keeps the generated layout.
 #[rustfmt::skip]
 pub mod chip_word;
-// Generated from the Lean model; checked by hash (lean/evident-kernels.sha256).
+// From Evident (from-evident.txt), now edited by hand; rustfmt keeps the generated layout.
 #[rustfmt::skip]
 pub mod xorshift32;
