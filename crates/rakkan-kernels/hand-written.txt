@@ -16,7 +16,6 @@ src/lib.rs
 src/random.rs
 src/random/chip_word/link_entry.wesl
 src/random/chip_word/tests.rs
-src/random/xorshift32/link_entry.wesl
 src/random/xorshift32/tests.rs
 src/test_support.rs
 tests/file_classification.rs

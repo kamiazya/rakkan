@@ -7,19 +7,18 @@
 //! API. Its items are `pub` so that those crates, the shaders and the tools of this workspace can
 //! use them; that accessibility promises no stability to users outside the workspace, and any item
 //! may change or move in any release. The API that rakkan offers is that of `rakkan-format`,
-//! `rakkan-embed` and `rakkan-detect` (still a research preview; see `README.md`). Some generated
-//! items have no caller outside this crate's own tests and shaders today (for example
-//! `xorshift32_next`, `random::xorshift32::host::gpu_seed_buffer` and `tile_pattern_word`); they
-//! are kept as generated, not removed, renamed or made private, until the generated items can be
-//! chosen from what the other crates use.
+//! `rakkan-embed` and `rakkan-detect` (still a research preview; see `README.md`). The crate
+//! keeps only the items that the other crates or their shaders use.
 //!
-//! Rust: one module per model: `random::xorshift32` (with `random::xorshift32::host`),
-//! `random::chip_word`, `image::tile_pattern` and `checksum::crc16_ccitt_false`.
+//! Rust: one module per model: `random::xorshift32`, `random::chip_word`, `image::tile_pattern`
+//! and `checksum::crc16_ccitt_false`.
 //!
-//! WESL, with the feature `shaders` (off by default; it needs Rust 1.97.1 or later): the same
-//! models as the WESL package `rakkan_kernels`, one module per model
-//! (`src/shaders/<domain>/<model>.wesl`). Add `shaders::PACKAGE` to the `wesl` compiler and
-//! import single items, as in `import rakkan_kernels::random::xorshift32::xorshift32_step;`.
+//! WESL, with the feature `shaders` (off by default; it needs Rust 1.97.1 or later): the
+//! functions that the shaders of `rakkan-embed` import, as the WESL package `rakkan_kernels`, one
+//! module per model (`src/shaders/<domain>/<model>.wesl`): `random::chip_word`,
+//! `image::tile_pattern` (only the word function) and `checksum::crc16_ccitt_false`. Add
+//! `shaders::PACKAGE` to the `wesl` compiler and import single items, as in
+//! `import rakkan_kernels::random::chip_word::xorshift32_chip_word;`.
 //!
 //! `shaders::PACKAGE` has the type `StaticPackage` of wesl-core 0.1.0, on which wesl 0.6
 //! depends, so a consumer needs `wesl` 0.6 (tested with 0.6.0). A wesl version that depends
@@ -27,10 +26,10 @@
 //!
 //! Tests (`cargo test`): for each model, `src/<domain>/<model>/tests.rs` compares the Rust
 //! functions with `vectors.txt`, test vectors printed by the model's Lean generator from its
-//! reference, and links an entry that imports every public function of the WESL module with
-//! `wesl` and validates the linked WGSL with `naga`. The vectors are finite samples of the
-//! inputs. The WESL functions are not run here; the GPU embedding of `rakkan-embed`
-//! (`crates/rakkan-embed/run.sh`, CI job `gpu`) runs the ones it imports.
+//! reference, and, for a model with a WESL module, links an entry that imports every public
+//! function of the module with `wesl` and validates the linked WGSL with `naga`. The vectors
+//! are finite samples of the inputs. The WESL functions are not run here; the GPU embedding of
+//! `rakkan-embed` (`crates/rakkan-embed/run.sh`, CI job `gpu`) runs them.
 
 pub mod random;
 
