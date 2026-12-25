@@ -2,8 +2,7 @@ name: ci
 
 # Build and tests (with the examples of the README and the docs), rustfmt and Clippy, the output of the default
 # against its reference digests, the GPU embedding against the CPU on Mesa lavapipe, the Lean
-# models in lean/ (proofs, axioms, and their generated files against crates/rakkan-kernels
-# and the hashes in lean/evident-kernels.sha256), the REUSE check, and the licenses, sources and advisories
+# models in lean/ (proofs and axioms), the REUSE check, and the licenses, sources and advisories
 # of the dependencies.
 # The job `ci` fails unless every other job succeeded; it is the required status check.
 # No path filter, so that the required check always reports.
@@ -168,11 +167,10 @@ jobs:
       - name: Compare the GPU embedding with the CPU
         run: bash crates/rakkan-embed/run.sh
 
-  # The proofs and axioms of the Lean models in lean/, and their generated files compared
-  # with the committed crates/rakkan-kernels and with lean/evident-kernels.sha256, the hashes
-  # of takakazu's evident-kernels files at the commit that lean/ pins (lean/check.sh).
+  # The proofs and axioms of the Lean models in lean/ (lean/check.sh). The files of
+  # crates/rakkan-kernels are maintained by hand and are not regenerated.
   lean:
-    name: lean (proofs, axioms, generated files)
+    name: lean (proofs, axioms)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -191,7 +189,7 @@ jobs:
           path: lean/.lake
           key: lake-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain', 'lean/lakefile.toml', 'lean/lake-manifest.json') }}
 
-      - name: Proofs, axioms and generated files
+      - name: Proofs and axioms
         run: bash lean/check.sh
 
   reuse:
