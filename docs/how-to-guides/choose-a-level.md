@@ -75,6 +75,7 @@ If it is not, see [when the mark is not read](#when-the-mark-is-not-read), and s
 |---|---|---|
 | `NotDetected` | The image was marked at `L`, then saved as JPEG or resized | The mark is lost. Embed again in the original: at `M` if the image will only be saved as JPEG, at `H` if it will be downscaled |
 | `NotDetected` | The reader uses another level or key | Use those of the embedding, or [read without knowing the level](read-without-knowing-the-level.md) |
+| `NotDetected` | The width and height passed to the reader are swapped or wrong, or, at `L`, the channels are in another order (BGR, for example) | Pass the width, the height and the number of channels of the decoded image, with the channels in the order red, green, blue, then alpha if there is one. If the buffer length does not match them, the reader panics instead |
 | `NotDetected` | The image was marked at `M` and downscaled | Resize it back to the original size if you know it, or [search the scale](read-downscaled-images.md), at 70 times the false-detection bound |
 | `NotDetected` | The image is too small | Compare it with the size table above. Embed again in a larger original; a stronger level can need a larger image, not a smaller one |
 | `NotDetected` | The image was processed beyond what its level survives | Embed again in the original, at a stronger level |
