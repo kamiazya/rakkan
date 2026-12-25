@@ -25,7 +25,7 @@ A detected mark shows that the image carries the pattern of a key and an ID, wit
 | `crates/rakkan-detect` | Detection: prefilters, phase search, error correction, scale search and lattice synchronization. It does not depend on `rakkan-embed`. |
 | `crates/rakkan-embed` | Embedding on the CPU, and a WESL compute shader compared byte for byte with it (feature `gpu`) |
 
-None is published to a registry yet. `rakkan-kernels` is the internal computation base of the other crates, not a supported public API: its items are `pub` so that the workspace can use them, not as a promise to other users, and may change in any release. The API that rakkan offers is that of `rakkan-format`, `rakkan-embed` and `rakkan-detect`, under the preview status above.
+None is published to a registry yet. The library crates were checked to build with Rust 1.85.0, which CI does not test (below 1.88 they need [`sha2` 0.11.0](crates/rakkan-embed/README.md)); the feature `gpu` needs Rust 1.97.1 or later. `rakkan-kernels` is the internal computation base of the other crates, not a supported public API: its items are `pub` so that the workspace can use them, not as a promise to other users, and may change in any release. The API that rakkan offers is that of `rakkan-format`, `rakkan-embed` and `rakkan-detect`, under the preview status above.
 
 Some integer computations of the pattern (the PRNG, the chip words, the CRC and the tile pattern of the default embedding) come from code generated with proofs by [Evident](https://github.com/kamiazya/takakazu), from Lean models copied into `lean/`; [PROVENANCE.md](PROVENANCE.md) says what is generated and what is hand-written, and how to regenerate it.
 

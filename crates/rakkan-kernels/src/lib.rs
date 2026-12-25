@@ -16,11 +16,12 @@
 //! Rust: one module per model: `random::xorshift32` (with `random::xorshift32::host`),
 //! `random::chip_word`, `image::tile_pattern` and `checksum::crc16_ccitt_false`.
 //!
-//! WESL: the same models as the WESL package `rakkan_kernels`, one module per model
-//! (`src/shaders/<domain>/<model>.wesl`). Add [`shaders::PACKAGE`] to the `wesl` compiler and
+//! WESL, with the feature `shaders` (off by default; it needs Rust 1.97.1 or later): the same
+//! models as the WESL package `rakkan_kernels`, one module per model
+//! (`src/shaders/<domain>/<model>.wesl`). Add `shaders::PACKAGE` to the `wesl` compiler and
 //! import single items, as in `import rakkan_kernels::random::xorshift32::xorshift32_step;`.
 //!
-//! [`shaders::PACKAGE`] has the type `StaticPackage` of wesl-core 0.1.0, on which wesl 0.6
+//! `shaders::PACKAGE` has the type `StaticPackage` of wesl-core 0.1.0, on which wesl 0.6
 //! depends, so a consumer needs `wesl` 0.6 (tested with 0.6.0). A wesl version that depends
 //! on another wesl-core does not accept it.
 //!
@@ -37,6 +38,7 @@ pub mod image;
 
 pub mod checksum;
 
+#[cfg(feature = "shaders")]
 wesl_core::wesl_pkg!(
     /// The WESL package `rakkan_kernels`, built from `src/shaders` by the build script.
     pub shaders,

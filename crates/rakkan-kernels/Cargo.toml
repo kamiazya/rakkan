@@ -11,14 +11,26 @@ description = "Kernels of the rakkan PoC watermark generated from Lean models, a
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-# The MSRV of the wesl and wesl-core crates.
-rust-version = "1.97.1"
+# Without features: the oldest version checked to build this crate with rakkan-format,
+# rakkan-embed and rakkan-detect (with sha2 0.11.0; sha2 0.11.3 needs 1.88). The feature
+# `shaders` needs 1.97.1, which the wesl and wesl-core crates declare themselves, so that
+# Cargo names them when the compiler is older.
+rust-version = "1.85"
+
+[features]
+# The WESL package `rakkan_kernels::shaders` and the WESL compiler that builds it. Off by
+# default: the Rust modules, all that a CPU-only user needs, do not use them.
+shaders = ["dep:wesl", "dep:wesl-core"]
 
 [dependencies]
 # The types of the WESL package (StaticPackage), the version that wesl 0.6.0 uses.
-wesl-core = "=0.1.0"
+wesl-core = { version = "=0.1.0", optional = true }
 
 [dev-dependencies]
+# This crate itself, to turn on `shaders` whenever its tests are built, without a command-line
+# flag. The WESL tests are not behind `cfg(feature)`: without the feature they fail to compile
+# instead of being skipped. Dev-dependencies do not reach the crates that depend on this one.
+rakkan-kernels = { path = ".", features = ["shaders"] }
 # The tests link each WESL module with wesl and validate the result with naga; naga is the
 # version that wgpu 30.0.2 (rakkan-embed, feature gpu) uses.
 wesl = "=0.6.0"
@@ -26,4 +38,4 @@ naga = { version = "=30.0.2", features = ["wgsl-in"] }
 
 [build-dependencies]
 # Packages src/shaders in build.rs.
-wesl = { version = "=0.6.0", features = ["package"] }
+wesl = { version = "=0.6.0", features = ["package"], optional = true }

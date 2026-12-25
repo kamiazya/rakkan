@@ -7,13 +7,14 @@ edition.workspace = true
 publish = false
 
 [features]
-# The GPU comparison program rakkan-gpu and its dependencies, kept out of the library.
-gpu = ["dep:wesl", "dep:wgpu", "dep:pollster"]
+# The GPU comparison program rakkan-gpu and its dependencies, kept out of the library. Needs
+# Rust 1.97.1 or later (wesl).
+gpu = ["dep:wesl", "dep:wgpu", "dep:pollster", "rakkan-kernels/shaders"]
 
 [dependencies]
 rakkan-format = { path = "../rakkan-format" }
 # The generated pixel function of the embedding (`image::tile_pattern`); the GPU program
-# also links its WESL package.
+# also links its WESL package (feature `shaders`).
 rakkan-kernels.workspace = true
 # Links shaders/embed.wesl with the WESL package rakkan_kernels (the version that the
 # package's wesl-core 0.1.0 belongs to).

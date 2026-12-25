@@ -27,7 +27,11 @@ The key, the packet and the pattern come from `rakkan-format`. Detection is in
   default packet code (parity), the default level against `embed`, the masked embedding, the
   plain packet code and the values of the generated CRC, then checks that seven broken copies
   of the shaders fail. It builds `rakkan-gpu` with the feature `gpu`, which adds wgpu, wesl
-  and pollster; the library does not need them. Requirements are listed at the top of `run.sh`.
+  and pollster and needs Rust 1.97.1 or later. Requirements are listed at the top of `run.sh`.
+- The library depends on none of these. It was checked to build with Rust 1.85.0; CI tests only
+  the version in `rust-toolchain.toml`. Below Rust 1.88 it needs `sha2` 0.11.0
+  (`cargo update sha2 --precise 0.11.0`), which a Cargo older than 1.88 selects by itself when it
+  first resolves a new project of edition 2024.
 
 ## License
 
