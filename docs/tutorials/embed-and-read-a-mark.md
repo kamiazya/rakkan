@@ -42,7 +42,7 @@ let mut pixels: Vec<u8> = (0..width * height * channels)
     .collect();
 ```
 
-The noise matters. In a perfectly flat image every tile looks the same, nothing can be decoded, and the detector answers `Decision::Unknown`.
+The noise matters in step 6. In a perfectly flat image without a mark nothing can be decoded, and the detector answers `Decision::Unknown` instead of `NotDetected`.
 
 ## 4. Embed the ID
 
