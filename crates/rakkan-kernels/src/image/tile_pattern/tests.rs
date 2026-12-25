@@ -1,7 +1,7 @@
 //! Tests of the model `image/tile_pattern` against test vectors computed from its Lean
 //! reference. Written by hand, adapted from takakazu's evident-kernels crate.
 //!
-//! `vectors.txt` is `lake exe gen-tile-pattern vectors` in lean/: one
+//! `vectors.txt` was printed by `lake exe gen-tile-pattern vectors` in the former lean/ directory: one
 //! line `g0 g1 w channels width scale amp word result` (decimal) per input, where result is
 //! the value of TilePattern.program, which the generator requires to equal
 //! TilePattern.reference, evaluated by compiled Lean. `vectors_masked.txt` is `lake exe

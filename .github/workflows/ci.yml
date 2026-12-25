@@ -1,8 +1,7 @@
 name: ci
 
 # Build and tests (with the examples of the README and the docs), rustfmt and Clippy, the output of the default
-# against its reference digests, the GPU embedding against the CPU on Mesa lavapipe, the Lean
-# models in lean/ (proofs and axioms), the REUSE check, and the licenses, sources and advisories
+# against its reference digests, the GPU embedding against the CPU on Mesa lavapipe, the REUSE check, and the licenses, sources and advisories
 # of the dependencies.
 # The job `ci` fails unless every other job succeeded; it is the required status check.
 # No path filter, so that the required check always reports.
@@ -23,8 +22,6 @@ env:
   RUST_TOOLCHAIN: 1.100.1
   CARGO_DENY_VERSION: 0.22.2
   REUSE_VERSION: 6.3.0
-  # The elan installer at a pinned commit; it installs the toolchain of lean/lean-toolchain.
-  ELAN_INIT: https://raw.githubusercontent.com/leanprover/elan/36ddaff586712bd1b667caf5ee2a55137eb5a89a/elan-init.sh
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -167,31 +164,6 @@ jobs:
       - name: Compare the GPU embedding with the CPU
         run: bash crates/rakkan-embed/run.sh
 
-  # The proofs and axioms of the Lean models in lean/ (lean/check.sh). The files of
-  # crates/rakkan-kernels are maintained by hand and are not regenerated.
-  lean:
-    name: lean (proofs, axioms)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install elan
-        run: |
-          curl -sSfL "$ELAN_INIT" | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-
-      - name: Cache lean/.lake
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: lean/.lake
-          key: lake-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain', 'lean/lakefile.toml', 'lean/lake-manifest.json') }}
-
-      - name: Proofs and axioms
-        run: bash lean/check.sh
-
   reuse:
     name: REUSE
     runs-on: ubuntu-24.04
@@ -248,7 +220,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [test, lint, default-output, gpu, lean, reuse, deny]
+    needs: [test, lint, default-output, gpu, reuse, deny]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -20,7 +20,7 @@ A detected mark shows that the image carries the pattern of a key and an ID, wit
 
 | Crate | Contents |
 |---|---|
-| `crates/rakkan-kernels` | The integer kernels generated with proofs from the Lean models in `lean/` (xorshift32, the chip words, the CRC, the tile pattern), as Rust modules and as a WESL package |
+| `crates/rakkan-kernels` | The integer kernels (xorshift32, the chip words, the CRC, the tile pattern), first generated with proofs by Evident from Lean models and now maintained by hand, as Rust modules and as a WESL package |
 | `crates/rakkan-format` | Key, seed, packet, CRC, the packet codes, and the pattern's signs and positions |
 | `crates/rakkan-detect` | Detection: prefilters, phase search, error correction, scale search and lattice synchronization. It does not depend on `rakkan-embed`. |
 | `crates/rakkan-embed` | Embedding on the CPU, and a WESL compute shader compared byte for byte with it (feature `gpu`) |
