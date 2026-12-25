@@ -1,7 +1,7 @@
 //! Tests of the model `random/chip_word` against test vectors computed from its Lean
 //! reference. Written by hand, adapted from takakazu's evident-kernels crate.
 //!
-//! `vectors.txt` is `lake exe gen-chip-word vectors` in lean/: one
+//! `vectors.txt` was printed by `lake exe gen-chip-word vectors` in the former lean/ directory: one
 //! line `seed chip state32` (decimal) per seed, from ChipWord.chips and ChipWord.state32
 //! evaluated by compiled Lean.
 //! `link_entry.wesl` imports every public function of the WESL module.

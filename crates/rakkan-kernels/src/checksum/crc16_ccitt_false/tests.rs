@@ -1,7 +1,7 @@
 //! Tests of the model `checksum/crc16_ccitt_false` against test vectors computed from its Lean
 //! reference. Written by hand, adapted from takakazu's evident-kernels crate.
 //!
-//! `vectors.txt` is `lake exe gen-crc16 vectors` in lean/: one
+//! `vectors.txt` was printed by `lake exe gen-crc16 vectors` in the former lean/ directory: one
 //! line `magic id crc` (decimal) per input, from Crc16.crcMagicId evaluated by compiled
 //! Lean.
 //! `link_entry.wesl` imports every public function of the WESL module.

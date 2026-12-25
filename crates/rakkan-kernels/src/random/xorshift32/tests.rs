@@ -1,7 +1,7 @@
 //! Tests of the model `random/xorshift32` against test vectors computed from its Lean
 //! reference. Written by hand, adapted from takakazu's evident-kernels crate.
 //!
-//! `vectors.txt` is `lake exe gen-integer-prng oracle 20240601 1024` in lean/: after the `#`
+//! `vectors.txt` was printed by `lake exe gen-integer-prng oracle 20240601 1024` in the former lean/ directory: after the `#`
 //! header, one line `input expected` (hex) per input, 64 boundary inputs and 1024 splitmix64
 //! inputs from seed 20240601, where expected is IntegerPrng.step input evaluated by compiled
 //! Lean.
