@@ -16,3 +16,19 @@ sha2 = "0.11"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 # JPEG encoding: unlike image's encoder, it lets the chroma subsampling be chosen.
 jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# CodSpeed's build of divan; under plain `cargo bench` it measures wall time like divan.
+divan = { package = "codspeed-divan-compat", version = "6.2.0" }
+
+[[bench]]
+name = "watermark"
+harness = false
+
+[[bench]]
+name = "watermark_full"
+harness = false
+
+[lints.rust]
+# Set by cargo-codspeed when it builds the benchmarks.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(codspeed)"] }
