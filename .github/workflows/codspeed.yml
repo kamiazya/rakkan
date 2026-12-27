@@ -1,0 +1,114 @@
+name: codspeed
+
+# Benchmarks of crates/rakkan-eval on CodSpeed: instruction counts (simulation mode) on every
+# push to main, which builds the history, and on every pull request, which gets a report.
+# Not a required check: the variance on this repository is not known yet.
+# The detection at 1080 × 2400 and the memory profile run weekly, since a pass of the former
+# takes about 25 s of wall time natively.
+# CodSpeed authenticates the upload with OIDC, so no token is stored in the repository.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Same as ci.yml.
+  RUST_TOOLCHAIN: 1.100.1
+  CARGO_CODSPEED_VERSION: 6.2.0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  simulation:
+    name: simulation
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # the OIDC token of the upload to CodSpeed
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-codspeed@${{ env.CARGO_CODSPEED_VERSION }}
+
+      - name: Build
+        run: cargo codspeed build -m simulation -p rakkan-eval --bench watermark --locked
+
+      - uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
+        with:
+          mode: simulation
+          run: cargo codspeed run -m simulation -p rakkan-eval
+
+  simulation-full:
+    name: simulation at 1080 × 2400
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # the OIDC token of the upload to CodSpeed
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-codspeed@${{ env.CARGO_CODSPEED_VERSION }}
+
+      - name: Build
+        run: cargo codspeed build -m simulation -p rakkan-eval --bench watermark_full --locked
+
+      - uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
+        with:
+          mode: simulation
+          run: cargo codspeed run -m simulation -p rakkan-eval
+
+  memory:
+    name: memory
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # the OIDC token of the upload to CodSpeed
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-codspeed@${{ env.CARGO_CODSPEED_VERSION }}
+
+      - name: Build
+        run: cargo codspeed build -m memory -p rakkan-eval --bench watermark --locked
+
+      - uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
+        with:
+          mode: memory
+          run: cargo codspeed run -m memory -p rakkan-eval

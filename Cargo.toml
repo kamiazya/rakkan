@@ -20,3 +20,10 @@ rakkan-kernels = { path = "crates/rakkan-kernels" }
 
 [profile.test]
 opt-level = 2
+
+# Benchmarks (cargo bench and cargo-codspeed) are built the way an application ships these
+# crates: with link-time optimization and one codegen unit, so that calls across crates are
+# inlined as they are in a release build.
+[profile.bench]
+lto = "thin"
+codegen-units = 1
