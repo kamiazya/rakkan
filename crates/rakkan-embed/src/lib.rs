@@ -24,7 +24,7 @@ pub mod docs_doctests {
 }
 
 use rakkan_format::{
-    pattern_words, position, signs, signs_coded, Channel, Code, Key, Level, Pattern,
+    pattern_words, position, signs, signs_coded, Channel, Code, InputError, Key, Level, Pattern,
 };
 use rakkan_kernels::image::tile_pattern::tile_pattern_masked_pixel;
 
@@ -382,12 +382,109 @@ pub fn embed_channels(
         width.checked_mul(height),
         "one weight triple per pixel"
     );
+    let weight = |i: usize| weights[i];
+    add_weighted(
+        key, id, code, gain, weight, chip, pixels, width, height, channels,
+    );
+}
+
+/// [`embed_channels`] with the same weights at every pixel, without a weight buffer: the whole
+/// image is marked at one strength, which can be a fraction of a level. The function allocates
+/// nothing.
+///
+/// `gain` is the strength in 256ths of a level: 256 is one level, 384 one and a half. Each
+/// pixel gets `⌊(256 · gain + dither(x, y)) / 65536⌋ · s_k` levels, at most 255, in blue or,
+/// with [`Channel::Luma`], in R, G and B, clamped to `[0, 255]`; the other channels are not
+/// touched. The bytes are those of [`embed_channels`] with the weights `(0, 0, 256)` or
+/// `(256, 256, 256)`, and at `gain = 256 · A` those of [`embed_coded`] at amplitude `A`.
+///
+/// To embed at a level's pattern with another strength, pass [`Level::code`] and
+/// [`Level::pattern`], and look for the mark with the detector of that level. A weaker mark is
+/// lost more easily: the measurements of a level hold for its own amplitude,
+/// [`Level::amplitude`], not for other gains.
+///
+/// ```
+/// use rakkan_format::{Key, Level};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let (width, height) = (64, 64);
+/// let mut rgba = vec![128; width * height * 4];
+/// let (code, pattern) = (Level::M.code(), Level::M.pattern());
+/// // One and a half levels.
+/// rakkan_embed::embed_uniform(&Key::poc(), 42, code, 384, pattern, &mut rgba, width, height, 4)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// Fails, without changing `pixels`, if `channels < 3`, if the chip size is 0, or if `pixels`
+/// does not hold `width * height * channels` bytes.
+#[allow(clippy::too_many_arguments)]
+pub fn embed_uniform(
+    key: &Key,
+    id: u32,
+    code: Code,
+    gain: u32,
+    pattern: Pattern,
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) -> Result<(), InputError> {
+    if channels < 3 {
+        return Err(InputError::NoBlueChannel);
+    }
+    if pattern.chip == 0 {
+        return Err(InputError::ZeroChip);
+    }
+    let expected = width
+        .checked_mul(height)
+        .and_then(|n| n.checked_mul(channels));
+    if expected != Some(pixels.len()) {
+        return Err(InputError::BufferSize);
+    }
+    let weights = match pattern.channel {
+        Channel::Blue => [0, 0, 256],
+        Channel::Luma => [256; 3],
+    };
+    let weight = |_| weights;
+    add_weighted(
+        key,
+        id,
+        code,
+        gain,
+        weight,
+        pattern.chip,
+        pixels,
+        width,
+        height,
+        channels,
+    );
+    Ok(())
+}
+
+/// The loop of [`embed_channels`] and [`embed_uniform`]; `weight(i)` is the weight of pixel
+/// `i`. The callers check the arguments.
+#[allow(clippy::too_many_arguments)]
+fn add_weighted(
+    key: &Key,
+    id: u32,
+    code: Code,
+    gain: u32,
+    weight: impl Fn(usize) -> [u32; 3],
+    chip: usize,
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) {
     let s = signs_coded(key, id, code);
     for y in 0..height {
         for x in 0..width {
             let sk = s[position(x, y, chip)] as i64;
             let d = dither(x, y) as u64;
-            for (c, &wc) in weights[y * width + x].iter().enumerate() {
+            for (c, &wc) in weight(y * width + x).iter().enumerate() {
                 let a = ((gain as u64 * wc as u64 + d) >> 16).min(255) as i64;
                 let i = (y * width + x) * channels + c;
                 pixels[i] = (pixels[i] as i64 + sk * a).clamp(0, 255) as u8;

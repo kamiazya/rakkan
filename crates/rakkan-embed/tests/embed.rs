@@ -3,10 +3,12 @@
 
 use core::num::NonZeroU32;
 use rakkan_embed::{
-    dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, embed_with,
+    dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, embed_uniform, embed_with,
     local_variance, masked_amplitude, texture_amplitudes, Masking,
 };
-use rakkan_format::{pattern_words, position, signs_coded, Channel, Code, Key, Pattern, TILE};
+use rakkan_format::{
+    pattern_words, position, signs_coded, Channel, Code, InputError, Key, Pattern, TILE,
+};
 use rakkan_kernels::image::tile_pattern::tile_pattern_masked_word;
 
 /// SplitMix64, used only to draw test cases (independent of the code under test).
@@ -718,4 +720,114 @@ fn channel_weights_give_blue_and_luma_embeddings() {
             }
         }
     }
+}
+
+/// The image of [`embed_uniform`] by its formula, from the signs and the positions of
+/// `rakkan-format` and the rounding threshold.
+#[allow(clippy::too_many_arguments)]
+fn uniform_reference(
+    key: &Key,
+    id: u32,
+    code: Code,
+    gain: u32,
+    pattern: Pattern,
+    before: &[u8],
+    width: usize,
+    channels: usize,
+) -> Vec<u8> {
+    let s = signs_coded(key, id, code);
+    let mut out = before.to_vec();
+    for (i, v) in out.iter_mut().enumerate() {
+        let (pixel, c) = (i / channels, i % channels);
+        let (x, y) = (pixel % width, pixel / width);
+        let marked = match pattern.channel {
+            Channel::Blue => c == 2,
+            Channel::Luma => c < 3,
+        };
+        if marked {
+            let a = ((256 * u128::from(gain) + u128::from(dither(x, y))) / 65_536).min(255);
+            let d = i32::from(s[position(x, y, pattern.chip)]) * a as i32;
+            *v = (i32::from(*v) + d).clamp(0, 255) as u8;
+        }
+    }
+    out
+}
+
+/// [`embed_uniform`] gives the bytes of its formula and those of [`embed_channels`] with the
+/// same weights everywhere, at whole and fractional levels up to the largest gain, for every
+/// code, channel and channel count, on images whose sides are and are not multiples of a tile.
+#[test]
+fn uniform_gain_equals_equal_weights() {
+    let mut rng = Rng(0x5eed_c011);
+    let gains = [0, 1, 128, 255, 256, 257, 384, 512, 1024, 65_535, u32::MAX];
+    for (w, h) in [(1, 1), (37, 23), (64, 32)] {
+        for channels in [3, 4, 5] {
+            for (channel, weights) in [
+                (Channel::Blue, [0, 0, 256]),
+                (Channel::Luma, [256, 256, 256]),
+            ] {
+                for chip in [1, 3, 4] {
+                    for code in [Code::Plain, Code::Parity] {
+                        for gain in gains {
+                            let key =
+                                Key::from_seed(NonZeroU32::new(rng.next() as u32 | 1).unwrap());
+                            let id = rng.next() as u32;
+                            let img: Vec<u8> =
+                                (0..w * h * channels).map(|_| rng.next() as u8).collect();
+                            let pattern = Pattern { chip, channel };
+                            let mut got = img.clone();
+                            embed_uniform(&key, id, code, gain, pattern, &mut got, w, h, channels)
+                                .unwrap();
+                            let mut by_weights = img.clone();
+                            embed_channels(
+                                &key,
+                                id,
+                                code,
+                                gain,
+                                &vec![weights; w * h],
+                                chip,
+                                &mut by_weights,
+                                w,
+                                h,
+                                channels,
+                            );
+                            let case = format!(
+                                "{w} x {h} x {channels}, {} chip {chip} {code:?} gain {gain}",
+                                channel.name()
+                            );
+                            assert_eq!(got, by_weights, "{case}");
+                            let want =
+                                uniform_reference(&key, id, code, gain, pattern, &img, w, channels);
+                            assert_eq!(got, want, "{case}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A rejected call says why and leaves the pixels as they were; an image without pixels is
+/// accepted.
+#[test]
+fn uniform_gain_rejects_what_it_cannot_mark() {
+    let key = Key::poc();
+    let run = |chip, pixels: &mut [u8], w, h, channels| {
+        let pattern = Pattern {
+            chip,
+            channel: Channel::Luma,
+        };
+        embed_uniform(&key, 1, Code::Parity, 512, pattern, pixels, w, h, channels)
+    };
+    let before = [100u8; 48];
+    let mut px = before;
+    assert_eq!(run(1, &mut px, 8, 3, 2), Err(InputError::NoBlueChannel));
+    assert_eq!(run(0, &mut px, 4, 4, 3), Err(InputError::ZeroChip));
+    for (w, h) in [(4, 3), (4, 5), (0, 4), (usize::MAX, 2)] {
+        assert_eq!(run(1, &mut px, w, h, 3), Err(InputError::BufferSize));
+    }
+    assert_eq!(px, before);
+    assert_eq!(run(1, &mut [], 0, 4, 3), Ok(()));
+    assert_eq!(run(1, &mut px, 4, 4, 3), Ok(()));
+    assert_ne!(px, before);
 }
