@@ -21,6 +21,31 @@ pub const TILE: usize = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ZeroSeed;
 
+/// An argument that does not describe an image or a pattern that can be marked. The messages
+/// are those of the functions that panic on the same arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InputError {
+    /// Fewer than 3 channels per pixel.
+    NoBlueChannel,
+    /// A chip size of 0.
+    ZeroChip,
+    /// The buffer does not hold `width * height * channels` bytes.
+    BufferSize,
+}
+
+impl std::fmt::Display for InputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            InputError::NoBlueChannel => "the image needs a blue channel",
+            InputError::ZeroChip => "the chip size must be at least 1",
+            InputError::BufferSize => "buffer size does not match the image",
+        })
+    }
+}
+
+impl std::error::Error for InputError {}
+
 /// A watermark key: the seed and the 64 chip bits it determines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Key {
