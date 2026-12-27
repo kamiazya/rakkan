@@ -5,6 +5,10 @@
 //! rather than timed. Comparing three sizes is what catches an extra allocation that grows
 //! with the image (O(n)): a constant one shows the same peak at every size.
 //!
+//! What is counted is the optimized test build (`[profile.test]` in the root `Cargo.toml`): an
+//! allocation whose memory is never used can be removed by the compiler and is then not seen.
+//! Such an allocation costs nothing in that build either.
+//!
 //! The counters are global, so this file holds a single test: two tests in one binary would
 //! run on two threads and count each other's allocations.
 
@@ -72,7 +76,7 @@ const NONE: Use = Use {
 };
 
 #[test]
-fn embedding_uses_no_heap_beyond_the_image() {
+fn heap_use_of_the_embedding_is_pinned_at_three_sizes() {
     let key = Key::poc();
     for (w, h) in SIZES {
         let mut px = vec![128u8; w * h * RGBA];
