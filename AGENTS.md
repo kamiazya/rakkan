@@ -13,6 +13,9 @@
   - Implementations and bindings may differ in form, but not in meaning, precision or failure conditions. Check them with shared inputs and expected values, including boundaries, absences and failures.
   - Avoid needless copies and allocations, and measure when performance is the reason for a design.
   - Improve existing APIs step by step. Do not break callers for style alone.
+- Keep the colour computations that define the mark or the detector here, as they are: the integer BT.601 luma of `Channel::plane`, and the amounts added to the channels. Another formula, or the same one in floating point, reads a different plane and changes the format.
+  - Do not add a dependency on Koukan for them. If something outside the format needs a general colour computation (a colour space, a colour difference), look at its `koukan-color` crate first, and discuss the dependency before adding it.
+  - When you write or keep a colour computation of your own, say why next to it (format compatibility, rounding, a measured cost).
 - Every file is AGPL-3.0-only unless `REUSE.toml` says otherwise. Do not add third-party material without its source and license next to it (`CONTRIBUTING.md`).
 - The README example is run as a doctest of `rakkan-embed`. Keep it a real, complete program.
 - Never put links to AI assistant sessions (for example `claude.ai/code/session_...` or a `Claude-Session:` trailer) in commit messages, pull requests, issues or files. They point to private conversations. Run `git config core.hooksPath .githooks` once per clone; the commit-msg hook strips such lines, and CI rejects pull requests that contain them.
