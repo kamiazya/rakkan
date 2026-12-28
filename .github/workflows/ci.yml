@@ -183,14 +183,12 @@ jobs:
       - name: reuse lint
         run: pipx run --spec "reuse==$REUSE_VERSION" reuse lint
 
+  # The four checks are steps of one job: each takes seconds, and four jobs each spent most of their minute on the checkout
+  # and the toolchain. Each step runs even if one before it failed, so every check reports.
   deny:
-    name: dependencies (${{ matrix.check }})
+    name: dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [licenses, sources, bans, advisories]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,12 +215,23 @@ jobs:
           fi
           echo "$HOME/.local/cargo-deny/bin" >> "$GITHUB_PATH"
 
-      - name: cargo deny check ${{ matrix.check }}
-        env:
-          CHECK: ${{ matrix.check }}
-        run: |
-          cargo deny --version
-          cargo deny --locked check "$CHECK"
+      - run: cargo deny --version
+
+      - name: cargo deny check licenses
+        if: ${{ !cancelled() }}
+        run: cargo deny --locked check licenses
+
+      - name: cargo deny check sources
+        if: ${{ !cancelled() }}
+        run: cargo deny --locked check sources
+
+      - name: cargo deny check bans
+        if: ${{ !cancelled() }}
+        run: cargo deny --locked check bans
+
+      - name: cargo deny check advisories
+        if: ${{ !cancelled() }}
+        run: cargo deny --locked check advisories
 
   ci:
     name: ci
