@@ -12,6 +12,8 @@ cargo test --workspace --locked
 
 This includes the doctests: the example in the root README and every complete Rust example under `docs/`, which `crates/rakkan-embed/src/lib.rs` includes. Fragments of a longer example are marked `ignore`.
 
+CI also runs Clippy on each crate alone, without features and with each feature alone (`cargo hack clippy --workspace --each-feature --locked -- -D warnings`), as a crate that depends on it builds it. On a pull request it compares the crates with the base (`.github/scripts/compat.py`): a removed crate, feature or default feature, or a crate made `publish = false`, fails the check unless `public-crates.txt` has a `removed` line that says why. The api-diff report (not required) lists the public items that the base has without features and the head lacks: an item moved behind a new feature is one of them.
+
 ## The GPU embedding
 
 The WESL compute shaders of `rakkan-embed` (feature `gpu`) are compared byte for byte with the CPU embedding on Mesa lavapipe, a Vulkan driver that runs on the CPU:
