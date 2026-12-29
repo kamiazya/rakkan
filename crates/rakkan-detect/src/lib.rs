@@ -333,6 +333,10 @@ pub fn prefilter(
         width.checked_mul(height),
         "buffer size does not match the image"
     );
+    if plane.is_empty() {
+        // One side can still be of any length, and the work below grows with each side.
+        return Vec::new();
+    }
     if filter == Prefilter::None {
         return plane.iter().map(|&b| b as f64).collect();
     }
