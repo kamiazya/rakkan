@@ -51,11 +51,15 @@ fn peak(f: impl FnOnce()) -> usize {
     PEAK.load(Relaxed) - base
 }
 
-/// The plane that is read (1 byte per pixel), the two integral images of the prefilter
-/// (8 bytes per entry, one more row and column than the image) and the filtered plane
-/// (8 bytes per pixel).
-fn prefilter_peak(w: usize, h: usize) -> usize {
-    w * h + 2 * 8 * (w + 1) * (h + 1) + 8 * w * h
+/// The plane that is read (1 byte per pixel), the filtered plane (8 bytes per pixel) and the
+/// larger of what is held beside them: the sums of the filter (16 bytes per column), or the
+/// sums of the chip blocks (8 bytes per block, none for a chip of one pixel).
+fn detection_peak(level: Level, w: usize, h: usize) -> usize {
+    let blocks = match level.pattern().chip {
+        1 => 0,
+        chip => (w / chip) * (h / chip),
+    };
+    9 * w * h + (16 * w).max(8 * blocks)
 }
 
 /// Bytes of a fixed xorshift sequence.
@@ -103,7 +107,11 @@ fn peak_heap_of_the_detection_is_pinned_at_three_sizes() {
             for level in [Level::L, Level::M] {
                 let det = LevelDetector::new(level);
                 let used = peak(|| drop(det.detect(&key, &px, w, h, RGBA)));
-                assert_eq!(used, prefilter_peak(w, h), "{level:?} {content} {w}x{h}");
+                assert_eq!(
+                    used,
+                    detection_peak(level, w, h),
+                    "{level:?} {content} {w}x{h}"
+                );
             }
             let det = LevelDetector::new(Level::H);
             let used = peak(|| drop(det.detect(&key, &px, w, h, RGBA)));
@@ -118,7 +126,7 @@ fn peak_heap_of_the_detection_is_pinned_at_three_sizes() {
     let mut found = None;
     let used = peak(|| found = Some(det.detect(&key, &px, w, h, RGBA).0.decide(0.0)));
     assert_eq!(found, Some(Decision::Detected(7)), "the map must be found");
-    assert!(used <= 137_000_000, "H at half size: {used} bytes");
+    assert!(used <= 53_000_000, "H at half size: {used} bytes");
 
     // The windows of the homography, half of this side, just miss a transform of 1024.
     let (w, h) = (1540, 1540);

@@ -203,9 +203,9 @@ pub fn syndrome(bits: u64, code: Code) -> u32 {
 /// `sums` is a `width × height` grid of chip-block sums (each the sum of `chip²` pixels),
 /// and `(dx, dy)` is the tile phase on that grid, in chips. A residual is the block mean
 /// minus the tile mean; for `chip = 1` this is the pixel value minus the tile mean.
-fn decode_phase(
+fn decode_phase<T: Copy + Into<f64>>(
     key: &Key,
-    sums: &[f64],
+    sums: &[T],
     width: usize,
     height: usize,
     dx: usize,
@@ -229,7 +229,7 @@ fn decode_phase(
             for v in 0..TILE {
                 let row = (y0 + v) * width + x0;
                 for u in 0..TILE {
-                    let b = sums[row + u];
+                    let b: f64 = sums[row + u].into();
                     tile[u + TILE * v] = b / block;
                     total += b;
                 }
@@ -336,35 +336,50 @@ pub fn prefilter(
     if filter == Prefilter::None {
         return plane.iter().map(|&b| b as f64).collect();
     }
-    // Integral images of the values and their squares. Every entry is an integer below
-    // 2^53, so both are exact.
-    let stride = width + 1;
-    let mut s1 = vec![0f64; stride * (height + 1)];
-    let mut s2 = vec![0f64; stride * (height + 1)];
-    for y in 0..height {
-        let (mut r1, mut r2) = (0f64, 0f64);
-        for x in 0..width {
-            let b = plane[y * width + x] as f64;
-            r1 += b;
-            r2 += b * b;
-            s1[(y + 1) * stride + x + 1] = s1[y * stride + x + 1] + r1;
-            s2[(y + 1) * stride + x + 1] = s2[y * stride + x + 1] + r2;
-        }
-    }
-    let box_sum = |s: &[f64], x0: usize, y0: usize, x1: usize, y1: usize| {
-        s[y1 * stride + x1] - s[y0 * stride + x1] - s[y1 * stride + x0] + s[y0 * stride + x0]
-    };
+    // The sums of the values and of their squares over the window, one pair per column. They
+    // are integers, so moving the window by a row or a column is exact, and a window of fewer
+    // than 2^37 pixels keeps them below 2^53, where the conversion to `f64` is exact too.
     let half = 4 * chip;
+    let mut columns = vec![(0u64, 0u64); width];
     let mut out = Vec::with_capacity(width * height);
     for y in 0..height {
         let (y0, y1) = (y.saturating_sub(half), (y + half).min(height));
+        let entering = if y == 0 {
+            0..y1
+        } else {
+            (y - 1 + half).min(height)..y1
+        };
+        for row in entering {
+            for (c, &b) in columns.iter_mut().zip(&plane[row * width..]) {
+                let b = b as u64;
+                *c = (c.0 + b, c.1 + b * b);
+            }
+        }
+        if y0 > 0 {
+            for (c, &b) in columns.iter_mut().zip(&plane[(y0 - 1) * width..]) {
+                let b = b as u64;
+                *c = (c.0 - b, c.1 - b * b);
+            }
+        }
+        let (mut s1, mut s2) = (0u64, 0u64);
+        for c in &columns[..(half - 1).min(width)] {
+            (s1, s2) = (s1 + c.0, s2 + c.1);
+        }
         for x in 0..width {
             let (x0, x1) = (x.saturating_sub(half), (x + half).min(width));
+            if x + half <= width {
+                let c = columns[x1 - 1];
+                (s1, s2) = (s1 + c.0, s2 + c.1);
+            }
+            if x0 > 0 {
+                let c = columns[x0 - 1];
+                (s1, s2) = (s1 - c.0, s2 - c.1);
+            }
             let n = ((x1 - x0) * (y1 - y0)) as f64;
-            let mean = box_sum(&s1, x0, y0, x1, y1) / n;
+            let mean = s1 as f64 / n;
             let r = plane[y * width + x] as f64 - mean;
             out.push(match filter {
-                Prefilter::Wiener => r / (box_sum(&s2, x0, y0, x1, y1) / n - mean * mean).max(1.0),
+                Prefilter::Wiener => r / (s2 as f64 / n - mean * mean).max(1.0),
                 _ => r,
             });
         }
@@ -553,6 +568,11 @@ fn detect_values<T: Copy + Into<f64>>(
         "buffer size does not match the image"
     );
     let mut d = Detection::empty();
+    if chip == 1 {
+        // The plane is its own grid of block sums.
+        search_tile_phases(key, plane, width, height, 1, (0, 0), decoder, &mut d);
+        return d;
+    }
     // Reserved for the first, largest grid: growing by doubling would hold up to three times
     // the size of the sums while it copies them.
     let mut sums = Vec::with_capacity((width / chip) * (height / chip));
@@ -583,9 +603,9 @@ fn detect_values<T: Copy + Into<f64>>(
 /// The 64 tile phases on one grid of chip-block sums, appended to `d`. Without a decoder,
 /// the check of section 6; with one, the check after [`Decoder::decode`].
 #[allow(clippy::too_many_arguments)]
-fn search_tile_phases(
+fn search_tile_phases<T: Copy + Into<f64>>(
     key: &Key,
-    sums: &[f64],
+    sums: &[T],
     gw: usize,
     gh: usize,
     chip: usize,
@@ -1135,5 +1155,64 @@ mod tests {
         assert_eq!(z_min_unflipped(&zs, 1 << 63), 0.2);
         assert_eq!(z_min_unflipped(&zs, 1 << 63 | 1 << (63 - 10)), 2.5);
         assert_eq!(z_min_unflipped(&[1.0; 64], u64::MAX), f64::INFINITY);
+    }
+
+    /// The filters against their definition: the mean and the variance of the window around
+    /// each pixel, summed directly, for sizes below, at and above the window. The values must
+    /// agree in every bit.
+    #[test]
+    fn prefilter_equals_the_direct_window_sums() {
+        let (mut x, mut checked) = (0x2545_F491u32, 0);
+        for chip in [1, 2, 4] {
+            let half = 4 * chip;
+            for (w, h) in [
+                (1, 1),
+                (3, 50),
+                (half - 1, half),
+                (half, half + 1),
+                (half + 1, 2 * half - 1),
+                (2 * half, 2 * half + 1),
+                (50, 37),
+            ] {
+                let plane: Vec<u8> = (0..w * h)
+                    .map(|i| {
+                        x ^= x << 13;
+                        x ^= x >> 17;
+                        x ^= x << 5;
+                        // A part at the ends of the range, a flat part and noise.
+                        match i % w * 3 / w {
+                            0 => (x >> 31) as u8 * 255,
+                            1 => 90,
+                            _ => (x >> 24) as u8,
+                        }
+                    })
+                    .collect();
+                let high = prefilter(&plane, w, h, chip, Prefilter::HighPass);
+                let wiener = prefilter(&plane, w, h, chip, Prefilter::Wiener);
+                assert_eq!((high.len(), wiener.len()), (w * h, w * h));
+                for i in 0..w * h {
+                    let (cx, cy) = (i % w, i / w);
+                    let (mut n, mut s1, mut s2) = (0u64, 0u64, 0u64);
+                    for v in cy.saturating_sub(half)..(cy + half).min(h) {
+                        for u in cx.saturating_sub(half)..(cx + half).min(w) {
+                            let b = plane[v * w + u] as u64;
+                            (n, s1, s2) = (n + 1, s1 + b, s2 + b * b);
+                        }
+                    }
+                    let mean = s1 as f64 / n as f64;
+                    let r = plane[i] as f64 - mean;
+                    let variance = s2 as f64 / n as f64 - mean * mean;
+                    let at = format!("chip {chip}, {w} x {h}, ({cx}, {cy})");
+                    assert_eq!(high[i].to_bits(), r.to_bits(), "{at}");
+                    assert_eq!(
+                        wiener[i].to_bits(),
+                        (r / variance.max(1.0)).to_bits(),
+                        "{at}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 8_000, "{checked}");
     }
 }
