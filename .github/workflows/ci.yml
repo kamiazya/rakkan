@@ -1,8 +1,9 @@
 name: ci
 
 # Build and tests (with the examples of the README and the docs), rustfmt and Clippy (also of each crate alone, with each
-# feature), the output of the default against its reference digests, the GPU embedding against the CPU on Mesa lavapipe,
-# the REUSE check, and the licenses, sources and advisories of the dependencies.
+# feature), the crates and features against the base of a pull request, the output of the default against its reference
+# digests, the GPU embedding against the CPU on Mesa lavapipe, the REUSE check, and the licenses, sources and advisories
+# of the dependencies.
 # The job `ci` fails unless every other job succeeded; it is the required status check.
 # No path filter, so that the required check always reports.
 on:
@@ -89,6 +90,17 @@ jobs:
 
       - name: rust-toolchain.toml names the same toolchain
         run: grep -qx "channel = \"$RUST_TOOLCHAIN\"" rust-toolchain.toml
+
+      # The crates, their features and their default features of the base are still there, or
+      # public-crates.txt says why not (.github/scripts/compat.py)
+      - name: Compare the crates and their features with the base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+          python3 .github/scripts/compat.py crates "$RUNNER_TEMP/base" .
 
       - name: Cache cargo
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
