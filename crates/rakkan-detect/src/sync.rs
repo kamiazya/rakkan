@@ -132,6 +132,37 @@ pub fn fft(re: &mut [f64], im: &mut [f64], inverse: bool) {
     let n = re.len();
     assert_eq!(im.len(), n, "real and imaginary parts differ in length");
     assert!(n.is_power_of_two(), "the length must be a power of two");
+    let one_lane = |v: &[f64]| -> Vec<[f64; 1]> { v.iter().map(|&v| [v]).collect() };
+    let (mut lr, mut li) = (one_lane(re), one_lane(im));
+    fft_lanes(&mut lr, &mut li, &twiddles(n, inverse), inverse);
+    re.copy_from_slice(lr.as_flattened());
+    im.copy_from_slice(li.as_flattened());
+}
+
+/// Lines that [`fft2`] transforms together.
+const LANES: usize = 8;
+
+/// The twiddle factors of [`fft`] for length `n`.
+fn twiddles(n: usize, inverse: bool) -> Vec<(f64, f64)> {
+    let sign = if inverse { 1.0 } else { -1.0 };
+    (0..n / 2)
+        .map(|k| {
+            let (s, c) = (sign * 2.0 * core::f64::consts::PI * k as f64 / n as f64).sin_cos();
+            (c, s)
+        })
+        .collect()
+}
+
+/// [`fft`] of `N` sequences at once, element `i` of every sequence in `re[i]` and `im[i]`.
+/// Every sequence goes through the same operations in the same order whatever `N` is, so it
+/// gets the same bits. `w` is [`twiddles`] of the length and direction.
+fn fft_lanes<const N: usize>(
+    re: &mut [[f64; N]],
+    im: &mut [[f64; N]],
+    w: &[(f64, f64)],
+    inverse: bool,
+) {
+    let n = re.len();
     if n < 2 {
         return;
     }
@@ -143,54 +174,88 @@ pub fn fft(re: &mut [f64], im: &mut [f64], inverse: bool) {
             im.swap(i, j);
         }
     }
-    let sign = if inverse { 1.0 } else { -1.0 };
-    let twiddles: Vec<(f64, f64)> = (0..n / 2)
-        .map(|k| {
-            let (s, c) = (sign * 2.0 * core::f64::consts::PI * k as f64 / n as f64).sin_cos();
-            (c, s)
-        })
-        .collect();
     let mut len = 2;
     while len <= n {
         let half = len / 2;
         let step = n / len;
-        for start in (0..n).step_by(len) {
-            for k in 0..half {
-                let (c, s) = twiddles[k * step];
-                let (a, b) = (start + k, start + k + half);
-                let tr = re[b] * c - im[b] * s;
-                let ti = re[b] * s + im[b] * c;
-                re[b] = re[a] - tr;
-                im[b] = im[a] - ti;
-                re[a] += tr;
-                im[a] += ti;
+        for (re, im) in re.chunks_exact_mut(len).zip(im.chunks_exact_mut(len)) {
+            let ((ra, rb), (ia, ib)) = (re.split_at_mut(half), im.split_at_mut(half));
+            for (k, ((ra, rb), (ia, ib))) in
+                (ra.iter_mut().zip(rb).zip(ia.iter_mut().zip(ib))).enumerate()
+            {
+                let (c, s) = w[k * step];
+                for l in 0..N {
+                    let tr = rb[l] * c - ib[l] * s;
+                    let ti = rb[l] * s + ib[l] * c;
+                    rb[l] = ra[l] - tr;
+                    ib[l] = ia[l] - ti;
+                    ra[l] += tr;
+                    ia[l] += ti;
+                }
             }
         }
         len *= 2;
     }
     if inverse {
         let f = 1.0 / n as f64;
-        re.iter_mut().for_each(|v| *v *= f);
-        im.iter_mut().for_each(|v| *v *= f);
+        re.iter_mut().flatten().for_each(|v| *v *= f);
+        im.iter_mut().flatten().for_each(|v| *v *= f);
     }
 }
 
-/// [`fft`] of an `nx × ny` row-major array: every row, then every column.
-fn fft2(re: &mut [f64], im: &mut [f64], nx: usize, ny: usize, inverse: bool) {
-    for y in 0..ny {
-        let r = y * nx..(y + 1) * nx;
-        fft(&mut re[r.clone()], &mut im[r], inverse);
-    }
-    let (mut cr, mut ci) = (vec![0f64; ny], vec![0f64; ny]);
-    for x in 0..nx {
-        for y in 0..ny {
-            cr[y] = re[y * nx + x];
-            ci[y] = im[y * nx + x];
+/// [`fft`] of an `nx × ny` row-major array: the rows in `rows`, then the columns for which
+/// `column` holds. The caller leaves out only rows that are all `+0.0` (their transform is
+/// `+0.0` too) and columns that it does not read.
+fn fft2(
+    re: &mut [f64],
+    im: &mut [f64],
+    nx: usize,
+    ny: usize,
+    inverse: bool,
+    rows: core::ops::Range<usize>,
+    column: impl Fn(usize) -> bool,
+) {
+    let zero = [0f64; LANES];
+    let (mut br, mut bi) = (vec![zero; nx], vec![zero; nx]);
+    let w = twiddles(nx, inverse);
+    for y0 in rows.clone().step_by(LANES) {
+        let lanes = LANES.min(rows.end - y0);
+        for l in 0..lanes {
+            let r = (y0 + l) * nx..(y0 + l + 1) * nx;
+            for (b, v) in br.iter_mut().zip(&re[r.clone()]) {
+                b[l] = *v;
+            }
+            for (b, v) in bi.iter_mut().zip(&im[r]) {
+                b[l] = *v;
+            }
         }
-        fft(&mut cr, &mut ci, inverse);
+        fft_lanes(&mut br, &mut bi, &w, inverse);
+        for l in 0..lanes {
+            let r = (y0 + l) * nx..(y0 + l + 1) * nx;
+            for (b, v) in br.iter().zip(&mut re[r.clone()]) {
+                *v = b[l];
+            }
+            for (b, v) in bi.iter().zip(&mut im[r]) {
+                *v = b[l];
+            }
+        }
+    }
+    let (mut br, mut bi) = (vec![zero; ny], vec![zero; ny]);
+    let w = twiddles(ny, inverse);
+    let columns: Vec<usize> = (0..nx).filter(|&x| column(x)).collect();
+    for xs in columns.chunks(LANES) {
         for y in 0..ny {
-            re[y * nx + x] = cr[y];
-            im[y * nx + x] = ci[y];
+            for (l, x) in xs.iter().enumerate() {
+                br[y][l] = re[y * nx + x];
+                bi[y][l] = im[y * nx + x];
+            }
+        }
+        fft_lanes(&mut br, &mut bi, &w, inverse);
+        for y in 0..ny {
+            for (l, x) in xs.iter().enumerate() {
+                re[y * nx + x] = br[y][l];
+                im[y * nx + x] = bi[y][l];
+            }
         }
     }
 }
@@ -323,11 +388,14 @@ fn autocorrelation_spectrum(
             re[y * nx + x] = values[y * width + x] - mean;
         }
     }
-    fft2(&mut re, &mut im, nx, ny, false);
-    for (r, i) in re.iter_mut().zip(im.iter_mut()) {
+    // The rows below the plane are zero.
+    fft2(&mut re, &mut im, nx, ny, false, 0..height, |_| true);
+    for (r, i) in re.iter_mut().zip(&im) {
         *r = *r * *r + *i * *i;
-        *i = 0.0;
     }
+    // The power is real. Whitening holds two more arrays of this size, so the imaginary part
+    // makes room for them and is made anew for the way back.
+    drop(im);
     let mut spectrum = None;
     if keep && whiten.is_none() {
         let mut weights = re.clone();
@@ -344,7 +412,11 @@ fn autocorrelation_spectrum(
             });
         }
     }
-    fft2(&mut re, &mut im, nx, ny, true);
+    let mut im = vec![0f64; nx * ny];
+    // Only the columns of the lags `|dx| ≤ max_lag` are read.
+    fft2(&mut re, &mut im, nx, ny, true, 0..ny, |x| {
+        x <= max_lag || x >= nx - max_lag
+    });
     let l = max_lag as i64;
     let side = 2 * max_lag + 1;
     let mut out = Vec::with_capacity(side * side);
@@ -376,24 +448,28 @@ fn autocorrelation_spectrum(
 /// rows first, in a fixed order.
 fn whiten_power(power: &mut [f64], nx: usize, ny: usize, w: Whiten) {
     let r = w.radius.clamp(2, (nx.min(ny) - 1) / 2);
+    // Sums of `line` over `[i − r, i + r]` (wrapping), passed to `put` with `i`.
+    let line_sums = |line: &[f64], r: usize, put: &mut dyn FnMut(usize, f64)| {
+        let len = line.len();
+        let mut sum: f64 = (0..=2 * r).map(|k| line[(k + len - r) % len]).sum();
+        for i in 0..len {
+            put(i, sum);
+            sum += line[(i + r + 1) % len] - line[(i + len - r) % len];
+        }
+    };
     let box_sums = |src: &[f64], r: usize| -> Vec<f64> {
-        // Sums over `[i − r, i + r]` (wrapping) along lines of `len` values `step` apart;
-        // `count` lines starting `stride` apart.
-        let line_sums =
-            |src: &[f64], len: usize, count: usize, stride: usize, step: usize| -> Vec<f64> {
-                let mut out = vec![0f64; src.len()];
-                for line in 0..count {
-                    let at = |i: usize| line * stride + i * step;
-                    let mut sum: f64 = (0..=2 * r).map(|k| src[at((k + len - r) % len)]).sum();
-                    for i in 0..len {
-                        out[at(i)] = sum;
-                        sum += src[at((i + r + 1) % len)] - src[at((i + len - r) % len)];
-                    }
-                }
-                out
-            };
-        let rows = line_sums(src, nx, ny, nx, 1);
-        line_sums(&rows, ny, nx, 1, nx)
+        let mut out = vec![0f64; src.len()];
+        for (src, out) in src.chunks_exact(nx).zip(out.chunks_exact_mut(nx)) {
+            line_sums(src, r, &mut |x, sum| out[x] = sum);
+        }
+        let mut column = vec![0f64; ny];
+        for x in 0..nx {
+            for (y, v) in column.iter_mut().enumerate() {
+                *v = out[y * nx + x];
+            }
+            line_sums(&column, r, &mut |y, sum| out[y * nx + x] = sum);
+        }
+        out
     };
     let outer = box_sums(power, r);
     let inner = box_sums(power, 1);
@@ -1629,6 +1705,59 @@ mod tests {
                     (re[j] - a).abs() < 1e-12 && (im[j] - b).abs() < 1e-12,
                     "n {n} j {j}"
                 );
+            }
+        }
+    }
+
+    /// [`fft2`] against [`fft`] of every row and then of every column, in every bit: with a
+    /// number of rows and of columns that does not fill the last lanes, rows of zeros left out
+    /// and columns that are not read left out.
+    #[test]
+    fn fft2_gets_the_bits_of_one_line_at_a_time() {
+        let mut rng = Rng(0x5eed_f2f2);
+        let bits = |v: &[f64]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        for (nx, ny, rows) in [(1, 1, 1), (2, 16, 11), (4, 32, 32), (32, 8, 5), (64, 16, 9)] {
+            for inverse in [false, true] {
+                let mut plane = || -> Vec<f64> {
+                    (0..nx * ny)
+                        .map(|i| if i < rows * nx { rng.unit() - 0.5 } else { 0.0 })
+                        .collect()
+                };
+                let (re, im) = (plane(), plane());
+                let (mut want_re, mut want_im) = (re.clone(), im.clone());
+                for y in 0..ny {
+                    let r = y * nx..(y + 1) * nx;
+                    fft(&mut want_re[r.clone()], &mut want_im[r], inverse);
+                }
+                for x in 0..nx {
+                    let column = |v: &[f64]| (0..ny).map(|y| v[y * nx + x]).collect::<Vec<_>>();
+                    let (mut cr, mut ci) = (column(&want_re), column(&want_im));
+                    fft(&mut cr, &mut ci, inverse);
+                    for y in 0..ny {
+                        want_re[y * nx + x] = cr[y];
+                        want_im[y * nx + x] = ci[y];
+                    }
+                }
+                let (mut all_re, mut all_im) = (re.clone(), im.clone());
+                fft2(&mut all_re, &mut all_im, nx, ny, inverse, 0..rows, |_| true);
+                assert_eq!(bits(&all_re), bits(&want_re), "{nx} x {ny}");
+                assert_eq!(bits(&all_im), bits(&want_im), "{nx} x {ny}");
+                let (mut some_re, mut some_im) = (re, im);
+                fft2(&mut some_re, &mut some_im, nx, ny, inverse, 0..rows, |x| {
+                    x % 3 != 1
+                });
+                for i in (0..nx * ny).filter(|i| i % nx % 3 != 1) {
+                    assert_eq!(
+                        some_re[i].to_bits(),
+                        want_re[i].to_bits(),
+                        "{nx} x {ny} at {i}"
+                    );
+                    assert_eq!(
+                        some_im[i].to_bits(),
+                        want_im[i].to_bits(),
+                        "{nx} x {ny} at {i}"
+                    );
+                }
             }
         }
     }

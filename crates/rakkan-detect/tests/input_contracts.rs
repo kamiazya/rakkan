@@ -9,8 +9,9 @@
 #![cfg(target_pointer_width = "64")]
 
 use rakkan_detect::{
-    autocorrelation, detect, detect_any_level, detect_scaled, fft, lattices, warp, warp_homography,
-    Autocorrelation, Decision, Detection, Homography, LevelDetector, Passing, Sync, IDENTITY,
+    autocorrelation, detect, detect_any_level, detect_scaled, fft, lattices, prefilter, warp,
+    warp_homography, Autocorrelation, Decision, Detection, Homography, LevelDetector, Passing,
+    Prefilter, Sync, IDENTITY,
 };
 use rakkan_format::{Key, Level};
 
@@ -86,6 +87,21 @@ fn currently_detection_with_fewer_than_three_channels() {
             assert!(m.starts_with("index out of bounds"), "{m}");
             let (d, _) = det.detect(&key, &[], 0, 0, channels);
             assert_eq!(d.decide(0.0), Decision::Unknown);
+        }
+    }
+}
+
+/// An image without pixels passes a limit on the number of pixels however long its other side
+/// is, so the work must not grow with that side.
+#[test]
+fn an_empty_image_with_a_long_side_is_read_at_once() {
+    for (w, h) in [(0, usize::MAX), (usize::MAX, 0)] {
+        for filter in [Prefilter::None, Prefilter::HighPass, Prefilter::Wiener] {
+            assert!(prefilter(&[], w, h, 4, filter).is_empty());
+        }
+        for level in Level::ALL {
+            let (d, maps) = LevelDetector::new(level).detect(&Key::poc(), &[], w, h, 3);
+            assert_eq!((d.decide(0.0), maps.len()), (Decision::Unknown, 0));
         }
     }
 }

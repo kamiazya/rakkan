@@ -96,9 +96,9 @@ fn peak_heap_of_the_detection_is_pinned_at_three_sizes() {
     let key = Key::poc();
     // Width, height, and the limit for level `H` in bytes.
     for (w, h, limit) in [
-        (270, 300, 12_000_000),
-        (540, 600, 46_000_000),
-        (1080, 1200, 48_000_000),
+        (270, 300, 7_900_000),
+        (540, 600, 30_500_000),
+        (1080, 1200, 32_500_000),
     ] {
         for (content, px) in [
             ("flat", vec![128u8; w * h * RGBA]),
@@ -132,5 +132,5 @@ fn peak_heap_of_the_detection_is_pinned_at_three_sizes() {
     let (w, h) = (1540, 1540);
     let px = noise(w * h * RGBA);
     let used = peak(|| drop(det.detect(&key, &px, w, h, RGBA)));
-    assert!(used <= 185_000_000, "H {w}x{h}: {used} bytes");
+    assert!(used <= 117_000_000, "H {w}x{h}: {used} bytes");
 }

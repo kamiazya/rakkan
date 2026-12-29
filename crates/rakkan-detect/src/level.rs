@@ -100,11 +100,13 @@ impl LevelDetector {
     /// (`tests/memory.rs` repeats the main cases):
     ///
     /// - Levels `L` and `M`: 9 and 9.5 bytes per pixel, 25 MB for 1080 × 2400 at `M`
-    ///   (computed from the measured size per pixel).
+    ///   (computed from the measured size per pixel). 16 bytes per column come on top where
+    ///   they are more than the half byte per pixel of `M`: in an image less than 32 pixels
+    ///   high, and at `L` always.
     /// - Level `H`: at least that much, and more in two cases. The lattice estimate rounds its
-    ///   windows up to a power of two: it needs about 45 MB for a small image such as
-    ///   512 × 512, and about 75 bytes per pixel for one a little over 1536 or 3072 pixels on
-    ///   its short side (176 MB for 1540 × 1540). And the image is also searched warped back to
+    ///   windows up to a power of two: it needs about 29 MB for a small image such as
+    ///   512 × 512, and about 47 bytes per pixel for one a little over 1536 or 3072 pixels on
+    ///   its short side (111 MB for 1540 × 1540). And the image is also searched warped back to
     ///   its estimated original size: one that was scaled down to 50 % needs about 39 bytes
     ///   per pixel (measured for 1080 × 1200). The estimate goes down to 45 %, which makes
     ///   about 48 bytes per pixel (computed, not measured).
