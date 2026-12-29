@@ -1709,7 +1709,41 @@ mod tests {
         }
     }
 
-    /// [`fft2`] against [`fft`] of every row and then of every column, in every bit: with a
+    /// The butterflies of [`fft`] written out for one line, to pin the bits: a fused
+    /// multiply-add or another order of the operations would change them.
+    fn fft_of_one_line(re: &mut [f64], im: &mut [f64], inverse: bool) {
+        let n = re.len();
+        let bits = n.trailing_zeros();
+        for i in 1..n {
+            let j = i.reverse_bits() >> (usize::BITS - bits);
+            if j > i {
+                re.swap(i, j);
+                im.swap(i, j);
+            }
+        }
+        let sign = if inverse { 1.0 } else { -1.0 };
+        let mut len = 2;
+        while len <= n {
+            for start in (0..n).step_by(len) {
+                for k in 0..len / 2 {
+                    let angle = sign * 2.0 * core::f64::consts::PI * (k * (n / len)) as f64;
+                    let (s, c) = (angle / n as f64).sin_cos();
+                    let (a, b) = (start + k, start + k + len / 2);
+                    let tr = re[b] * c - im[b] * s;
+                    let ti = re[b] * s + im[b] * c;
+                    (re[b], im[b]) = (re[a] - tr, im[a] - ti);
+                    (re[a], im[a]) = (re[a] + tr, im[a] + ti);
+                }
+            }
+            len *= 2;
+        }
+        if inverse {
+            let f = 1.0 / n as f64;
+            re.iter_mut().chain(im).for_each(|v| *v *= f);
+        }
+    }
+
+    /// [`fft2`] against [`fft_of_one_line`] of every row and then of every column, in every bit: with a
     /// number of rows and of columns that does not fill the last lanes, rows of zeros left out
     /// and columns that are not read left out.
     #[test]
@@ -1727,12 +1761,12 @@ mod tests {
                 let (mut want_re, mut want_im) = (re.clone(), im.clone());
                 for y in 0..ny {
                     let r = y * nx..(y + 1) * nx;
-                    fft(&mut want_re[r.clone()], &mut want_im[r], inverse);
+                    fft_of_one_line(&mut want_re[r.clone()], &mut want_im[r], inverse);
                 }
                 for x in 0..nx {
                     let column = |v: &[f64]| (0..ny).map(|y| v[y * nx + x]).collect::<Vec<_>>();
                     let (mut cr, mut ci) = (column(&want_re), column(&want_im));
-                    fft(&mut cr, &mut ci, inverse);
+                    fft_of_one_line(&mut cr, &mut ci, inverse);
                     for y in 0..ny {
                         want_re[y * nx + x] = cr[y];
                         want_im[y * nx + x] = ci[y];
