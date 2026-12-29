@@ -85,6 +85,32 @@ impl LevelDetector {
     /// Detection on an interleaved 8-bit image (`channels` bytes per pixel, R, G, B first),
     /// and the estimated maps if the level synchronizes (of every scale, in order, with a
     /// scale search).
+    ///
+    /// # Panics
+    ///
+    /// If `channels` is 0, or less than 3 for an image that is not empty, or if `pixels` does
+    /// not hold `width · height` pixels. Up to `channels − 1` extra bytes at the end are not
+    /// noticed. A scale search also panics on a scale that is not positive and finite, and on an
+    /// empty image that it has to resample. Very large sizes panic when the working memory cannot
+    /// be counted in a `usize`.
+    ///
+    /// # Memory
+    ///
+    /// The most heap held at once beyond the image, measured unless said otherwise
+    /// (`tests/memory.rs` repeats the main cases):
+    ///
+    /// - Levels `L` and `M`: 25 bytes per pixel and 16 per row and column, 65 MB for
+    ///   1080 × 2400.
+    /// - Level `H`: at least that much, and more in two cases. The lattice estimate rounds its
+    ///   windows up to a power of two: it needs about 45 MB for a small image such as
+    ///   512 × 512, and about 75 bytes per pixel for one a little over 1536 or 3072 pixels on
+    ///   its short side (176 MB for 1540 × 1540). And the image is also searched warped back to
+    ///   its estimated original size: one that was scaled down to 50 % needs about 100 bytes
+    ///   per pixel, 260 MB for 1080 × 2400. The estimate goes down to 45 %, which makes about
+    ///   125 bytes per pixel (computed, not measured).
+    ///
+    /// A scale search resamples the image first, which multiplies this: a scale of 0.5 needs
+    /// about four times as much (computed).
     pub fn detect(
         &self,
         key: &Key,
