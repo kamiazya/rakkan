@@ -272,6 +272,8 @@ fn decode_phase(
 ///
 /// The plain packet in the blue plane without a prefilter is read by [`detect_with`] on
 /// [`blue_plane`] with chip size 1.
+///
+/// The memory it needs and the arguments it panics on are those of [`LevelDetector::detect`].
 pub fn detect(key: &Key, pixels: &[u8], width: usize, height: usize, channels: usize) -> Detection {
     LevelDetector::new(Level::default())
         .detect(key, pixels, width, height, channels)
@@ -551,7 +553,9 @@ fn detect_values<T: Copy + Into<f64>>(
         "buffer size does not match the image"
     );
     let mut d = Detection::empty();
-    let mut sums = Vec::new();
+    // Reserved for the first, largest grid: growing by doubling would hold up to three times
+    // the size of the sums while it copies them.
+    let mut sums = Vec::with_capacity((width / chip) * (height / chip));
     for qy in 0..chip {
         for qx in 0..chip {
             let gw = width.saturating_sub(qx) / chip;
