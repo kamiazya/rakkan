@@ -1743,9 +1743,9 @@ mod tests {
         }
     }
 
-    /// [`fft2`] against [`fft_of_one_line`] of every row and then of every column, in every bit: with a
-    /// number of rows and of columns that does not fill the last lanes, rows of zeros left out
-    /// and columns that are not read left out.
+    /// [`fft2`] against [`fft_of_one_line`] of every row and then of every column, in every
+    /// bit: with a number of rows and of columns that does not fill the last lanes, rows of
+    /// zeros left out and columns that are not read left out.
     #[test]
     fn fft2_gets_the_bits_of_one_line_at_a_time() {
         let mut rng = Rng(0x5eed_f2f2);
