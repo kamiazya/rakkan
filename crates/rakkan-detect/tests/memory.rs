@@ -2,8 +2,9 @@
 //!
 //! A global allocator tracks the bytes held while one call runs. For levels `L` and `M` that
 //! peak depends only on the size of the image, so it is pinned exactly rather than timed. The
-//! one of level `H` depends on the content (which maps are estimated, and how far they enlarge the image), so
-//! it has upper limits instead, one of them for a marked image that was scaled down.
+//! one of level `H` depends on the content (which maps are estimated, and how far they
+//! enlarge the image), so it has upper limits instead, two of them for the cases that need
+//! the most per pixel: a marked image that was scaled down, and a short side just over 1536.
 //!
 //! The pixel counts are not powers of two, because a vector that grows by doubling ends with
 //! no spare room at a power of two and the waste would not be seen there.
@@ -118,4 +119,10 @@ fn peak_heap_of_the_detection_is_pinned_at_three_sizes() {
     let used = peak(|| found = Some(det.detect(&key, &px, w, h, RGBA).0.decide(0.0)));
     assert_eq!(found, Some(Decision::Detected(7)), "the map must be found");
     assert!(used <= 137_000_000, "H at half size: {used} bytes");
+
+    // The windows of the homography, half of this side, just miss a transform of 1024.
+    let (w, h) = (1540, 1540);
+    let px = noise(w * h * RGBA);
+    let used = peak(|| drop(det.detect(&key, &px, w, h, RGBA)));
+    assert!(used <= 185_000_000, "H {w}x{h}: {used} bytes");
 }
