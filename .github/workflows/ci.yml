@@ -129,6 +129,9 @@ jobs:
       # Each crate on its own, without features and with each feature alone, as a crate that
       # depends on it builds it. Without --all-targets: the tests of rakkan-kernels turn on its
       # feature `shaders`, so in the two runs above the crate is never built without it.
+      # Cost: about 40 s when its builds are not in the cache. The cache of this job is saved only
+      # when its key (Cargo.lock) is new, so they are there from the first run after Cargo.lock
+      # changes; then it takes seconds.
       - name: Clippy of each crate alone, with each feature
         run: cargo hack clippy --workspace --each-feature --locked -- -D warnings
 
