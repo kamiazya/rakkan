@@ -6,7 +6,7 @@ You will use the default level, `L`. It is meant to be invisible (it changes the
 
 ## 1. Add the crates
 
-The crates are not published to a registry yet. Add them from a checkout of this repository:
+The crates are not published to a registry yet. Clone this repository next to your project, and add them by path:
 
 ```toml
 [dependencies]

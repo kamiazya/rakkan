@@ -1,6 +1,8 @@
 # rakkan
 
-An invisible watermark that carries a 32-bit ID in an image, with a detector that reads it back and that rarely finds a mark where there is none.
+An invisible watermark for images: put a number (a 32-bit ID) into the pixels, and read it back later from the image alone.
+
+Use it to recognise a copy of an image that you marked: give each image, or each copy, its own number, and keep your own list of what the numbers mean. The mark is in the pixels, so it stays when the metadata of the file is removed. rakkan is a Rust library that works on decoded 8-bit RGB or RGBA pixels.
 
 What a mark survives depends on the level it is embedded at. **The default, `L`, does not survive JPEG or resizing**: at every JPEG quality measured, from 95 down to 50, the ID was lost in every test image.
 
@@ -16,22 +18,9 @@ A stronger level also has a higher estimated chance of a false detection. [Choos
 
 A detected mark shows that the image carries the pattern of a key and an ID, with an estimated chance of a false detection. It does not show ownership, that the image is unmodified, or that it was never marked; read [what a mark can and cannot show](docs/explanation/what-a-mark-shows.md) before you rely on one.
 
-## Crates
-
-| Crate | Contents |
-|---|---|
-| `crates/rakkan-kernels` | The integer kernels (xorshift32, the chip words, the CRC, the tile pattern), first generated with proofs by Evident from Lean models and now maintained by hand, as Rust modules and as a WESL package |
-| `crates/rakkan-format` | Key, seed, packet, CRC, the packet codes, and the pattern's signs and positions |
-| `crates/rakkan-detect` | Detection: prefilters, phase search, error correction, scale search and lattice synchronization. It does not depend on `rakkan-embed`. |
-| `crates/rakkan-embed` | Embedding on the CPU, and a WESL compute shader compared byte for byte with it (feature `gpu`) |
-
-None is published to a registry yet. The library crates were checked to build with Rust 1.85.0, which CI does not test (below 1.88 they need [`sha2` 0.11.0](crates/rakkan-embed/README.md)); the feature `gpu` needs Rust 1.97.1 or later. `rakkan-kernels` is the internal computation base of the other crates, not a supported public API: its items are `pub` so that the workspace can use them, not as a promise to other users, and may change in any release. The API that rakkan offers is that of `rakkan-format`, `rakkan-embed` and `rakkan-detect`, under the preview status above.
-
-Some integer computations of the pattern (the PRNG, the chip words, the CRC and the tile pattern of the default embedding) come from code that [Evident](https://github.com/kamiazya/takakazu) generated with proofs from Lean models, and that is now maintained by hand; [PROVENANCE.md](PROVENANCE.md) says which files came from Evident, which were always hand-written, and what the proofs covered.
-
 ## Usage
 
-Add the crates from a checkout of this repository, with the path to it:
+The crates are not published to a registry yet. Clone this repository next to your project, and add them by path:
 
 ```toml
 [dependencies]
@@ -72,6 +61,18 @@ CI runs this example as a doctest of `rakkan-embed`.
 
 If the image will be saved as JPEG, embed and read at `M` instead, as in [this example](docs/how-to-guides/choose-a-level.md#embed-and-read-at-a-level), and [read the saved file back](docs/how-to-guides/choose-a-level.md#read-back-the-file-you-deliver) before you deliver it. If no ID comes back, see [when the mark is not read](docs/how-to-guides/choose-a-level.md#when-the-mark-is-not-read).
 
+## Crates
+
+| Crate | What it is for |
+|---|---|
+| `rakkan-embed` | Writes a mark, on the CPU; also a WESL compute shader compared byte for byte with it (feature `gpu`) |
+| `rakkan-detect` | Reads a mark. It does not depend on `rakkan-embed` |
+| `rakkan-format` | What both sides must agree on: the key, the packet and the pattern |
+
+They are in `crates/`, with `rakkan-kernels`, the integer computations that they share. `rakkan-kernels` is internal: its items are `pub` so that the other crates can use them, and may change in any release.
+
+The library crates were checked to build with Rust 1.85.0, which CI does not test (below 1.88 they need [`sha2` 0.11.0](crates/rakkan-embed/README.md)); the feature `gpu` needs Rust 1.97.1 or later.
+
 ## Documentation
 
 Start with the [tutorial](docs/tutorials/embed-and-read-a-mark.md), then [choose a level](docs/how-to-guides/choose-a-level.md). Everything else, from the [specification](docs/reference/specification.md) to the [measurements](docs/contributing/results/README.md), is listed in [docs/](docs/README.md).
@@ -83,6 +84,8 @@ Code pull requests are not accepted for now. Bug reports, questions and suggesti
 ## License
 
 rakkan is licensed under [AGPL-3.0-only](LICENSE). Parts of it may be offered under more permissive terms later; any such change will be stated in this file and will not take back rights already granted. The terms of each file are recorded in [REUSE.toml](REUSE.toml).
+
+Some of the integer computations were first generated by [Evident](https://github.com/kamiazya/takakazu); [PROVENANCE.md](PROVENANCE.md) records which files, and what was proved about them.
 
 Third-party material keeps its own terms: the images of `datasets/wallpaper-pd-cc0` (not in this repository; see its README), the code generated by Evident in `crates/rakkan-kernels`, which is used under the [takakazu Output Exception](https://github.com/kamiazya/takakazu/blob/fee578cefa04ec2d875954e787448a3b29d0167f/OUTPUT-EXCEPTION.md) and distributed here under AGPL-3.0-only, and the dependencies listed in `Cargo.lock`.
 
