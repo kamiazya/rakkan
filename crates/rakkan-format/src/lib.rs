@@ -99,8 +99,8 @@ impl Key {
     }
 }
 
-/// The generated CRC as a `u16`. Debug builds reject a word that does not fit, so that a
-/// regenerated function with another range fails the tests instead of being truncated.
+/// The CRC of `rakkan-kernels` as a `u16`. Debug builds reject a word that does not fit, so that a
+/// changed function with another range fails the tests instead of being truncated.
 fn narrow_crc(word: u32) -> u16 {
     debug_assert!(
         word <= u16::MAX as u32,
