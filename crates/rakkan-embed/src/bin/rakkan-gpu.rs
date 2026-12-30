@@ -1,5 +1,5 @@
 // Runs the embedding shader `shaders/embed.wesl` with wgpu on the Vulkan backend and
-// compares every byte of its output with `rakkan_embed::embed_coded` (the CPU reference) on
+// compares every byte of its output with `rakkan_embed::internals::embed_coded` (the CPU reference) on
 // the same image, ID, seed, amplitude, chip size, channel and packet code, in four sets
 // (and, in a fifth, the values of the generated CRC):
 //
@@ -8,7 +8,7 @@
 // 2. the default level itself: the cases of set 1 with the level's amplitude, chip size and
 //    channel, against `rakkan_embed::embed`, the CPU default, so the GPU default encodes the
 //    same packet as the CPU default;
-// 3. the masked embedding, `shaders/embed_masked.wesl` against `rakkan_embed::embed_masked`;
+// 3. the masked embedding, `shaders/embed_masked.wesl` against `rakkan_embed::internals::embed_masked`;
 // 4. the plain packet code (code 0, spec sections 3 to 6) over the uniform image
 //    set, against `rakkan_embed::embed_with`;
 // 5. no image: the generated CRC itself, `shaders/crc_values.wesl`, value by value against a
@@ -17,7 +17,7 @@
 //    whose expected values are compared too. A finite test, not a proof for every input.
 //
 // For `embed.wesl`, the host computes the two pattern words with
-// `rakkan_format::pattern_words`, the same function `embed_coded` calls. So sets 1, 2 and 4
+// `rakkan_format::internals::pattern_words`, the same function `embed_coded` calls. So sets 1, 2 and 4
 // compare the generated word function `tile_pattern_masked_word` in WESL, with this
 // program's packing of the image into words, against the generated pixel function
 // `tile_pattern_masked_pixel` in Rust with the loop of `embed_coded`; they do not check the
@@ -40,8 +40,10 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
-use rakkan_embed::{embed, embed_coded, embed_masked, Masking};
-use rakkan_format::{pattern_words, Channel, Code, Key, Level, Pattern, MAGIC};
+use rakkan_embed::embed;
+use rakkan_embed::internals::{embed_coded, embed_masked, Masking};
+use rakkan_format::internals::{pattern_words, MAGIC};
+use rakkan_format::{Channel, Code, Key, Level, Pattern};
 use rakkan_kernels::checksum::crc16_ccitt_false::crc16_ccitt_false_magic_id;
 use rakkan_kernels::random::xorshift32::xorshift32_step;
 use wgpu::util::DeviceExt;
@@ -310,7 +312,7 @@ fn run_gpu(
             0,
             0,
         ],
-        // embed.wesl: the two pattern words of rakkan_format::pattern_words (computed once
+        // embed.wesl: the two pattern words of rakkan_format::internals::pattern_words (computed once
         // per image on the host, as embed_coded does), amplitude, chip, the channel mask,
         // width, channels, and one word of padding to a multiple of 16 bytes.
         None => {
@@ -722,9 +724,11 @@ fn main() {
     );
     let default_code = compare(&device, &queue, &uniform, &cases());
     if default_code > 0 {
-        println!("FAILED: some GPU output bytes differ from rakkan_embed::embed_coded with the default code");
+        println!("FAILED: some GPU output bytes differ from rakkan_embed::internals::embed_coded with the default code");
     } else {
-        println!("all GPU output bytes equal rakkan_embed::embed_coded with the default code");
+        println!(
+            "all GPU output bytes equal rakkan_embed::internals::embed_coded with the default code"
+        );
     }
     let p = level.pattern();
     println!(
@@ -759,9 +763,9 @@ fn main() {
         &masked_cases(),
     );
     if masked > 0 {
-        println!("FAILED: some GPU output bytes differ from rakkan_embed::embed_masked");
+        println!("FAILED: some GPU output bytes differ from rakkan_embed::internals::embed_masked");
     } else {
-        println!("all GPU output bytes equal rakkan_embed::embed_masked");
+        println!("all GPU output bytes equal rakkan_embed::internals::embed_masked");
     }
     println!("plain packet code (embed.wesl, code 0, the uniform image set):");
     let plain_cases: Vec<Case> = cases()

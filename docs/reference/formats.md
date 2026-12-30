@@ -62,7 +62,7 @@ Other combinations of the options (`--code`, `--chip`, `--channel`) are experime
 | `H` | `rakkan-poc/parity/c4-luma` | 4 | about 36 dB |
 | `legacy` | `rakkan-poc/plain/c1-blue` | 1, 2 or 4 (given by the caller) | |
 
-Texture masking (`embed_masked`, section 13) is an experiment, not a profile.
+Texture masking (`rakkan_embed::internals::embed_masked`, section 13) is an experiment, not a profile.
 
 ## Detection policies
 

@@ -71,7 +71,7 @@ If the image will be saved as JPEG, embed and read at `M` instead, as in [this e
 | `rakkan-detect` | Reads a mark. It does not depend on `rakkan-embed` |
 | `rakkan-format` | What both sides must agree on: the key, the packet and the pattern |
 
-They are in `crates/`, with `rakkan-kernels`, the integer computations that they share. `rakkan-kernels` is internal: its items are `pub` so that the other crates can use them, and may change in any release. The module `internals` of `rakkan-detect` is outside the public API in the same way: it is there for the evaluation tools, and may change at any time.
+They are in `crates/`, with `rakkan-kernels`, the integer computations that they share. `rakkan-kernels` is internal: its items are `pub` so that the other crates can use them, and may change in any release. In `rakkan-embed`, `rakkan-detect` and `rakkan-format`, the module `internals` and the items hidden from the documentation are outside the public API in the same way: they are there for the other crates, the evaluation tools and the tests, and may change at any time.
 
 The library crates were checked to build with Rust 1.85.0, which CI does not test (below 1.88 they need [`sha2` 0.11.0](crates/rakkan-embed/README.md)); the feature `gpu` needs Rust 1.97.1 or later.
 

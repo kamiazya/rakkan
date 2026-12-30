@@ -1874,7 +1874,7 @@ mod tests {
         m: [f64; 4],
         seed: u64,
     ) -> Vec<u8> {
-        let s = rakkan_format::signs(&Key::poc(), id);
+        let s = rakkan_format::internals::signs(&Key::poc(), id);
         let d = det(m);
         let inv = [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d];
         let c = side as f64 / 2.0;
@@ -1886,7 +1886,11 @@ mod tests {
                 // Shifted by a large multiple of the tile so that the coordinates stay positive.
                 let px = inv[0] * qx + inv[1] * qy + 4096.0 * chip as f64;
                 let py = inv[2] * qx + inv[3] * qy + 4096.0 * chip as f64;
-                let k = rakkan_format::position(px.floor() as usize, py.floor() as usize, chip);
+                let k = rakkan_format::internals::position(
+                    px.floor() as usize,
+                    py.floor() as usize,
+                    chip,
+                );
                 let n = (rng.unit() * 2.0 - 1.0) * noise;
                 out.push((128.0 + a * s[k] as f64 + n).round().clamp(0.0, 255.0) as u8);
             }
@@ -1906,7 +1910,7 @@ mod tests {
         h: Homography,
         seed: u64,
     ) -> Vec<u8> {
-        let s = rakkan_format::signs(&Key::poc(), id);
+        let s = rakkan_format::internals::signs(&Key::poc(), id);
         let m = [
             h.a[0], h.a[1], 0.0, h.a[2], h.a[3], 0.0, h.g[0], h.g[1], 1.0,
         ];
@@ -1930,7 +1934,11 @@ mod tests {
                 let z = inv[6] * qx + inv[7] * qy + inv[8];
                 let px = (inv[0] * qx + inv[1] * qy + inv[2]) / z + 4096.0 * chip as f64;
                 let py = (inv[3] * qx + inv[4] * qy + inv[5]) / z + 4096.0 * chip as f64;
-                let k = rakkan_format::position(px.floor() as usize, py.floor() as usize, chip);
+                let k = rakkan_format::internals::position(
+                    px.floor() as usize,
+                    py.floor() as usize,
+                    chip,
+                );
                 let n = (rng.unit() * 2.0 - 1.0) * noise;
                 out.push((128.0 + a * s[k] as f64 + n).round().clamp(0.0, 255.0) as u8);
             }

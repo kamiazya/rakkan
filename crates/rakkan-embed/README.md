@@ -1,15 +1,17 @@
 # rakkan-embed
 
 Embedding of the rakkan PoC watermark: the CPU reference (`embed`, `embed_level`,
-`embed_coded`, `embed_with`), and the program `rakkan-gpu`, which runs the same embedding as
+`embed_uniform`, `embed_with`), and the program `rakkan-gpu`, which runs the same embedding as
 a WESL compute shader (`shaders/embed.wesl`) and compares it byte for byte with the CPU
-reference. The
+reference. `embed_uniform` gives the whole image one gain in 256ths of a level, on the CPU only.
+
+The module `internals` is not part of the public API and may change at any time. It holds
+`embed_coded`, which `embed`, `embed_level` and `embed_with` call, and the experiments. The
 experimental `embed_masked` scales the amplitude with the local variance of the image
 (texture masking, `docs/reference/specification.md`, section 13); `rakkan-gpu` compares it with
 `shaders/embed_masked.wesl` in the same way. `embed_amplitudes` embeds with one amplitude
-per pixel (texture masking with any packet code), and the experimental `embed_channels`
-with a weight per pixel and colour channel at a gain in 256ths of a level. `embed_uniform`
-gives the whole image one such gain without a weight per pixel. These run on the CPU only.
+per pixel (texture masking with any packet code), and `embed_channels` with a weight per
+pixel and colour channel at a gain in 256ths of a level. These two run on the CPU only.
 
 The key, the packet and the pattern come from `rakkan-format`. Detection is in
 `rakkan-detect`, which does not depend on this crate.

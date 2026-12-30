@@ -1,5 +1,5 @@
 // Embedding of the rakkan PoC watermark with texture masking (docs/reference/specification.md,
-// section 13), as a compute shader. The same rules as `rakkan_embed::embed_masked` on the
+// section 13), as a compute shader. The same rules as `rakkan_embed::internals::embed_masked` on the
 // CPU: the amplitude of each pixel is computed in integers from the variance of the
 // original plane over a 7 x 7 window.
 //

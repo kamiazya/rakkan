@@ -410,7 +410,7 @@ mod tests {
     use gf2::apply;
     use rakkan_detect::{Decision, LevelDetector};
     use rakkan_embed::embed_level;
-    use rakkan_format::{packet_coded, Code, Key, Level};
+    use rakkan_format::{internals::packet_coded, Code, Key, Level};
 
     /// The hand-written `xorshift` of this binary is the generated `xorshift32_step`, bit for
     /// bit: the first output from 1 (270369, worked out by hand), every state with one bit set

@@ -205,7 +205,7 @@ pub fn detect_any_level(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rakkan_format::{packet_coded, Code};
+    use rakkan_format::{internals::packet_coded, Code};
 
     /// SplitMix64, used only to draw test inputs.
     fn next(state: &mut u64) -> u64 {
