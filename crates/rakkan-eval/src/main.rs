@@ -2614,8 +2614,8 @@ block of payload positions {:?} (the first 1, 2 or 3); unmarked images are run u
             out,
             "- Packet code `{}` (head bits: {}); soft-decision decoder correcting up to {} bits before the check. \
 It accepts {n} syndromes, so if the read bits were fair coins a hypothesis would pass with {n} · 2⁻³² = {:.3e} and an \
-image ({hyps} hypotheses) with about {:.3e}. The magic-only column counts hypotheses whose head bits agree with the ID \
-and CRC bits as read, before correction",
+image ({hyps} hypotheses) with about {:.3e}. The magic-only column counts hypotheses whose head bits are \
+those of the packet of the ID as read, before correction",
             dec.code().name(),
             match dec.code() {
                 Code::Plain => "the magic",
