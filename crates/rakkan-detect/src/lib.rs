@@ -570,17 +570,26 @@ mod tests {
     /// least reliable, is undone; with two codes and several radii.
     #[test]
     fn decoder_undoes_every_correctable_pattern() {
-        for (code, t) in [(Code::Plain, 1), (Code::Parity, 1), (Code::Parity, 2)] {
+        for (code, t) in [
+            (Code::Plain, 1),
+            (Code::Parity, 1),
+            (Code::Parity, 2),
+            (Code::Parity, 3),
+        ] {
             let dec = Decoder::new(code, t);
             for id in [0u32, 0x12345678, 0xFFFFFFFF] {
                 let p = packet_coded(id, code);
                 let mut patterns = vec![0u64];
-                for i in 0..64 {
-                    patterns.push(1 << i);
-                    if t == 2 {
-                        patterns.extend((i + 1..64).map(|j| 1 << i | 1 << j));
-                    }
+                // Add one more flip, above the highest one so far, `t` times.
+                let mut last = patterns.clone();
+                for _ in 0..t {
+                    last = last
+                        .iter()
+                        .flat_map(|&e| (64 - e.leading_zeros()..64).map(move |i| e | 1 << i))
+                        .collect();
+                    patterns.extend(&last);
                 }
+                assert_eq!(patterns.len(), dec.syndromes());
                 for e in patterns {
                     let z: [f64; 64] =
                         core::array::from_fn(|k| if e >> (63 - k) & 1 == 1 { 0.5 } else { 3.0 });

@@ -97,7 +97,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-004 Bounded-distance decoding (guarantee 1)
 - **Statement.** For a code of minimum distance `d` and a decoder of radius `t` with `2t < d`, at the aligned hypothesis with `w` wrong bits: `w ≤ t` reads the embedded ID, with exactly one matching pattern and no tie; `t < w ≤ d − 1 − t` passes nothing at that hypothesis and never another ID.
-- **Status** proved given `d` (tests `levels_correct_within_their_radius_and_never_give_another_id_below_the_distance`, `flipping_whole_positions_reads_up_to_the_radius_and_never_a_wrong_id`) · **Adoption** adopted · **Lean** `decode_corrects`, `decode_rejects`, `decode_never_another`, with `d` of the packet codes in `parity_decode` and `plain_decode`
+- **Status** proved given `d` (tests `levels_correct_within_their_radius_and_never_give_another_id_below_the_distance`, `flipping_whole_positions_reads_up_to_the_radius_and_never_a_wrong_id`) · **Adoption** adopted · **Lean** `decode_corrects`, `decode_rejects`, `decode_never_another`, with `d` of the packet codes in `parity_decode` and `plain_decode`; not the part about patterns and ties, which is about the syndrome table (test `decoder_undoes_every_correctable_pattern`)
 - **Example.** `d = 8`: `L` reads 0 wrong bits and rejects 1–7; `M`, `H` read 1 and reject 2–6.
 - **Evidence.** `docs/reference/specification.md` §16 "Guarantee 1".
 - **Preconditions.** minimum distance `d`, a bounded-distance decoder with `2t < d`, the aligned hypothesis only; bit errors, not image content. **Revisit if:** the decoder stops being bounded-distance (the cheapest-`N` reader of F-034 gives up this guarantee at fixed positions).
