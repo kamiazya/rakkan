@@ -2,8 +2,8 @@
 //! knowing the level.
 
 use crate::{
-    detect_coded, detect_scaled_with, detect_synced,
-    sync::{MIN_SCORE, WHITEN, WIDE_MIN_SCALE},
+    detect_coded, detect_scaled_with,
+    sync::{detect_synced, MIN_SCORE, WHITEN, WIDE_MIN_SCALE},
     Decoder, Detection, Estimate, Prefilter, Sync,
 };
 use rakkan_format::{Key, Level, TILE};

@@ -5,10 +5,12 @@
 // The extreme sizes below are `usize` constants of 64-bit targets, such as `1 << 63`.
 #![cfg(target_pointer_width = "64")]
 
+use rakkan_detect::internals::{
+    autocorrelation, lattices, warp, warp_homography, Homography, IDENTITY,
+};
 use rakkan_detect::{
-    autocorrelation, binomial32_cdf, detect, detect_any_level, detect_prefiltered, detect_with,
-    lattices, prefilter, resample, warp, warp_homography, Decision, Decoder, Homography,
-    LevelDetector, Prefilter, Sync, IDENTITY,
+    binomial32_cdf, detect, detect_any_level, detect_prefiltered, detect_with, prefilter, resample,
+    Decision, Decoder, LevelDetector, Prefilter, Sync,
 };
 use rakkan_format::{Code, Key, Level};
 
