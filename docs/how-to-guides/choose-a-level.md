@@ -33,7 +33,7 @@ let mut pixels: Vec<u8> = (0..width * height * channels)
 rakkan_embed::embed_level(&key, 42, Level::M, &mut pixels, width, height, channels);
 
 let detector = LevelDetector::new(Level::M);
-let (found, _maps) = detector.detect(&key, &pixels, width, height, channels);
+let found = detector.detect(&key, &pixels, width, height, channels);
 assert_eq!(found.decide(0.0), Decision::Detected(42));
 assert_eq!(detector.hypotheses(), 1024);
 assert!(detector.fair_coin_bound() < 2e-5);

@@ -552,7 +552,7 @@ mod tests {
                 let mut img = noisy_image(&mut state, n);
                 embed_level(&kb, id, Level::L, &mut img, n, n, 3);
                 assert_eq!(
-                    l.detect(&kb, &img, n, n, 3).0.decide(0.0),
+                    l.detect(&kb, &img, n, n, 3).decide(0.0),
                     Decision::Detected(id),
                     "B reads its own mark"
                 );
@@ -564,7 +564,7 @@ mod tests {
                             .copy_from_slice(&img[(oy * n + ox) * 3..][..3]);
                     }
                 }
-                let d = l.detect(&ka, &turned, n, n, 3).0;
+                let d = l.detect(&ka, &turned, n, n, 3);
                 assert!(
                     d.passing
                         .iter()
@@ -579,7 +579,7 @@ mod tests {
                 );
                 if t != 0 {
                     assert_eq!(
-                        l.detect(&kb, &turned, n, n, 3).0.decide(0.0),
+                        l.detect(&kb, &turned, n, n, 3).decide(0.0),
                         Decision::NotDetected,
                         "map {t}: B's reader does not turn the tile"
                     );

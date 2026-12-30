@@ -21,7 +21,7 @@ let mut pixels: Vec<u8> = (0..width * height * channels)
 // Marked at L; the reader does not know that.
 rakkan_embed::embed_level(&key, 42, Level::L, &mut pixels, width, height, channels);
 
-let (found, _maps) = rakkan_detect::detect_any_level(&key, &pixels, width, height, channels);
+let found = rakkan_detect::detect_any_level(&key, &pixels, width, height, channels);
 assert_eq!(found.decide(0.0), Decision::Detected(42));
 ```
 

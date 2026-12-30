@@ -9,12 +9,10 @@
 #![cfg(target_pointer_width = "64")]
 
 use rakkan_detect::internals::{
-    autocorrelation, fft, lattices, warp, warp_homography, Autocorrelation, Homography, IDENTITY,
+    autocorrelation, detect_level_with_maps, detect_scaled, fft, lattices, prefilter, warp,
+    warp_homography, Autocorrelation, Homography, Prefilter, Sync, IDENTITY,
 };
-use rakkan_detect::{
-    detect, detect_any_level, detect_scaled, prefilter, Decision, Detection, LevelDetector,
-    Passing, Prefilter, Sync,
-};
+use rakkan_detect::{detect, detect_any_level, Decision, Detection, LevelDetector, Passing};
 use rakkan_format::{Key, Level};
 
 /// The message of the panic of `f`; fails if `f` returns.
@@ -58,8 +56,8 @@ fn currently_a_trailing_partial_pixel_is_accepted_by_detection() {
     assert!(d.decodable > 0, "the search ran");
     assert_eq!(detect(&key, &longer, w, h, 3), d);
     assert_eq!(
-        detect_any_level(&key, &longer, w, h, 3).0,
-        detect_any_level(&key, &exact, w, h, 3).0
+        detect_any_level(&key, &longer, w, h, 3),
+        detect_any_level(&key, &exact, w, h, 3)
     );
     // A whole extra pixel is a plane of the wrong size.
     longer.push(3);
@@ -87,7 +85,7 @@ fn currently_detection_with_fewer_than_three_channels() {
         for channels in [1, 2] {
             let m = panic_message(|| det.detect(&key, &[0; 8], 2, 2, channels));
             assert!(m.starts_with("index out of bounds"), "{m}");
-            let (d, _) = det.detect(&key, &[], 0, 0, channels);
+            let d = det.detect(&key, &[], 0, 0, channels);
             assert_eq!(d.decide(0.0), Decision::Unknown);
         }
     }
@@ -102,7 +100,8 @@ fn an_empty_image_with_a_long_side_is_read_at_once() {
             assert!(prefilter(&[], w, h, 4, filter).is_empty());
         }
         for level in Level::ALL {
-            let (d, maps) = LevelDetector::new(level).detect(&Key::poc(), &[], w, h, 3);
+            let det = LevelDetector::new(level);
+            let (d, maps) = detect_level_with_maps(&det, &Key::poc(), &[], w, h, 3);
             assert_eq!((d.decide(0.0), maps.len()), (Decision::Unknown, 0));
         }
     }

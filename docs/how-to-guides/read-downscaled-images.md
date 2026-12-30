@@ -34,7 +34,7 @@ let planes: Vec<Vec<u8>> = (0..channels)
     .collect();
 let small: Vec<u8> = (0..w * h).flat_map(|i| planes.iter().map(move |p| p[i])).collect();
 
-let (found, _maps) = LevelDetector::new(Level::H).detect(&key, &small, w, h, channels);
+let found = LevelDetector::new(Level::H).detect(&key, &small, w, h, channels);
 assert_eq!(found.decide(0.0), Decision::Detected(42));
 ```
 
@@ -49,7 +49,7 @@ use rakkan_detect::{scale_grid, LevelDetector};
 use rakkan_format::Level;
 
 let detector = LevelDetector::new(Level::M).with_scales(scale_grid(0.01, 0.5));
-let (found, _maps) = detector.detect(&key, &pixels, width, height, channels);
+let found = detector.detect(&key, &pixels, width, height, channels);
 ```
 
 `M` needs the fine step 0.01 (70 factors), because without synchronization the factor must be nearly exact. That multiplies both the detection time and the false-detection bound by 70, to about 1.1 · 10⁻³ per image, and it did not read a 75 % downscale of phone-sized images (1080 × 2400) in the [scale search report](../contributing/results/2026-12-01-scale-levels.md). Use it for images you cannot re-mark, not as a habit.

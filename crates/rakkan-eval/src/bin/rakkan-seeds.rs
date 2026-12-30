@@ -32,7 +32,7 @@ mod gf2;
 
 use core::num::NonZeroU32;
 use gf2::{apply, brute_force, columns, coset_weight, ell, mask, perms, s, s_lin, Low, Perm, Span};
-use rakkan_detect::Decoder;
+use rakkan_detect::internals::Decoder;
 use rakkan_format::internals::{packet_coded, NAMESPACE};
 use rakkan_format::Code;
 use sha2::{Digest, Sha256};

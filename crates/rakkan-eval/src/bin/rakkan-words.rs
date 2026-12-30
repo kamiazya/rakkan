@@ -29,7 +29,8 @@
 //! Nothing here is used by the embedding or the detector.
 
 use image::{imageops, imageops::FilterType, RgbImage};
-use rakkan_detect::{prefilter, smoothness, syndrome, LevelDetector, Prefilter};
+use rakkan_detect::internals::{prefilter, smoothness, syndrome, Prefilter};
+use rakkan_detect::LevelDetector;
 use rakkan_format::{Key, Level, TILE};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -203,7 +204,7 @@ fn load(path: &str, w: u32, h: u32) -> Result<RgbImage, String> {
 /// The detector's passes and this copy's hypotheses on an image.
 fn search(key: &Key, img: &RgbImage) -> (Vec<(usize, usize, u32)>, Vec<Hyp>) {
     let (w, h) = (img.width() as usize, img.height() as usize);
-    let (det, _) = LevelDetector::new(LEVEL).detect(key, img.as_raw(), w, h, 3);
+    let det = LevelDetector::new(LEVEL).detect(key, img.as_raw(), w, h, 3);
     let plane = LEVEL.pattern().channel.plane(img.as_raw(), 3);
     let vals = prefilter(&plane, w, h, LEVEL.pattern().chip, Prefilter::Wiener);
     (
