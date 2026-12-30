@@ -24,7 +24,7 @@ Statements are written with the format as variables (tile shape, code, radius, s
 ## How to add a finding
 
 1. Take the next unused ID (the last one in this file plus one) and put the entry in the section of its kind; IDs need not be in order across sections. Add a row to the section's index table where the section has one.
-2. Write the statement in the variables, the status (for `measured`: the sample size and the interval, briefly), the source file and section, an example in the current formats, the adoption, the adoption reason, the preconditions with "Revisit if", and `—` in the Lean field, which only the older entries fill.
+2. Write the statement in the variables, the status (for `measured`: the sample size and the interval, briefly), the source file and section, an example in the current formats, the adoption, the adoption reason, the preconditions with "Revisit if", without the Lean field, which only the older entries fill (in sections 1–8, write `—` in it).
 3. Copy numbers from the source; where a number is not in the source, write "see source".
 4. If a later result withdraws or corrects an entry, do not delete it: mark it **Withdrawn** or **Corrected**, say by which source, and add or point to the corrected entry.
 5. When an entry is decided, update its adoption and its reason, and name the decision's date.

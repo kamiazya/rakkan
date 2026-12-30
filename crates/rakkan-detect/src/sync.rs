@@ -2702,8 +2702,9 @@ mod tests {
     /// `diag(1, w)`, so `det = w` against the floor `1e-12 (1 + w)²`. At `w = EDGE` the two are
     /// equal and the fit is rejected; one step above it is accepted. A NaN determinant (from
     /// `w = +∞`: `∞ · 0`) is rejected; NaN and −∞ peaks weigh 0, so their determinant is 0.
-    /// Here the NaN appears on the first pass, where a `refine` that let it through would hang
-    /// rather than fail; [`refine_rejects_a_nan_determinant_on_the_last_pass`] fails instead.
+    /// Here the NaN appears on the first pass. The scale check of the next pass would also reject
+    /// it, so this test does not show that the determinant check does;
+    /// [`refine_rejects_a_nan_determinant_on_the_last_pass`] does.
     #[test]
     fn refine_rejects_a_nan_or_tiny_determinant() {
         const EDGE: f64 = 1.000000000002e-12;
