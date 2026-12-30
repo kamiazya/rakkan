@@ -31,6 +31,6 @@ The result is a `Detection` like any other, so `decide` and `p_value` work uncha
 
 `detect_any_level` runs the search of `L` and the search of `H` (which contains every hypothesis of `M`) and pools them. Every image therefore pays the bound of both: about 1.5 · 10⁻⁸ + 6.2 · 10⁻⁵ false detections per image, estimated, even an image that was marked at `L` and would cost 1.5 · 10⁻⁸ alone. It also takes about as long as detection at `H`.
 
-If you know the level, use `LevelDetector::new(level)` instead ([choose a level](choose-a-level.md)). To see which searches are pooled, call `rakkan_detect::any_level_detectors()`; their `fair_coin_bound()` values add up to the pooled bound.
+If you know the level, use `LevelDetector::new(level)` instead ([choose a level](choose-a-level.md)). The bound of the pooled search is the sum of the `fair_coin_bound()` values of `rakkan_detect::any_level_detectors()`.
 
 Why there is no header: [specification](../reference/specification.md), section 16, "Reading without knowing the level".
