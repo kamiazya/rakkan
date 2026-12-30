@@ -19,34 +19,13 @@ A set bit of the signs lowers the pixels at its position by the amplitude, and a
 
 More expected values:
 
-- **Packets and error correction**: [`formal_model.txt`](../../crates/rakkan-detect/tests/formal_model.txt), 344 lines printed by the [Lean model](../../formal/README.md). Lines that start with `#` are comments. The numbers are hexadecimal, except `T`.
-
-  | Line | Meaning |
-  |---|---|
-  | `packet CODE ID = PACKET` | the packet of `ID`; `CODE` is `plain` (section 3) or `parity` (section 14) |
-  | `decode CODE T WORD = ID` | the only ID whose packet differs from `WORD` in at most `T` bits |
-  | `decode CODE T WORD = none` | no packet is that near |
+- **Files to compare with**: [`test-vectors/`](../../test-vectors/README.md) has the packets and what error correction makes of damaged ones, small images with everything that is read from them, and the integer steps in between: the CRC, the chip words and the pattern on single pixels. Its README explains each file: the lines, how the images are made, how to compare, and what the values do not show.
 
 - **Signs of four more IDs**, and what each level adds to which channels: the constants at the top of [`marked_images_stay_readable.rs`](../../crates/rakkan-eval/tests/marked_images_stay_readable.rs). They were computed from the specification, not from the library.
 
-- **From pixels to an ID**: [`read_vectors.txt`](../../crates/rakkan-eval/tests/read_vectors.txt), four small images read at the levels `L` and `M`. The values come from [`read_vectors.py`](../../crates/rakkan-eval/tests/read_vectors.py), a second reader in plain Python that was written from the specification and does not use the library. You need sections 2 to 6, 10, 12, 14 and 16 of the specification for it, and the images, which are made in integers:
-
-  - `plain` is 128 × 96. Start with the 32-bit number `x = 1`. Go through the rows from the top, each row from the left, and in each pixel through R, G, B with `base` = 90, 110, 130. For each of them, replace `x` by one xorshift32 step of it (section 4); the value is `base + ⌊(px + py) / 16⌋ + (x >> s)`, where `px` is the column, `py` the row, and `s` is 31 in the left half (`px < 64`) and 29 in the right half.
-  - `marked-L` and `marked-M` are `plain` with ID 42 embedded at that level, under the key above (section 5).
-  - `cropped-M` is `marked-M` without its first 3 columns and its first 5 rows.
-
-  | Line | Meaning |
-  |---|---|
-  | `image NAME = WIDTH HEIGHT R G B` | the size, and the sum of each channel, to check your copy of the image |
-  | `read NAME LEVEL = COUNT WEIGHTS PASSES` | the decodable hypotheses; how many of them have 0, 1, … 32 wrong check bits (section 6, "p-value"); each hypothesis that passes, in order of `dy` and then `dx`, or `none` |
-
-  A pass is `dx:dy:ID:CORRECTED:Z_MIN`, with the ID in hexadecimal. `Z_MIN` is a rounded floating-point number: compare it with a tolerance, such as a relative 10⁻⁹. Compare the weights too, not only the ID: a small mistake often leaves the ID right.
-
-  These images do not show everything: no value is near 0 or 255, every hypothesis is decodable, and there is no level `H`, no resized image and no alpha channel.
-
 To see that your comparison can fail, change one constant of your code, such as the parity polynomial, and compare again.
 
-These files are part of rakkan and under [its license](../../README.md#license).
+You may copy the files of `test-vectors/` into your own project, whatever its license: they are under CC0-1.0. Everything else here, such as the constants in the Rust test, is under [the license of rakkan](../../README.md#license).
 
 ## With the Rust tests
 
@@ -66,7 +45,7 @@ cargo test --release --locked -p rakkan-format every_id_matches_the_oracles -- -
 bash formal/check.sh
 ```
 
-This checks the proofs about the packet and its error correction again, lists the axioms they use, and compares `formal_model.txt` with what the model prints. It needs [elan](https://github.com/leanprover/elan), which downloads the Lean version. The proofs are about the model, not about the Rust code; [formal/README.md](../../formal/README.md) lists each theorem with the Rust function and the test that belong to it.
+This checks the proofs about the packet and its error correction again, lists the axioms they use, and compares [`packet_and_decode.txt`](../../test-vectors/README.md#packet_and_decodetxt) with what the model prints. It needs [elan](https://github.com/leanprover/elan), which downloads the Lean version. The proofs are about the model, not about the Rust code; [formal/README.md](../../formal/README.md) lists each theorem with the Rust function and the test that belong to it.
 
 ## From a function to its evidence
 

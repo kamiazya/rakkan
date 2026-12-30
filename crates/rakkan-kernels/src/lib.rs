@@ -25,7 +25,7 @@
 //! on another wesl-core does not accept it.
 //!
 //! Tests (`cargo test`): for each model, `src/<domain>/<model>/tests.rs` compares the Rust
-//! functions with `vectors.txt`, test vectors printed by the model's Lean generator from its
+//! functions with the files of `test-vectors/` at the repository root, printed by the model's Lean generator from its
 //! reference, and, for a model with a WESL module, links an entry that imports every public
 //! function of the module with `wesl` and validates the linked WGSL with `naga`. The vectors
 //! are finite samples of the inputs. The WESL functions are not run here; the GPU embedding of

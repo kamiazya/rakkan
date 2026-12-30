@@ -37,4 +37,4 @@ The key, the packet and the pattern come from `rakkan-format`. Detection is in
 
 ## License
 
-AGPL-3.0-only, like the rest of the project; see the top-level `README.md` and `LICENSE`.
+AGPL-3.0-only, like the other crates; see the top-level `README.md` and `LICENSE`.

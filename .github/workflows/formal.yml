@@ -11,8 +11,10 @@ on:
       - crates/rakkan-format/src/**
       - crates/rakkan-kernels/src/checksum**
       - crates/rakkan-detect/src/**
-      - crates/rakkan-detect/tests/formal_model.*
+      - crates/rakkan-detect/tests/formal_model.rs
       - crates/rakkan-eval/tests/read_vectors.*
+      - test-vectors/packet_and_decode.txt
+      - test-vectors/read_from_pixels.txt
       - docs/how-to-guides/check-the-calculations.md
       - .github/workflows/formal.yml
   push:
@@ -72,4 +74,4 @@ jobs:
         run: cargo test --locked -p rakkan-detect --test formal_model -- --include-ignored
 
       - name: Compare the vectors of the second reader with what it prints
-        run: python3 crates/rakkan-eval/tests/read_vectors.py | diff crates/rakkan-eval/tests/read_vectors.txt -
+        run: python3 crates/rakkan-eval/tests/read_vectors.py | diff test-vectors/read_from_pixels.txt -

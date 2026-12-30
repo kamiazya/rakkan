@@ -571,9 +571,8 @@ fn crc_reference(data: &[u8]) -> u16 {
 }
 
 /// The test vectors of the generated CRC: lines `magic id crc` (decimal), computed by
-/// compiled Lean from the mathematical definition (see `rakkan-kernels`).
-const CRC_VECTORS: &str =
-    include_str!("../../../rakkan-kernels/src/checksum/crc16_ccitt_false/vectors.txt");
+/// compiled Lean from the mathematical definition (see `test-vectors/README.md`).
+const CRC_VECTORS: &str = include_str!("../../../../test-vectors/crc16_ccitt_false.txt");
 
 /// [`crc_reference`] of the six bytes that the generated functions hash: the low 16 bits of
 /// `magic`, then `id`, both big-endian.
@@ -593,19 +592,22 @@ fn crc_inputs() -> Vec<(u32, u32)> {
     for line in CRC_VECTORS.lines().filter(|l| !l.starts_with('#')) {
         let row: Vec<u32> = line
             .split(' ')
-            .map(|n| n.parse().expect("vectors.txt holds decimal numbers"))
+            .map(|n| {
+                n.parse()
+                    .expect("crc16_ccitt_false.txt holds decimal numbers")
+            })
             .collect();
         let [magic, id, crc] = row[..] else {
-            panic!("vectors.txt: {line:?}")
+            panic!("crc16_ccitt_false.txt: {line:?}")
         };
         assert_eq!(
             crc_reference_magic_id(magic, id),
             crc,
-            "vectors.txt: {line:?}"
+            "crc16_ccitt_false.txt: {line:?}"
         );
         inputs.push((magic, id));
     }
-    assert!(!inputs.is_empty(), "vectors.txt has no rows");
+    assert!(!inputs.is_empty(), "crc16_ccitt_false.txt has no rows");
     println!("{} Lean test vectors equal the reference", inputs.len());
     for magic in 0..=0xFFFF {
         for id in [0, 1, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFE, 0xFFFF_FFFF] {
