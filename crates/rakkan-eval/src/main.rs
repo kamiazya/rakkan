@@ -10,10 +10,11 @@ use image::{ImageFormat, RgbImage};
 use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
 #[cfg(test)]
 use rakkan_detect::blue_plane;
+use rakkan_detect::internals::{self, detect_synced};
 use rakkan_detect::{
     any_level_detectors, detect_any_level, detect_coded, detect_prefiltered, detect_scaled_with,
-    detect_synced, smoothness, Decision, Decoder, Detection, Estimate, LevelDetector, Passing,
-    Prefilter, Sync, Whiten,
+    smoothness, Decision, Decoder, Detection, Estimate, LevelDetector, Passing, Prefilter, Sync,
+    Whiten,
 };
 #[cfg(test)]
 use rakkan_detect::{detect_scaled, detect_with};
@@ -1243,7 +1244,7 @@ impl Transform {
     fn attack_map(self, w: u32, h: u32) -> Option<[f64; 4]> {
         match self {
             Transform::Geo(g, _) => Some(g.map_at_centre(w, h)),
-            Transform::None | Transform::Jpeg(..) => Some(rakkan_detect::IDENTITY),
+            Transform::None | Transform::Jpeg(..) => Some(internals::IDENTITY),
             _ => None,
         }
     }
@@ -1809,7 +1810,7 @@ fn run_image(
                     hu,
                     pattern.chip,
                     sync,
-                    attack_map.unwrap_or(rakkan_detect::IDENTITY),
+                    attack_map.unwrap_or(internals::IDENTITY),
                 )),
                 _ => None,
             };
@@ -1925,7 +1926,7 @@ fn diagnosis_json(
     sync: &Sync,
     truth: [f64; 4],
 ) -> String {
-    let Some(lat) = rakkan_detect::lattices(plane, w, h, chip, sync) else {
+    let Some(lat) = internals::lattices(plane, w, h, chip, sync) else {
         return "null".into();
     };
     let num = |v: f64| {
@@ -1965,8 +1966,8 @@ fn diagnosis_json(
         let other = lat.found.iter().find(|e| !near(e.map));
         format!(
             ",\"truth_coverage\":{},\"best_other_coverage\":{}",
-            num(rakkan_detect::harmonic_coverage(s, truth, p)),
-            other.map_or("null".into(), |e| num(rakkan_detect::harmonic_coverage(
+            num(internals::harmonic_coverage(s, truth, p)),
+            other.map_or("null".into(), |e| num(internals::harmonic_coverage(
                 s, e.map, p
             )))
         )
@@ -2050,14 +2051,14 @@ fn chip_grid(
             rows8: mean(rows8),
         }
     };
-    let mut out = vec![energies(plane, w, h, rakkan_detect::IDENTITY)];
+    let mut out = vec![energies(plane, w, h, internals::IDENTITY)];
     let Some(sync) = sync else { return out };
     for e in estimates {
-        let (warped, ww, wh) = rakkan_detect::warp(plane, w, h, e.map);
+        let (warped, ww, wh) = internals::warp(plane, w, h, e.map);
         out.push(energies(&warped, ww, wh, e.map));
     }
-    if let (_, Some(hom)) = rakkan_detect::estimate_homography(plane, w, h, chip, sync) {
-        if let Some((warped, ww, wh)) = rakkan_detect::warp_homography(plane, w, h, &hom) {
+    if let (_, Some(hom)) = internals::estimate_homography(plane, w, h, chip, sync) {
+        if let Some((warped, ww, wh)) = internals::warp_homography(plane, w, h, &hom) {
             out.push(energies(&warped, ww, wh, hom.a));
         }
     }

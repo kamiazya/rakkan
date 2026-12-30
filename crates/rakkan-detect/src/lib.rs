@@ -14,14 +14,24 @@ use rakkan_format::{packet_coded, payload_crc, Code, Key, Level, MAGIC, TILE};
 pub use rakkan_format::blue_plane;
 
 mod sync;
-pub use sync::{
-    autocorrelation, detect_synced, drop_sublattices, estimate, estimate_homography, fft,
-    harmonic_coverage, lattices, same_map, vote_bases, warp, warp_homography, Autocorrelation,
-    Estimate, Homography, Lattices, Spectrum, Sync, Whiten, CORE_MIN_SCALE, IDENTITY,
-};
+use sync::{detect_synced, IDENTITY};
+pub use sync::{Estimate, Sync, Whiten};
 
 mod level;
 pub use level::{any_level_detectors, detect_any_level, LevelDetector};
+
+#[doc(hidden)]
+pub mod internals {
+    //! The steps of the synchronization, for the evaluation tools and the tests of this
+    //! repository. Not part of the public API: anything here may change or disappear at any
+    //! time.
+
+    pub use crate::sync::{
+        autocorrelation, detect_synced, drop_sublattices, estimate, estimate_homography, fft,
+        harmonic_coverage, lattices, same_map, vote_bases, warp, warp_homography, Autocorrelation,
+        Homography, Lattices, Spectrum, CORE_MIN_SCALE, IDENTITY,
+    };
+}
 
 /// One phase hypothesis that passed the magic and CRC check.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,8 +47,8 @@ pub struct Passing {
     /// Bits flipped by the [`Decoder`] before the check; 0 without one. `z_min` is then
     /// taken over the bits that were not flipped.
     pub corrected: u32,
-    /// The map undone before the search (see [`detect_synced`]); [`IDENTITY`] without
-    /// synchronization. `dx` and `dy` are then offsets in the resampled plane.
+    /// The map undone before the search (see [`Estimate::map`]); `[1.0, 0.0, 0.0, 1.0]`, the
+    /// identity, without synchronization. `dx` and `dy` are then offsets in the resampled plane.
     pub map: [f64; 4],
 }
 
@@ -698,7 +708,7 @@ pub fn detect_scaled(
 }
 
 /// The phase search of [`detect_coded`] (or of [`detect_prefiltered`] without a decoder),
-/// with `filter`, and, with `sync`, the search of [`detect_synced`], under each scale
+/// with `filter`, and, with `sync`, the synchronization of [`Sync`], under each scale
 /// hypothesis of [`detect_scaled`]: for each `scale` the plane is resampled to
 /// `round(width / scale) × round(height / scale)` (a scale that leaves the size unchanged
 /// uses the plane as it is), and the whole search, including the prefilter and the lattice

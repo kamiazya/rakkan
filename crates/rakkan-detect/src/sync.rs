@@ -11,7 +11,7 @@ use rakkan_format::{Key, TILE};
 /// The map `[a, b, c, d]` that leaves the plane as it is.
 pub const IDENTITY: [f64; 4] = [1.0, 0.0, 0.0, 1.0];
 
-/// Parameters of the synchronization of [`detect_synced`].
+/// Parameters of the synchronization (`docs/reference/specification.md`, section 15).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sync {
     /// Estimated maps tried besides the identity (at most this many).
@@ -36,19 +36,19 @@ pub struct Sync {
     /// power spectrum of section 15.
     pub whiten: Option<Whiten>,
     /// With `n ≥ 2`, also estimate the lattice in an `n × n` grid of windows, fit a
-    /// homography to the local maps (see [`estimate_homography`]) and search under it as one
+    /// homography to the local maps (see `estimate_homography`) and search under it as one
     /// more map. 0 (the default) fits none; level `H` uses 3.
     pub windows: usize,
     /// Prefer the densest lattice: also refine the index-2 superlattices of every refined
-    /// map, and of those, once more (in [`lattices`]), and drop a refined map whose lattice
+    /// map, and of those, once more (in `lattices`), and drop a refined map whose lattice
     /// is a sublattice (of index 2 or more) of another refined map that scores at least
-    /// `min_relative_score` times as much (see [`drop_sublattices`]). Every point of a
+    /// `min_relative_score` times as much (see `drop_sublattices`). Every point of a
     /// sublattice is a peak of the full lattice, so both score alike; with a scale range
     /// down to 0.5, the tile lattice of a halved image has sublattices of the tile's own
     /// size in range, and its own basis peaks need not be among the [`PEAKS`] highest. Off
     /// (the default) keeps the estimate of section 15.
     pub dense: bool,
-    /// Order the maps that pass the floors of step 7 by their [`harmonic_coverage`] (the
+    /// Order the maps that pass the floors of step 7 by their `harmonic_coverage` (the
     /// share of the tile's harmonics, the points of the reciprocal lattice, that carry
     /// power above the whitening's floor), best first, instead of by their score; the
     /// floors, the reserved place of the default range and the windows are unchanged. The
@@ -56,7 +56,7 @@ pub struct Sync {
     /// the score accepts and is not counted as separate evidence. Off (the default).
     pub harmonic: bool,
     /// Also refine the lattices that most of the autocorrelation's peaks vote for (see
-    /// [`vote_bases`]), besides the pairs of the [`PEAKS`] highest peaks; they are scored and
+    /// `vote_bases`), besides the pairs of the [`PEAKS`] highest peaks; they are scored and
     /// selected like the others. The homography from windows does not use it. Off (the
     /// default).
     pub vote: bool,

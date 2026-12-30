@@ -8,10 +8,12 @@
 // `usize` constants of 64-bit targets, such as `1 << 61`.
 #![cfg(target_pointer_width = "64")]
 
+use rakkan_detect::internals::{
+    autocorrelation, fft, lattices, warp, warp_homography, Autocorrelation, Homography, IDENTITY,
+};
 use rakkan_detect::{
-    autocorrelation, detect, detect_any_level, detect_scaled, fft, lattices, prefilter, warp,
-    warp_homography, Autocorrelation, Decision, Detection, Homography, LevelDetector, Passing,
-    Prefilter, Sync, IDENTITY,
+    detect, detect_any_level, detect_scaled, prefilter, Decision, Detection, LevelDetector,
+    Passing, Prefilter, Sync,
 };
 use rakkan_format::{Key, Level};
 

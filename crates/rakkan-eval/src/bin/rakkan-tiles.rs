@@ -104,11 +104,13 @@ use gf2::{
 use image::imageops::{self, FilterType};
 use image::{ImageFormat, RgbImage};
 use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
+use rakkan_detect::internals::{
+    drop_sublattices, estimate, estimate_homography, lattices, same_map, vote_bases, warp,
+    warp_homography, Autocorrelation, Homography, Spectrum, CORE_MIN_SCALE, IDENTITY,
+};
 use rakkan_detect::{
-    drop_sublattices, estimate, estimate_homography, lattices, prefilter, resample, same_map,
-    syndrome, vote_bases, warp, warp_homography, Autocorrelation, Decision, Decoder, Detection,
-    Estimate, Homography, LevelDetector, Passing, Prefilter, Spectrum, Sync as SyncParams,
-    CORE_MIN_SCALE, IDENTITY,
+    prefilter, resample, syndrome, Decision, Decoder, Detection, Estimate, LevelDetector, Passing,
+    Prefilter, Sync as SyncParams,
 };
 use rakkan_format::{packet_coded, signs_coded, Channel, Code, Key, Level};
 use std::collections::BTreeMap;
@@ -1036,9 +1038,9 @@ fn smoothness_in(s: Shape, x: u64) -> u32 {
 /// Key-free choice between a rectangle `s` and its transpose: the mean product of the
 /// `wiener`-filtered plane (the library's, central 512 × 512 at most) with itself shifted by
 /// the short side along x and along y; the tile repeats after its short side along one axis
-/// only. Two products per pixel; `rakkan_detect::autocorrelation` would give the same two
-/// values by an FFT of the whole window, about 5 times slower than a pass of the search here.
-/// True for `s` itself.
+/// only. Two products per pixel; `rakkan_detect::internals::autocorrelation` would give the
+/// same two values by an FFT of the whole window, about 5 times slower than a pass of the
+/// search here. True for `s` itself.
 fn axis_is(s: Shape, plane: &[u8], width: usize, height: usize, chip: usize) -> bool {
     let short = s.w.min(s.h) * chip;
     let (w, h) = (width.min(512), height.min(512));
@@ -1229,11 +1231,12 @@ fn tile_frame(m: [f64; 4], b0: (f64, f64)) -> [f64; 4] {
     }
 }
 
-/// Level `H`'s detection for a tile of `shape` (as `rakkan_detect::detect_synced`): the phase
-/// search on the plane as it is, under every map of [`sync_maps`] and under the homography,
-/// each a search of `64c²` hypotheses pooled into one detection; the passing hypotheses
-/// record their map. Returns the phase sums of each searched plane (key-free, shared by the
-/// readers of the shape) with its map.
+/// Level `H`'s detection for a tile of `shape` (as
+/// `rakkan_detect::internals::detect_synced`): the phase search on the plane as it is,
+/// under every map of [`sync_maps`] and under the homography, each a search of `64c²`
+/// hypotheses pooled into one detection; the passing hypotheses record their map. Returns
+/// the phase sums of each searched plane (key-free, shared by the readers of the shape)
+/// with its map.
 #[allow(clippy::too_many_arguments)]
 fn sync_sums(
     plane: &[u8],
@@ -1504,7 +1507,7 @@ fn rect_in_range(l: [f64; 4], b0: (f64, f64), lo: f64, hi: f64) -> bool {
 /// The library's harmonic coverage for the tile of `s` with basis `L`: the share of the
 /// points `f = L⁻ᵀ n` of the reciprocal lattice with `|n₁| < w`, `|n₂| < h` (inside the first
 /// zero of the chip along each side; one of each pair `±n`) whose nearest bin of `spectrum`
-/// has a positive weight. For `w = h = 8` this is `rakkan_detect::harmonic_coverage`.
+/// has a positive weight. For `w = h = 8` this is `rakkan_detect::internals::harmonic_coverage`.
 fn rect_coverage(spectrum: &Spectrum, l: [f64; 4], s: Shape) -> f64 {
     let d = det2(l);
     if d.is_nan() || d.abs() <= 1e-12 {
@@ -1533,12 +1536,12 @@ fn rect_coverage(spectrum: &Spectrum, l: [f64; 4], s: Shape) -> f64 {
 
 /// Level `H`'s global maps for a tile of `shape` from its lattice `M B₀ Z²` (`B₀ = diag(wc,
 /// hc)`) estimated on the plane as it is, in the tile's frame: the steps of
-/// `rakkan_detect::estimate` with the square `8c · Z²` replaced by `B₀ Z²`. For a square tile
-/// it is the library's estimate itself.
+/// `rakkan_detect::internals::estimate` with the square `8c · Z²` replaced by `B₀ Z²`. For a
+/// square tile it is the library's estimate itself.
 ///
 /// 1. The library's window, prefilter, whitened autocorrelation and spectrum
-///    (`rakkan_detect::lattices` called with an empty annulus, so that it only computes
-///    them), with lags up to `max(⌊min side / 3⌋, ⌈1.5 · max_scale · max(w, h) c⌉ + 2)`: the
+///    (`rakkan_detect::internals::lattices` called with an empty annulus, so that it only
+///    computes them), with lags up to `max(⌊min side / 3⌋, ⌈1.5 · max_scale · max(w, h) c⌉ + 2)`: the
 ///    library's rule with the longer side in place of `8c`.
 /// 2. The local maxima of the autocorrelation; the [`RECT_PEAKS`] highest in the annulus of
 ///    the shorter side `[min_scale, max_scale] · min(w, h) c ± 1` at or above
@@ -1546,7 +1549,7 @@ fn rect_coverage(spectrum: &Spectrum, l: [f64; 4], s: Shape) -> f64 {
 /// 3. Every pair of a short and a long peak that is not nearly collinear spans a basis; it
 ///    is reduced and oriented in the tile's frame ([`tile_frame`]), refined
 ///    ([`rect_refine`]), kept if in range ([`rect_in_range`]) and scored ([`rect_score`]).
-///    With `sync.vote`, the lattices that `rakkan_detect::vote_bases` ranks highest (the
+///    With `sync.vote`, the lattices that `rakkan_detect::internals::vote_bases` ranks highest (the
 ///    [`RECT_VOTE_VECTORS`] highest peaks of each annulus span its bases, the
 ///    [`RECT_VOTE_POINTS`] highest positive maxima vote), up to [`RECT_VOTED`] not refined
 ///    above; with `sync.dense`, the index-2 superlattices twice and the library's
