@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A second reader of the levels L and M, written from docs/reference/specification.md and not from
-the Rust code. It writes read_vectors.txt, which read_vectors.rs compares with the library.
+the Rust code. It writes read_vectors.txt, which read_vectors.rs compares with the library. This file
+is a rewrite, made after a first version had been compared with the library; no value is taken from it.
 
   python3 read_vectors.py > read_vectors.txt
 

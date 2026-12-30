@@ -29,7 +29,7 @@ More expected values:
 
 - **Signs of four more IDs**, and what each level adds to which channels: the constants at the top of [`marked_images_stay_readable.rs`](../../crates/rakkan-eval/tests/marked_images_stay_readable.rs). They were computed from the specification, not from the library.
 
-- **From pixels to an ID**: [`read_vectors.txt`](../../crates/rakkan-eval/tests/read_vectors.txt), four small images read at the levels `L` and `M`. The values come from [`read_vectors.py`](../../crates/rakkan-eval/tests/read_vectors.py), a second reader in plain Python that was written from the specification, not from the library. Its functions `image` and `main` say how the images are made, in integers; `marked-L`, `marked-M` and `cropped-M` carry ID 42.
+- **From pixels to an ID**: [`read_vectors.txt`](../../crates/rakkan-eval/tests/read_vectors.txt), four small images read at the levels `L` and `M`. The values come from [`read_vectors.py`](../../crates/rakkan-eval/tests/read_vectors.py), a second reader in plain Python that was written from the specification and does not use the library. Its functions `image` and `main` say how the images are made, in integers; `marked-L`, `marked-M` and `cropped-M` carry ID 42.
 
   | Line | Meaning |
   |---|---|

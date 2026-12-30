@@ -1,5 +1,5 @@
 //! From pixels to an ID: the library against `read_vectors.txt`, the answers of a second reader
-//! (`read_vectors.py`) that was written from the specification and not from the Rust code.
+//! (`read_vectors.py`) that was written from the specification and does not use the library.
 
 use rakkan_detect::LevelDetector;
 use rakkan_embed::embed_level;
