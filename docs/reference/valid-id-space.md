@@ -316,7 +316,7 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 | kamiazya/rakkan#19 identifier lifecycle | Issuance collisions; how `S` grows and shrinks (closure under subsets) |
 | kamiazya/rakkan#20 resolution protocols | The acceptance mode and the lookup that makes `WI_S` and `FW` relevant |
 | kamiazya/rakkan#21 semantic versioning | Format, profile and application-schema versions kept apart |
-| kamiazya/rakkan#34 minimum distance by proof | The evidence kind of the distance-8 criterion: counted. The proof was planned in Lean, which this repository no longer uses |
+| kamiazya/rakkan#34 minimum distance by proof | The evidence kind of the distance-8 criterion: counted, and proven in Lean for a model of the packet ([`formal/`](../../formal/README.md)) |
 | kamiazya/rakkan#37 baseline capacity | `cap` and `cap_E` intervals for the current formats under named profiles |
 | kamiazya/rakkan#38 logical-to-physical mapping | `λ ≤ \|S\|`; injective maps into `S` |
 | kamiazya/rakkan#39 joint codebook capacity | Set criteria, conflict graphs, bounds on `cap` |

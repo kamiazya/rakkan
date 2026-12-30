@@ -74,6 +74,8 @@ pub fn payload_crc(magic: u16, id: u32) -> u16 {
 }
 
 /// The 64-bit packet of `id` under `code`.
+///
+/// The Lean model `packet` and its theorems are in `formal/README.md`.
 pub fn packet_coded(id: u32, code: Code) -> u64 {
     let crc = payload_crc(MAGIC, id);
     let head = match code {
