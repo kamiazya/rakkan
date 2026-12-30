@@ -8,7 +8,7 @@ A level fixes how strongly the mark is embedded and how hard the detector search
 | `M` | JPEG down to quality 50, crops | rotation, aspect change, perspective; a resize, unless you [search the scale](read-downscaled-images.md) | about 42 dB | 1.5 · 10⁻⁵ |
 | `H` | JPEG, crops, rotations up to ±10°, aspect changes, perspective, downscales to 75 % and 50 % | stronger downscales, blurring, regeneration by a model | about 36 dB | 6.2 · 10⁻⁵ |
 
-The counts behind this table are in the [robustness levels report](../contributing/results/2026-12-01-levels.md) and, for downscales, the [downscales report](../contributing/results/2026-12-02-scale-default.md). "Survives" means most of the images were read, not all; the reports give the numbers per condition. The false-detection column is an estimate under a model in which an unmarked image's bits behave like fair coins ([specification](../reference/specification.md), section 16).
+The counts behind this table are in the [robustness levels report](../contributing/results/2026-12-01-levels.md) and, for downscales, the [downscales report](../contributing/results/2026-12-02-scale-default.md). "Survives" means most of the images were read, not all: after a crop to 50 % of each side, for example, `L` was read in 37 of the 40 images, `M` in 25 and `H` in 29. The images were 512 × 512 pixels. Smaller ones lost more: at 230 × 512, the same crop left 27, 12 and 24 of 40. Larger ones [lost less](#check-the-size-of-the-image). The reports give the numbers per condition. The false-detection column is an estimate under a model in which an unmarked image's bits behave like fair coins ([specification](../reference/specification.md), section 16).
 
 ## Embed and read at a level
 

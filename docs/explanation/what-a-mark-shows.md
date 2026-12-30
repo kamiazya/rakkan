@@ -19,7 +19,7 @@ The measurements are on a small set:
 
 - At the default level `L`, 39 of 40 untransformed real images were read ([robustness levels report](../contributing/results/2026-12-01-levels.md)). The 40 images are public-domain and CC0 wallpapers chosen by hand ([datasets/wallpaper-pd-cc0](../../datasets/wallpaper-pd-cc0/README.md)), not a random sample.
 - No unmarked image was detected in any of the 17,640 unmarked trials of the level runs. With no event observed, `n` trials bound the rate only at about `3 / n` per configuration, far above the estimate.
-- `L` does not survive JPEG or resizing. `M` reads JPEG down to quality 50 on most of the images; `H` adds rotations, aspect changes and keystones. `H` also reads images downscaled to 75 % and 50 % without knowing the original size ([downscales report](../contributing/results/2026-12-02-scale-default.md)); `M` reads them only with the optional [scale search](../how-to-guides/read-downscaled-images.md), and `L` not at all ([scale search report](../contributing/results/2026-12-01-scale-levels.md)).
+- `L` does not survive JPEG or resizing. `M` reads JPEG down to quality 50 on most of the images; `H` adds rotations, aspect changes and keystones, also on most of them, not on all. `H` also reads most images downscaled to 75 % and 50 % without knowing the original size ([downscales report](../contributing/results/2026-12-02-scale-default.md)); `M` reads them only with the optional [scale search](../how-to-guides/read-downscaled-images.md), and `L` not at all ([scale search report](../contributing/results/2026-12-01-scale-levels.md)).
 
 ## What the application must check
 
