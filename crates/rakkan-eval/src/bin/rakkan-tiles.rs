@@ -112,7 +112,8 @@ use rakkan_detect::{
     prefilter, resample, syndrome, Decision, Decoder, Detection, Estimate, LevelDetector, Passing,
     Prefilter, Sync as SyncParams,
 };
-use rakkan_format::{packet_coded, signs_coded, Channel, Code, Key, Level};
+use rakkan_format::internals::{packet_coded, signs_coded};
+use rakkan_format::{Channel, Code, Key, Level};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::num::NonZeroU32;

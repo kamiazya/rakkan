@@ -14,7 +14,8 @@
 //! run on two threads and count each other's allocations.
 
 use rakkan_detect::{Decision, LevelDetector};
-use rakkan_format::{position, signs_coded, Key, Level};
+use rakkan_format::internals::{position, signs_coded};
+use rakkan_format::{Key, Level};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 

@@ -5,11 +5,12 @@
 // The extreme sizes below are `usize` constants of 64-bit targets, such as `1 << 63`.
 #![cfg(target_pointer_width = "64")]
 
-use rakkan_embed::{
+use rakkan_embed::internals::{
     dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, local_variance,
     masked_amplitude, texture_amplitudes, Masking,
 };
-use rakkan_format::{position, signs_coded, Channel, Code, Key, Pattern};
+use rakkan_format::internals::{position, signs_coded};
+use rakkan_format::{Channel, Code, Key, Pattern};
 use rakkan_kernels::image::tile_pattern::{tile_pattern_masked_pixel, tile_pattern_masked_word};
 
 /// The message of the panic of `f`; fails if `f` returns.

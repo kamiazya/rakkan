@@ -12,7 +12,7 @@ Each statement carries a status, listed in section 8: **definition**; **derived*
 |---|---|
 | `f` | A format of [formats](formats.md), for example `rakkan-poc/parity/c1-blue`. |
 | `k` | ID bits of `f`. All current formats: `k = 32`. |
-| `p_f(x)` | The 64-bit packet of ID `x` (`packet_coded`, `crates/rakkan-format/src/lib.rs:145`). |
+| `p_f(x)` | The 64-bit packet of ID `x` (`packet_coded`, `crates/rakkan-format/src/internals.rs`). |
 | `g`, `m(x) = p_f(x) ⊕ g` | The key's 64 chips; the mark's pattern. |
 | `Π` | A quality profile (section 3). |
 | `c ∈ C(Π)` | A per-ID criterion of `Π`. `C_S(Π)` holds the set criteria (section 4). |
@@ -28,7 +28,7 @@ Each statement carries a status, listed in section 8: **definition**; **derived*
 
 ### 2.1 Nominal IDs `N`
 
-`N_f = {0, 1}^k`, every value of the ID field, `|N_f| = 2^k = 2³²`. The ID bits are copied into packet bits 16–47 verbatim, so `p_f` is injective (`crates/rakkan-format/src/lib.rs:145–153`; [specification](specification.md), section 3).
+`N_f = {0, 1}^k`, every value of the ID field, `|N_f| = 2^k = 2³²`. The ID bits are copied into packet bits 16–47 verbatim, so `p_f` is injective (`packet_coded`, `crates/rakkan-format/src/internals.rs`; [specification](specification.md), section 3).
 
 ### 2.2 Structurally admissible IDs `A`
 
@@ -36,7 +36,7 @@ Each statement carries a status, listed in section 8: **definition**; **derived*
 
 **For all three current formats, `A = N`.**
 
-- The embedding takes any `u32`, with no check: `embed`, `embed_coded`, `embed_level` (`crates/rakkan-embed/src/lib.rs:41`, `:76`, `:137`).
+- The embedding takes any `u32`, with no check: `embed` and `embed_level` (`crates/rakkan-embed/src/lib.rs`), and `embed_coded` (`crates/rakkan-embed/src/internals.rs`), which both call.
 - The decoder accepts any packet within the radius (`Decoder::new`, `Decoder::decode`, `crates/rakkan-detect/src/lib.rs:372`, `:417`). The decision can return `Detected(id)` for any `id` (`Decision`, `:45`; `Detection::decide`, `:112–125`).
 - [Formats](formats.md), "Seed family and registry", says that certain-collision IDs are "not to be issued", and that no issuer applies this rule yet.
 - Two experiments narrow the IDs. Neither is part of `A`:
@@ -327,7 +327,7 @@ Derived: if `σ(m(x)) ⊕ g = p(y)`, then `m(y) = σ(m(x))`, so `y` is among the
 | Statement | Status |
 |---|---|
 | The sets `N`, `A`, `V`, `E`, `F`, `NF`, `U`; the risks; `J`; `cap`, `b` | definition |
-| `p_f` is injective; `\|N\| = 2³²` | derived (`crates/rakkan-format/src/lib.rs:145–153`) |
+| `p_f` is injective; `\|N\| = 2³²` | derived (`packet_coded`, `crates/rakkan-format/src/internals.rs`) |
 | `A = N` for the three current formats | derived from the code cited in 2.2 (no check on the ID at embedding or decision) |
 | The harness never embeds ID 0 from its stream | derived (xorshift32 keeps a nonzero state nonzero) |
 | The inclusions of 2.4 that hold by definition | derived |

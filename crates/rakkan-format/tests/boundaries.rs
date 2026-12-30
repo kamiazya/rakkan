@@ -3,7 +3,7 @@
 // The extreme sizes below are `usize` constants of 64-bit targets, such as `1 << 32`.
 #![cfg(target_pointer_width = "64")]
 
-use rakkan_format::{blue_plane, position, Channel, TILE};
+use rakkan_format::{blue_plane, internals::position, Channel, TILE};
 
 /// The tile position is below 64 at every coordinate and chip size, also at `usize::MAX`;
 /// a chip size at or above both coordinates gives position 0.

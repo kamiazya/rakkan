@@ -1,5 +1,5 @@
 // Embedding of the rakkan PoC watermark (docs/reference/specification.md, sections 3 to 5 and 10),
-// as a compute shader. The same rules as `rakkan_embed::embed_coded` on the CPU; with the
+// as a compute shader. The same rules as `rakkan_embed::internals::embed_coded` on the CPU; with the
 // parameters of the default level (L: code 1, amplitude 1, chip size 1, blue), the same as
 // `rakkan_embed::embed`.
 //
@@ -9,12 +9,12 @@
 // channel, the add and clamp, and the byte packing of the word).
 // Hand-written here: the parameters, the bindings, the word index and its bound check.
 // The two pattern words are computed once per image on the host by
-// `rakkan_format::pattern_words` (generated chip words and CRC, hand-written packet, parity
+// `rakkan_format::internals::pattern_words` (generated chip words and CRC, hand-written packet, parity
 // and the XOR with the chips). See PROVENANCE.md.
 import rakkan_kernels::image::tile_pattern::tile_pattern_masked_word;
 
 struct Params {
-    // The 64-bit pattern of rakkan_format::pattern_words: bit k (bit 31 - k of g0 for
+    // The 64-bit pattern of rakkan_format::internals::pattern_words: bit k (bit 31 - k of g0 for
     // k < 32, bit 63 - k of g1 otherwise) is set where tile position k gets +A.
     g0: u32,
     g1: u32,

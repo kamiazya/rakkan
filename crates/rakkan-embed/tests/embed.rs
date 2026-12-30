@@ -2,13 +2,13 @@
 //! embed and then detect are in `crates/rakkan-eval/tests/roundtrip.rs`.
 
 use core::num::NonZeroU32;
-use rakkan_embed::{
-    dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, embed_uniform, embed_with,
-    local_variance, masked_amplitude, texture_amplitudes, Masking,
+use rakkan_embed::internals::{
+    dither, embed_amplitudes, embed_channels, embed_coded, embed_masked, local_variance,
+    masked_amplitude, texture_amplitudes, Masking,
 };
-use rakkan_format::{
-    pattern_words, position, signs_coded, Channel, Code, InputError, Key, Pattern, TILE,
-};
+use rakkan_embed::{embed_uniform, embed_with};
+use rakkan_format::internals::{pattern_words, position, signs_coded};
+use rakkan_format::{Channel, Code, InputError, Key, Pattern, TILE};
 use rakkan_kernels::image::tile_pattern::tile_pattern_masked_word;
 
 /// SplitMix64, used only to draw test cases (independent of the code under test).

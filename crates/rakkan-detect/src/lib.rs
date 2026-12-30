@@ -8,9 +8,10 @@
 //! and error patterns of the packet codes (`syndrome`, `Decoder`), which build on the packet
 //! and CRC of `rakkan-format`; see `PROVENANCE.md`.
 
-use rakkan_format::{packet_coded, payload_crc, Code, Key, Level, MAGIC, TILE};
+use rakkan_format::internals::{packet_coded, payload_crc, MAGIC};
+use rakkan_format::{Code, Key, Level, TILE};
 
-/// Re-exported from `rakkan-format`, where [`rakkan_format::Channel::plane`] uses it.
+/// Re-exported from `rakkan-format`.
 pub use rakkan_format::blue_plane;
 
 mod sync;

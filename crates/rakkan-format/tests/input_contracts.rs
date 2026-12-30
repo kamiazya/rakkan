@@ -5,7 +5,7 @@
 //! the behaviour is intended. Tests marked "debug" depend on overflow checks, which the test
 //! profile has and a release build has not.
 
-use rakkan_format::{blue_plane, position, Channel, Key};
+use rakkan_format::{blue_plane, internals::position, Channel, Key};
 
 /// The message of the panic of `f`; fails if `f` returns.
 fn panic_message<R>(f: impl FnOnce() -> R) -> String {

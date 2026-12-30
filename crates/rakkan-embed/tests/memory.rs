@@ -12,7 +12,8 @@
 //! The counters are global, so this file holds a single test: two tests in one binary would
 //! run on two threads and count each other's allocations.
 
-use rakkan_embed::{embed_level, embed_uniform, texture_amplitudes, Masking};
+use rakkan_embed::internals::{texture_amplitudes, Masking};
+use rakkan_embed::{embed_level, embed_uniform};
 use rakkan_format::{Channel, Code, Key, Level, Pattern};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};

@@ -20,8 +20,11 @@ use rakkan_detect::{
 use rakkan_detect::{detect_scaled, detect_with};
 #[cfg(test)]
 use rakkan_embed::embed_with;
-use rakkan_embed::{embed_amplitudes, embed_channels, embed_coded, texture_amplitudes, Masking};
-use rakkan_format::{packet_coded, Channel, Code, Key, Level, Pattern};
+use rakkan_embed::internals::{
+    embed_amplitudes, embed_channels, embed_coded, texture_amplitudes, Masking,
+};
+use rakkan_format::internals::packet_coded;
+use rakkan_format::{Channel, Code, Key, Level, Pattern};
 use rakkan_kernels::random::xorshift32::xorshift32_step;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -2366,7 +2369,7 @@ fn summary(
             let _ = writeln!(
                 out,
                 "- Namespace `{}`, seed `{:#010x}`, chips G0 `{:#010x}`, G1 `{:#010x}`",
-                rakkan_format::NAMESPACE,
+                rakkan_format::internals::NAMESPACE,
                 key.seed,
                 key.g0,
                 key.g1
@@ -2384,13 +2387,13 @@ G1 `{:#010x}`), given by `--embed-seed` and `--detect-seed`; the seed of `{}` is
                 d.seed,
                 d.g0,
                 d.g1,
-                rakkan_format::NAMESPACE,
+                rakkan_format::internals::NAMESPACE,
                 Key::poc().seed
             );
         }
     }
     let tile = 8 * pattern.chip;
-    let _ = writeln!(out, "- Magic `{:#06x}`, CRC-16/CCITT-FALSE, tile {tile} × {tile}, phase search over all {} offsets", rakkan_format::MAGIC, tile * tile);
+    let _ = writeln!(out, "- Magic `{:#06x}`, CRC-16/CCITT-FALSE, tile {tile} × {tile}, phase search over all {} offsets", rakkan_format::internals::MAGIC, tile * tile);
     // Printed only away from the defaults, so that a default run reproduces earlier summaries.
     if pattern != Pattern::default() {
         let _ = writeln!(

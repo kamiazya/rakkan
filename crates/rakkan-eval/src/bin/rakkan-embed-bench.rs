@@ -31,7 +31,8 @@ use std::time::Instant;
 
 use rakkan_detect::LevelDetector;
 use rakkan_embed::embed_level;
-use rakkan_format::{position, signs_coded, Channel, Code, Key, Level, Pattern};
+use rakkan_format::internals::{position, signs_coded};
+use rakkan_format::{Channel, Code, Key, Level, Pattern};
 
 /// The ID that is embedded.
 const ID: u32 = 0x1234_5678;

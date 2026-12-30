@@ -7,7 +7,7 @@
 
 use core::num::NonZeroU32;
 use rakkan_detect::syndrome;
-use rakkan_format::{packet_coded, Code, Key};
+use rakkan_format::{internals::packet_coded, Code, Key};
 
 /// The 64 chips of `seed` in packet order: chip `k` at bit `63 − k`. 0 for seed 0.
 pub fn mask(seed: u32) -> u64 {

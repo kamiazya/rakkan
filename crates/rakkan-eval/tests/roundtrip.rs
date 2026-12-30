@@ -6,7 +6,8 @@ use rakkan_detect::{
     blue_plane, detect, detect_coded, detect_prefiltered, detect_scaled, detect_with, prefilter,
     scale_grid, Decision, Decoder, LevelDetector, Prefilter,
 };
-use rakkan_embed::{embed, embed_coded, embed_level, embed_masked, embed_with, Masking};
+use rakkan_embed::internals::{embed_coded, embed_masked, Masking};
+use rakkan_embed::{embed, embed_level, embed_with};
 use rakkan_format::{Channel, Code, Key, Level, Pattern};
 
 /// SplitMix64, used only to draw test cases (independent of the code under test).

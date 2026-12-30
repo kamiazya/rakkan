@@ -18,7 +18,8 @@
 #![cfg(target_pointer_width = "64")]
 
 use core::num::NonZeroU32;
-use rakkan_format::{packet_coded, position, signs_coded, Code, Key, TILE};
+use rakkan_format::internals::{packet_coded, position, signs_coded};
+use rakkan_format::{Code, Key, TILE};
 use rakkan_kernels::image::tile_pattern::tile_pattern_masked_pixel;
 use rakkan_kernels::random::xorshift32::xorshift32_step;
 

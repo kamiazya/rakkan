@@ -116,7 +116,7 @@ use gf2::{
     phase_risk, Basis, Perm, Span,
 };
 use rakkan_detect::{smoothness, syndrome};
-use rakkan_format::{packet_coded, Code, TILE};
+use rakkan_format::{internals::packet_coded, Code, TILE};
 use rakkan_kernels::random::xorshift32::xorshift32_step;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};

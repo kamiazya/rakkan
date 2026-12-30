@@ -8,7 +8,7 @@
 // `usize` constants of 64-bit targets, such as `1 << 32`.
 #![cfg(target_pointer_width = "64")]
 
-use rakkan_embed::{local_variance, masked_amplitude, texture_amplitudes, Masking};
+use rakkan_embed::internals::{local_variance, masked_amplitude, texture_amplitudes, Masking};
 
 /// The message of the panic of `f`; fails if `f` returns.
 fn panic_message<R>(f: impl FnOnce() -> R) -> String {
@@ -85,7 +85,7 @@ fn currently_local_variance_at_extreme_coordinates() {
 /// contract changes.
 ///
 /// [`masked_amplitude`] does not check the knee (documented as 1 to 255; only
-/// [`rakkan_embed::embed_masked`] checks it). With knee 0 the condition `256 k² · 0 ≤ rhs`
+/// [`rakkan_embed::internals::embed_masked`] checks it). With knee 0 the condition `256 k² · 0 ≤ rhs`
 /// always holds and the result is `max` for every gain, also gain 0, for which every valid
 /// knee gives 0.
 #[test]

@@ -33,7 +33,8 @@ mod gf2;
 use core::num::NonZeroU32;
 use gf2::{apply, brute_force, columns, coset_weight, ell, mask, perms, s, s_lin, Low, Perm, Span};
 use rakkan_detect::Decoder;
-use rakkan_format::{packet_coded, Code, NAMESPACE};
+use rakkan_format::internals::{packet_coded, NAMESPACE};
+use rakkan_format::Code;
 use sha2::{Digest, Sha256};
 
 /// Domain-separation tag of the candidate derivation.
@@ -150,7 +151,9 @@ fn main() {
     println!("- Every parity packet has even weight (10,000 random IDs; the generator has the factor x + 1): {even}");
 
     // 2. Seeds.
-    let poc = rakkan_format::seed_from_namespace(NAMESPACE).unwrap().get();
+    let poc = rakkan_format::internals::seed_from_namespace(NAMESPACE)
+        .unwrap()
+        .get();
     let mut seeds: Vec<(String, u32)> = vec![(format!("{NAMESPACE} (legacy derivation)"), poc)];
     for n in NAMES {
         seeds.push((n.to_string(), candidate_seed(n).unwrap().get()));
