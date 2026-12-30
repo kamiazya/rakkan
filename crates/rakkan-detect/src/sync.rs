@@ -2320,6 +2320,25 @@ mod tests {
         }
     }
 
+    /// Without its projective terms, [`warp_homography`] gives the bytes of [`warp`]. The exact
+    /// size of the output must not be a whole number: the bisection stops just below it, and the
+    /// output is then one pixel smaller than that of `warp` (for example under the identity).
+    #[test]
+    fn a_homography_without_projective_terms_warps_like_its_map() {
+        let mut rng = Rng(0x5eed_0b0c);
+        let (w, h) = (61, 47);
+        let img: Vec<u8> = (0..w * h).map(|_| (rng.next() >> 56) as u8).collect();
+        for (degrees, scale) in [(3.0, 0.75), (-7.0, 1.0), (20.0, 1.3)] {
+            let a = rotation(degrees).map(|v| v * scale);
+            let homography = Homography { a, g: [0.0; 2] };
+            assert_eq!(
+                warp_homography(&img, w, h, &homography),
+                Some(warp(&img, w, h, a)),
+                "{degrees}°, {scale}"
+            );
+        }
+    }
+
     /// With a scale range below [`CORE_MIN_SCALE`], every map refined with the range of
     /// section 15 is still refined, because the peaks of that range are chosen apart from
     /// those below it. Checks of 20 to 48 pixels (against the tile's 64) put many high peaks

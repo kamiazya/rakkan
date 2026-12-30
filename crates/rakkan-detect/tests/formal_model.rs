@@ -41,11 +41,17 @@ impl Decoders {
             }
             "decode" => {
                 let (_, d) = self.0.iter().find(|d| d.0 == setting).expect("a decoder");
-                match d.decode(word, z) {
+                // A failed assertion or a wrong packet is an answer that the model never gives, so
+                // that the caller reports it (and the random test reduces it first).
+                let Ok(read) = std::panic::catch_unwind(|| d.decode(word, z)) else {
+                    return "panicked".to_string();
+                };
+                match read {
                     Some((packet, flipped)) => {
-                        assert_eq!(packet ^ flipped, word, "{request}: the flipped bits");
                         let id = (packet >> 16) as u32;
-                        assert_eq!(packet, packet_coded(id, d.code()), "{request}: the packet");
+                        if packet ^ flipped != word || packet != packet_coded(id, d.code()) {
+                            return format!("packet {packet:016x}, flipped {flipped:016x}");
+                        }
                         format!("{id:08x}")
                     }
                     None => "none".to_string(),

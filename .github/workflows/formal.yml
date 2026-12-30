@@ -1,0 +1,69 @@
+name: formal
+
+# The Lean model in formal/: its proofs and their axioms, the vectors of the Rust tests, and the Rust packet and decoder
+# against the running model on random inputs. Separate from ci.yml, because the library needs no Lean.
+# Not a required check: the path filter means that it does not report on every pull request.
+on:
+  pull_request:
+    paths: &paths
+      - formal/**
+      - crates/rakkan-format/src/**
+      - crates/rakkan-kernels/src/checksum**
+      - crates/rakkan-detect/src/internals.rs
+      - crates/rakkan-detect/tests/formal_model.*
+      - .github/workflows/formal.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # As in ci.yml: only a new push to a pull request cancels the run of the old commit.
+  group: formal-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  ELAN_VERSION: v4.4.0
+  # Of elan-init.sh at that version.
+  ELAN_INIT_SHA256: a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53
+
+jobs:
+  formal:
+    name: proofs, axioms and the reference model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Not cached: the toolchain takes gigabytes, which would push the caches of ci.yml out.
+      - name: Install elan and the Lean version of formal/lean-toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/$ELAN_VERSION/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          echo "$ELAN_INIT_SHA256  $RUNNER_TEMP/elan-init.sh" | sha256sum --strict --check -
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          cd formal && "$HOME/.elan/bin/elan" --version && "$HOME/.elan/bin/lake" --version
+
+      - name: Check the proofs, their axioms and the vectors, and report the time and memory
+        run: |
+          python3 - <<'EOF'
+          import os, resource, subprocess, sys, time
+          start = time.monotonic()
+          code = subprocess.call(["bash", "formal/check.sh"])
+          used = resource.getrusage(resource.RUSAGE_CHILDREN)
+          line = (f"formal/check.sh: {time.monotonic() - start:.0f} s, {used.ru_utime + used.ru_stime:.0f} s of CPU, "
+                  f"largest process {used.ru_maxrss / 1024:.0f} MiB")
+          print(line)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(line + "\n")
+          sys.exit(code)
+          EOF
+
+      # rust-toolchain.toml selects the version.
+      - name: Compare the Rust code with the running model on random inputs
+        run: cargo test --locked -p rakkan-detect --test formal_model -- --include-ignored

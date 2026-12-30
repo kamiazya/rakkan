@@ -23,20 +23,23 @@ trap 'rm -f "$tmp"' EXIT
 echo "==> modules"
 # A file that nothing imports would not be checked.
 modules=(Main RakkanFormal)
-for file in RakkanFormal/*.lean; do
-  module=RakkanFormal.$(basename "$file" .lean)
+files=$(find RakkanFormal -name '*.lean' | LC_ALL=C sort)
+while IFS= read -r file; do
+  module=${file%.lean}
+  module=${module//\//.}
   if ! grep -qx "import $module" RakkanFormal.lean; then
     echo "FAIL: RakkanFormal.lean does not import $module" >&2
     exit 1
   fi
   modules+=("$module")
-done
+done <<<"$files"
 echo "==> lake build"
 lake build
 echo "==> axioms"
 lake env lean Axioms.lean
 echo "==> kernel"
-lake env leanchecker "${modules[@]}"
+# One thread: with the default, leanchecker of Lean 4.36.0 has crashed now and then.
+LEAN_NUM_THREADS=1 lake env leanchecker "${modules[@]}"
 echo "==> vectors"
 .lake/build/bin/rakkan-model vectors >"$tmp"
 if [ "${1:-}" = --update ]; then

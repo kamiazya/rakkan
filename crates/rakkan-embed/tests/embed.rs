@@ -656,6 +656,9 @@ fn texture_amplitudes_give_the_masked_embedding() {
 fn the_rounding_threshold_is_even_over_the_tile_positions() {
     let (w, h) = (256, 256);
     assert!((0..h).all(|y| (0..w).all(|x| dither(x, y) < 65_536)));
+    // Computed in Python from section 10 of the specification.
+    let known = [(0, 0), (1, 0), (0, 1), (7, 3), (1919, 1079)].map(|(x, y)| dither(x, y));
+    assert_eq!(known, [0, 8287, 18000, 14565, 59691]);
     let a: Vec<u8> = (0..w * h)
         .map(|i| ((128 * 256 + dither(i % w, i / w)) >> 16) as u8)
         .collect();

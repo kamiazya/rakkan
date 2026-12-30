@@ -15,10 +15,10 @@ packets of `e` and 0 is linear in `e`:
   for each of these check bits, plus possibly `kernelDelta`, the one nonzero difference whose
   check bits are 0. So the second case leaves two sums for each choice of at most 3 rows.
 
-Each of the four searches (one for the plain packets, three for the parity packets) goes through the 5,489 sums of at most 3 of 32 rows, in Lean's kernel
-(`decide +kernel`; the compiler is not trusted). The tables were computed outside Lean; the
-proofs only use that they pass the checks `delta_plain_rows`, `delta_parity_rows` and
-`fromCheck_rows` on the 32 one-bit IDs.
+Each of the four searches (one for the plain packets, three for the parity packets) goes through
+the 5,489 sums of at most 3 of 32 rows, in Lean's kernel (`decide +kernel`; the compiler is not
+trusted). The tables were computed outside Lean; the proofs only use that they pass the checks
+`delta_plain_rows`, `delta_parity_rows` and `fromCheck_rows` on the 32 one-bit IDs.
 -/
 
 namespace RakkanFormal
