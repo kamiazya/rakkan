@@ -1,5 +1,5 @@
 //! The hand-written mapping and signs of this crate ([`position`], [`signs_coded`],
-//! [`Key::chip`]) against the generated tile pattern of `rakkan-kernels`, which computes the
+//! [`key_chip`]) against the generated tile pattern of `rakkan-kernels`, which computes the
 //! same tile position and pattern bit inside `tile_pattern_masked_pixel`. Both are kept while
 //! they coexist (PROVENANCE.md, "Hand-written by design"), so their agreement is checked here
 //! bit for bit: on fixed vectors, at the boundaries, exhaustively on small ranges and on a
@@ -18,7 +18,7 @@
 #![cfg(target_pointer_width = "64")]
 
 use core::num::NonZeroU32;
-use rakkan_format::internals::{packet_coded, position, signs_coded};
+use rakkan_format::internals::{chips, key_chip, packet_coded, position, signs_coded};
 use rakkan_format::{Code, Key, TILE};
 use rakkan_kernels::image::tile_pattern::tile_pattern_masked_pixel;
 use rakkan_kernels::random::xorshift32::xorshift32_step;
@@ -154,18 +154,23 @@ fn keys() -> Vec<Key> {
     keys
 }
 
-/// [`Key::chip`] is the generated pattern lookup on the chip words, and the most significant
+/// [`key_chip`] is the generated pattern lookup on the chip words, and the most significant
 /// bit of the `(k + 1)`-th output of the generated xorshift32 step from the seed.
 #[test]
 fn key_chip_is_the_generated_lookup_and_the_step_stream() {
     for key in keys() {
-        let g = (key.g0 as u64) << 32 | key.g1 as u64;
-        let mut x = key.seed.get();
+        let g = chips(&key);
+        let mut x = key.seed().get();
         for k in 0..64 {
             x = xorshift32_step(x);
             let lookup = raised(g, (k % TILE) as u32, (k / TILE) as u32, 1) as u32;
-            assert_eq!(key.chip(k), lookup, "seed {:#x} chip {k}", key.seed);
-            assert_eq!(key.chip(k), x >> 31, "seed {:#x} chip {k}", key.seed);
+            assert_eq!(key_chip(&key, k), lookup, "seed {:#x} chip {k}", key.seed());
+            assert_eq!(
+                key_chip(&key, k),
+                x >> 31,
+                "seed {:#x} chip {k}",
+                key.seed()
+            );
         }
     }
 }
@@ -178,7 +183,7 @@ fn signs_are_the_generated_lookup_of_packet_and_chips() {
     let mut s = 0x1d5e_ed00u32;
     let (mut plus, mut minus) = (0usize, 0usize);
     for key in keys() {
-        let g = (key.g0 as u64) << 32 | key.g1 as u64;
+        let g = chips(&key);
         s = xorshift32_step(s);
         for id in [0, 1, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFE, 0xFFFF_FFFF, s] {
             for code in [Code::Plain, Code::Parity] {
@@ -191,7 +196,7 @@ fn signs_are_the_generated_lookup_of_packet_and_chips() {
                         sk,
                         if same { 1 } else { -1 },
                         "seed {:#x} id {id:#x} {code:?} k {k}",
-                        key.seed
+                        key.seed()
                     );
                     if sk == 1 {
                         plus += 1

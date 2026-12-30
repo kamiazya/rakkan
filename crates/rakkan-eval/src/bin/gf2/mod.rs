@@ -7,14 +7,14 @@
 
 use core::num::NonZeroU32;
 use rakkan_detect::internals::syndrome;
-use rakkan_format::{internals::packet_coded, Code, Key};
+use rakkan_format::{
+    internals::{chips, packet_coded},
+    Code, Key,
+};
 
 /// The 64 chips of `seed` in packet order: chip `k` at bit `63 − k`. 0 for seed 0.
 pub fn mask(seed: u32) -> u64 {
-    NonZeroU32::new(seed).map_or(0, |s| {
-        let k = Key::from_seed(s);
-        (k.g0 as u64) << 32 | k.g1 as u64
-    })
+    NonZeroU32::new(seed).map_or(0, |s| chips(&Key::from_seed(s)))
 }
 
 /// The syndrome of the parity code (head and CRC mismatch), and its linear part.

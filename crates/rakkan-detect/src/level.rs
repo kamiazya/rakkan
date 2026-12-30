@@ -180,7 +180,7 @@ pub fn detect_level_with_maps(
 /// the identity map is always searched and all levels share the code and the prefilter.
 pub fn any_level_detectors() -> Vec<LevelDetector> {
     let mut out: Vec<LevelDetector> = Vec::new();
-    for level in Level::ALL {
+    for &level in Level::ALL {
         match out
             .iter_mut()
             .find(|d| d.level.pattern() == level.pattern())
@@ -270,7 +270,7 @@ mod tests {
     fn levels_correct_within_their_radius_and_never_give_another_id_below_the_distance() {
         const D: u32 = 8;
         let mut state = 0x110_u64;
-        for level in Level::ALL {
+        for &level in Level::ALL {
             assert_eq!(level.code(), Code::Parity);
             let t = level.max_errors();
             assert!(
@@ -325,7 +325,7 @@ mod tests {
             .map(LevelDetector::fair_coin_bound)
             .sum();
         assert!((total - (64.0 + 4096.0 * 65.0) / 4_294_967_296.0).abs() < 1e-18);
-        for l in Level::ALL {
+        for &l in Level::ALL {
             assert_eq!(Level::from_name(l.name()), Some(l));
         }
         assert_eq!(Level::from_name("Q"), None);

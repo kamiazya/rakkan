@@ -42,7 +42,7 @@ use std::process::exit;
 
 use rakkan_embed::embed;
 use rakkan_embed::internals::{embed_coded, embed_masked, Masking};
-use rakkan_format::internals::{pattern_words, MAGIC};
+use rakkan_format::internals::{channel_mask, pattern_words, MAGIC};
 use rakkan_format::{Channel, Code, Key, Level, Pattern};
 use rakkan_kernels::checksum::crc16_ccitt_false::crc16_ccitt_false_magic_id;
 use rakkan_kernels::random::xorshift32::xorshift32_step;
@@ -300,10 +300,7 @@ fn run_gpu(
             case.id,
             case.amplitude as u32,
             case.chip as u32,
-            match case.channel {
-                Channel::Blue => 0,
-                Channel::Luma => 1,
-            },
+            u32::from(case.channel == Channel::Luma),
             case.width as u32,
             case.height as u32,
             case.channels as u32,
@@ -318,16 +315,12 @@ fn run_gpu(
         None => {
             let key = Key::from_seed(NonZeroU32::new(case.seed).expect("seeds are nonzero"));
             let (g0, g1) = pattern_words(&key, case.id, case.code);
-            let mask = match case.channel {
-                Channel::Blue => 0b100,
-                Channel::Luma => 0b111,
-            };
             vec![
                 g0,
                 g1,
                 case.amplitude as u32,
                 case.chip as u32,
-                mask,
+                channel_mask(case.channel),
                 case.width as u32,
                 case.channels as u32,
                 0,

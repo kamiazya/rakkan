@@ -31,6 +31,7 @@
 use image::{imageops, imageops::FilterType, RgbImage};
 use rakkan_detect::internals::{prefilter, smoothness, syndrome, Prefilter};
 use rakkan_detect::LevelDetector;
+use rakkan_format::internals::{chips, key_chip};
 use rakkan_format::{Key, Level, TILE};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -140,7 +141,7 @@ fn hypotheses(key: &Key, vals: &[f64], width: usize, height: usize, chip: usize)
             for k in 0..64 {
                 let m = sum[k] / n;
                 let sigma = ((sq[k] - sum[k] * m) / (n - 1.0)).max(0.0).sqrt() / n.sqrt();
-                let c = if key.chip(k) == 0 { m } else { -m };
+                let c = if key_chip(key, k) == 0 { m } else { -m };
                 decodable &= sigma != 0.0 && c != 0.0;
                 h.means[k] = m;
                 h.zs[k] = c / sigma;
@@ -223,7 +224,7 @@ fn read(args: &[String]) -> Result<(), String> {
         h.parse().map_err(|_| "H")?,
     )?;
     let (key, decoder) = (Key::poc(), LevelDetector::new(LEVEL).decoder);
-    let g = (key.g0 as u64) << 32 | key.g1 as u64;
+    let g = chips(&key);
     let planes = half_planes();
     let to_plane = |x: u64| {
         planes
@@ -307,7 +308,7 @@ fn kinds(args: &[String]) -> Result<(), String> {
     };
     let (w, h): (u32, u32) = (w.parse().map_err(|_| "W")?, h.parse().map_err(|_| "H")?);
     let key = Key::poc();
-    let g = (key.g0 as u64) << 32 | key.g1 as u64;
+    let g = chips(&key);
     // kind -> (hypotheses, smoothness sum, smoothness ≥ 88); word -> images
     let mut by_kind: BTreeMap<String, (usize, u64, usize)> = BTreeMap::new();
     let mut images: HashMap<u64, BTreeSet<usize>> = HashMap::new();

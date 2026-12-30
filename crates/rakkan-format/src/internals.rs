@@ -2,12 +2,13 @@
 //! the tests of this repository. Not part of the public API: anything here may change or
 //! disappear at any time.
 //!
-//! The methods of the public types that are hidden from the documentation (`Key::chip`,
-//! `Code::name`, `Channel::name`, `Channel::plane`, `Level::max_errors`, `Level::sync_maps`,
+//! The methods of the public types that are hidden from the documentation (`Code::name`,
+//! `Channel::name`, `Channel::plane`, `Level::max_errors`, `Level::sync_maps`,
 //! `Level::sync_windows`) are outside the public API in the same way.
 
-use crate::{narrow_crc, parity, Code, Key, ZeroSeed, TILE};
+use crate::{narrow_crc, parity, Channel, Code, Key, ZeroSeed, TILE};
 use core::num::NonZeroU32;
+use core::ops::Range;
 use sha2::{Digest, Sha256};
 
 /// Namespace of the PoC key.
@@ -21,6 +22,43 @@ pub fn seed_from_namespace(namespace: &str) -> Result<NonZeroU32, ZeroSeed> {
     let digest = Sha256::digest(namespace.as_bytes());
     let seed = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]);
     NonZeroU32::new(seed).ok_or(ZeroSeed)
+}
+
+/// The 64 chips of `key` as two words: chips 0–31, chip `j` at bit `31 − j`, and chips 32–63,
+/// chip `j` at bit `63 − j`.
+pub fn chip_words(key: &Key) -> (u32, u32) {
+    (key.g0, key.g1)
+}
+
+/// The 64 chips of `key` in packet order: chip `k` at bit `63 − k`.
+pub fn chips(key: &Key) -> u64 {
+    (key.g0 as u64) << 32 | key.g1 as u64
+}
+
+/// Chip bit `g_k` of `key` for `k` in `0..64`.
+pub fn key_chip(key: &Key, k: usize) -> u32 {
+    if k < 32 {
+        (key.g0 >> (31 - k)) & 1
+    } else {
+        (key.g1 >> (63 - k)) & 1
+    }
+}
+
+/// The bytes of a pixel (R, G, B first) that carry the pattern under `channel`. The other
+/// crates choose the colours with this function or [`channel_mask`], not with a `match` of
+/// their own: [`Channel`] is `#[non_exhaustive]`, so there a `match` would need a `_` arm,
+/// which would hide a channel added later. Here the compiler asks for it.
+pub fn marked_channels(channel: Channel) -> Range<usize> {
+    match channel {
+        Channel::Blue => 2..3,
+        Channel::Luma => 0..3,
+    }
+}
+
+/// [`marked_channels`] as the channel mask of the generated tile pattern: bit `j` is set if
+/// byte `j` of a pixel carries the pattern.
+pub fn channel_mask(channel: Channel) -> u32 {
+    marked_channels(channel).fold(0, |mask, j| mask | 1 << j)
 }
 
 /// CRC-16/CCITT-FALSE (CRC-16/IBM-3740) of the 6 bytes `magic || id`, both big-endian.
@@ -62,13 +100,13 @@ pub fn signs_coded(key: &Key, id: u32, code: Code) -> [i16; 64] {
     let mut s = [0i16; 64];
     for (k, sk) in s.iter_mut().enumerate() {
         let b = ((p >> (63 - k)) & 1) as u32;
-        *sk = if b ^ key.chip(k) == 0 { 1 } else { -1 };
+        *sk = if b ^ key_chip(key, k) == 0 { 1 } else { -1 };
     }
     s
 }
 
 /// The 64-bit pattern of [`signs_coded`] as two words, in the packing of the chips
-/// ([`Key::g0`], [`Key::g1`]): bit `31 − k` of the first word for `k < 32`, and bit `63 − k`
+/// ([`chip_words`]): bit `31 − k` of the first word for `k < 32`, and bit `63 − k`
 /// of the second otherwise, is set exactly where `s_k = +1`, that is where `b_k ⊕ g_k = 0`.
 /// With `p = `[`packet_coded`]`(id, code)` it is `(¬(G0 ⊕ ⌊p / 2³²⌋), ¬(G1 ⊕ (p mod 2³²)))`.
 /// The embedding computes it once per image and passes it to the generated functions

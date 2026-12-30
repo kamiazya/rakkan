@@ -9,10 +9,10 @@
 #![cfg(target_pointer_width = "64")]
 
 use rakkan_detect::internals::{
-    autocorrelation, detect_level_with_maps, detect_scaled, fft, lattices, prefilter, warp,
-    warp_homography, Autocorrelation, Homography, Prefilter, Sync, IDENTITY,
+    autocorrelation, detect_level_with_maps, detect_scaled, fft, lattices, passing, prefilter,
+    warp, warp_homography, Autocorrelation, Homography, Prefilter, Sync,
 };
-use rakkan_detect::{detect, detect_any_level, Decision, Detection, LevelDetector, Passing};
+use rakkan_detect::{detect, detect_any_level, Decision, Detection, LevelDetector};
 use rakkan_format::{Key, Level};
 
 /// The message of the panic of `f`; fails if `f` returns.
@@ -75,7 +75,7 @@ fn currently_a_trailing_partial_pixel_is_accepted_by_detection() {
 #[test]
 fn currently_detection_with_fewer_than_three_channels() {
     let key = Key::poc();
-    for level in Level::ALL {
+    for &level in Level::ALL {
         let det = LevelDetector::new(level);
         assert!(
             panic_message(|| det.detect(&key, &[0; 12], 2, 2, 0)).contains("chunk size"),
@@ -99,7 +99,7 @@ fn an_empty_image_with_a_long_side_is_read_at_once() {
         for filter in [Prefilter::None, Prefilter::HighPass, Prefilter::Wiener] {
             assert!(prefilter(&[], w, h, 4, filter).is_empty());
         }
-        for level in Level::ALL {
+        for &level in Level::ALL {
             let det = LevelDetector::new(level);
             let (d, maps) = detect_level_with_maps(&det, &Key::poc(), &[], w, h, 3);
             assert_eq!((d.decide(0.0), maps.len()), (Decision::Unknown, 0));
@@ -157,15 +157,7 @@ fn scales_are_checked_when_searched() {
 fn currently_the_decision_with_extreme_thresholds() {
     let mut d = Detection::empty();
     d.decodable = 1;
-    d.passing.push(Passing {
-        dx: 0,
-        dy: 0,
-        id: 42,
-        z_min: 0.0,
-        scale: 1.0,
-        corrected: 0,
-        map: IDENTITY,
-    });
+    d.passing.push(passing((0, 0), 42, 0.0, 0));
     assert_eq!(d.decide(f64::NAN), Decision::Unknown);
     assert_eq!(d.decide(f64::NEG_INFINITY), Decision::Detected(42));
     assert_eq!(d.decide(0.0), Decision::Detected(42));

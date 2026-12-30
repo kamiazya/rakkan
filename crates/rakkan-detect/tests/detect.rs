@@ -2,8 +2,8 @@
 //! that embed and then detect are in `crates/rakkan-eval/tests/roundtrip.rs`.
 
 use core::num::NonZeroU32;
-use rakkan_detect::internals::binomial32_cdf;
-use rakkan_detect::{blue_plane, detect_with, resample, Decision};
+use rakkan_detect::internals::{binomial32_cdf, resample};
+use rakkan_detect::{blue_plane, detect_with, Decision};
 use rakkan_format::Key;
 
 /// SplitMix64, used only to draw test cases (independent of the code under test).

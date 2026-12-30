@@ -9,7 +9,7 @@
 //! build on the packet and CRC of `rakkan-format`; see `PROVENANCE.md`.
 
 use internals::{binomial32_cdf, prefilter, smoothness, syndrome, Decoder, Prefilter, IDENTITY};
-use rakkan_format::internals::{packet_coded, payload_crc, MAGIC};
+use rakkan_format::internals::{chips, key_chip, packet_coded, payload_crc, MAGIC};
 use rakkan_format::{Code, Key, Level, TILE};
 
 /// Re-exported from `rakkan-format`.
@@ -25,6 +25,7 @@ pub mod internals;
 
 /// One phase hypothesis that passed the magic and CRC check.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct Passing {
     #[doc(hidden)]
     pub dx: usize,
@@ -57,6 +58,7 @@ pub enum Decision {
 
 /// Everything the detector found, so that the decision can be recomputed for any `τ`.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Detection {
     /// Hypotheses (out of `64 · chip²`) that were decodable.
     pub decodable: usize,
@@ -170,7 +172,7 @@ impl Detection {
     /// that never issues those IDs.
     #[doc(hidden)]
     pub fn drop_smooth(&mut self, key: &Key, code: Code, min: u32) -> Vec<Passing> {
-        let g = (key.g0 as u64) << 32 | key.g1 as u64;
+        let g = chips(key);
         let (dropped, kept) = self
             .passing
             .drain(..)
@@ -232,7 +234,7 @@ fn decode_phase<T: Copy + Into<f64>>(
         let mean = sum[k] / nf;
         let var = ((sum_sq[k] - sum[k] * mean) / (nf - 1.0)).max(0.0);
         let sigma = var.sqrt() / nf.sqrt();
-        let c = if key.chip(k) == 0 { mean } else { -mean };
+        let c = if key_chip(key, k) == 0 { mean } else { -mean };
         if sigma == 0.0 || c == 0.0 {
             return None;
         }
@@ -432,40 +434,6 @@ pub(crate) fn search(
     }
 }
 
-/// Bilinear resampling of a plane (`width * height` bytes, row-major) to `out_w × out_h`,
-/// rounded to the nearest level. Pixel centres are aligned: output pixel `x` samples the
-/// input at `(x + 0.5) · width / out_w − 0.5`, clamped to the image.
-pub fn resample(plane: &[u8], width: usize, height: usize, out_w: usize, out_h: usize) -> Vec<u8> {
-    assert!(width >= 1 && height >= 1, "the image must not be empty");
-    assert_eq!(
-        Some(plane.len()),
-        width.checked_mul(height),
-        "buffer size does not match the image"
-    );
-    // Source index pairs and the weight of the second, per output column or row.
-    let taps = |n_in: usize, n_out: usize| -> Vec<(usize, usize, f64)> {
-        (0..n_out)
-            .map(|i| {
-                let t = ((i as f64 + 0.5) * n_in as f64 / n_out as f64 - 0.5)
-                    .clamp(0.0, (n_in - 1) as f64);
-                let i0 = t.floor() as usize;
-                (i0, (i0 + 1).min(n_in - 1), t - i0 as f64)
-            })
-            .collect()
-    };
-    let (xs, ys) = (taps(width, out_w), taps(height, out_h));
-    let mut out = Vec::with_capacity(out_w * out_h);
-    for &(y0, y1, fy) in &ys {
-        let (r0, r1) = (&plane[y0 * width..][..width], &plane[y1 * width..][..width]);
-        for &(x0, x1, fx) in &xs {
-            let top = r0[x0] as f64 * (1.0 - fx) + r0[x1] as f64 * fx;
-            let bottom = r1[x0] as f64 * (1.0 - fx) + r1[x1] as f64 * fx;
-            out.push((top * (1.0 - fy) + bottom * fy).round() as u8);
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,7 +522,7 @@ mod tests {
             fair_coin_passes: 0.5,
             ..Detection::empty()
         };
-        let g = (key.g0 as u64) << 32 | key.g1 as u64;
+        let g = chips(&key);
         assert!(smoothness(packet_coded(7, Code::Parity) ^ g) < 98);
         assert!(d.clone().drop_smooth(&key, Code::Parity, 99).is_empty());
         assert_eq!(
@@ -702,7 +670,7 @@ mod tests {
         (0..width * height)
             .map(|i| {
                 let k = (i % width) % TILE + TILE * ((i / width) % TILE);
-                let s = if ((word >> (63 - k)) & 1) as u32 ^ key.chip(k) == 0 {
+                let s = if ((word >> (63 - k)) & 1) as u32 ^ key_chip(key, k) == 0 {
                     a
                 } else {
                     -a
