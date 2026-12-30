@@ -532,6 +532,44 @@ mod tests {
         assert_eq!(parity(0, 1), PARITY_POLY);
     }
 
+    /// The CRC and the parity of every 32-bit ID, with [`MAGIC`], against the two oracles.
+    /// The other tests compare 10,000 IDs and the boundaries.
+    ///
+    /// Takes minutes, so it does not run by default. Run it when `payload_crc`, `parity` or
+    /// the kernel of the CRC changes:
+    /// `cargo test --release -p rakkan-format --lib -- --ignored every_id`.
+    #[test]
+    #[ignore = "2^32 IDs: run in release when the packet code changes"]
+    fn every_id_matches_the_oracles() {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
+        let ids = 1u64 << 32;
+        let checked: u64 = std::thread::scope(|scope| {
+            let parts: Vec<_> = (0..threads)
+                .map(|t| {
+                    scope.spawn(move || {
+                        let part = ids * t / threads..ids * (t + 1) / threads;
+                        let count = part.end - part.start;
+                        let m = MAGIC.to_be_bytes();
+                        for id in part {
+                            let id = id as u32;
+                            let i = id.to_be_bytes();
+                            let crc = crc16_ccitt_false(&[m[0], m[1], i[0], i[1], i[2], i[3]]);
+                            assert_eq!(payload_crc(MAGIC, id), crc, "id {id:#010x}");
+                            assert_eq!(
+                                parity(id, crc),
+                                parity_by_division(id, crc),
+                                "id {id:#010x}"
+                            );
+                        }
+                        count
+                    })
+                })
+                .collect();
+            parts.into_iter().map(|p| p.join().expect("a part")).sum()
+        });
+        assert_eq!(checked, ids);
+    }
+
     #[test]
     fn coded_packets() {
         for id in [0u32, 1, 0x12345678, 0xFFFFFFFF] {
