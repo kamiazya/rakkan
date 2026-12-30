@@ -2,7 +2,7 @@
 
 In this tutorial you embed a 32-bit ID into an image, read it back, and check that an image without the mark is not read. It takes a few minutes and needs only Rust.
 
-You will use the default level, `L`. It is meant to be invisible (it changes the blue channel by one 8-bit step) and it survives lossless storage and crops, not JPEG or resizing. [Choose a level](../how-to-guides/choose-a-level.md) when you need more.
+You will use the default level, `L`. It is meant to be invisible (it changes the blue channel by one 8-bit step) and in most images it survives lossless storage and crops, not JPEG or resizing. [Choose a level](../how-to-guides/choose-a-level.md) when you need more.
 
 ## 1. Add the crates
 

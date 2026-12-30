@@ -230,6 +230,11 @@ impl Default for Pattern {
 /// the packet: every level embeds the [`Code::Parity`] packet, so the detector needs the
 /// chip size and channel of a level, not its correction radius.
 ///
+/// What a level survives, below, held for most of the test images, not for all: of 40 real
+/// images of 512 × 512 pixels, `L`, `M` and `H` read 39, 37 and 40 unprocessed, and 37, 25
+/// and 29 after a crop to 50 % of each side. `docs/how-to-guides/choose-a-level.md` helps to
+/// choose, and `docs/contributing/results/2026-12-01-levels.md` has the other counts.
+///
 /// The default is [`Level::L`]: `embed` and `detect` of `rakkan-embed` and `rakkan-detect`,
 /// and the harness without options, use it. The plain packet without a prefilter (spec
 /// sections 3 to 6) is no level; it is available through
@@ -241,8 +246,9 @@ pub enum Level {
     /// Survives lossless storage and crops, not JPEG or resizing.
     #[default]
     L,
-    /// `A = 2`, `c = 4`, luma; up to 1 corrected bit. Adds JPEG, cropping and an assisted
-    /// resize; not rotation.
+    /// `A = 2`, `c = 4`, luma; up to 1 corrected bit. Adds JPEG and an assisted
+    /// resize (back to the original size), but read fewer cropped images than `L`; not
+    /// rotation.
     M,
     /// `A = 4`, `c = 4`, luma; up to 1 corrected bit, and synchronization by the tile
     /// lattice with up to 2 estimated maps. Adds rotation, aspect changes and mild
