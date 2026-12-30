@@ -63,7 +63,8 @@ pub struct Detection {
     /// Hypotheses that were decodable, out of those searched: at most
     /// [`LevelDetector::hypotheses`], or for [`detect_any_level`] the sum over its detectors.
     pub decodable: usize,
-    /// Decodable hypotheses whose 16 magic bits matched.
+    /// Decodable hypotheses whose 16 head bits (magic or parity) equal those of the packet of
+    /// their read ID, before correction.
     #[doc(hidden)]
     pub magic_only: usize,
     /// Hypotheses that passed the check of the packet: its CRC, and its parity (the levels) or
@@ -363,7 +364,7 @@ fn search_tile_phases<T: Copy + Into<f64>>(
             d.syndrome_weights[syndrome(bits, code).count_ones() as usize] += 1;
             d.fair_coin_passes += decoder.map_or(1, Decoder::syndromes) as f64 / 4_294_967_296.0;
             if let Some(decoder) = decoder {
-                // The head bits (magic or parity) agree with the ID and CRC bits as read.
+                // The head bits (magic or parity) are those of the packet of the read ID.
                 if decoder.syndrome(bits) >> 16 == 0 {
                     d.magic_only += 1;
                 }

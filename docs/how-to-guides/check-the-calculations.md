@@ -1,8 +1,8 @@
 # Check the calculations yourself
 
-There are three ways to check what rakkan computes: your own code, which needs neither Rust nor Lean, the Rust tests, and the Lean proofs. They share one file of expected values: the Lean model prints it, and the Rust tests read it.
+There are three ways to check what rakkan computes: your own code, which needs neither Rust nor Lean, the Rust tests, and the Lean proofs. The first two share the files of expected values below. The Lean model prints the one about packets.
 
-Reading a mark from an image is tested on chosen images only. How often a mark is read from images like yours, how visible it is, and how often an unmarked image is misread are [measured or estimated](../contributing/results/README.md), not checked here.
+Reading a mark from an image is checked on chosen images only. How often a mark is read from images like yours, how visible it is, and how often an unmarked image is misread are [measured or estimated](../contributing/results/README.md), not checked here.
 
 ## With your own code, in any language
 
@@ -28,6 +28,15 @@ More expected values:
   | `decode CODE T WORD = none` | no packet is that near |
 
 - **Signs of four more IDs**, and what each level adds to which channels: the constants at the top of [`marked_images_stay_readable.rs`](../../crates/rakkan-eval/tests/marked_images_stay_readable.rs). They were computed from the specification, not from the library.
+
+- **From pixels to an ID**: [`read_vectors.txt`](../../crates/rakkan-eval/tests/read_vectors.txt), four small images read at the levels `L` and `M`. The values come from [`read_vectors.py`](../../crates/rakkan-eval/tests/read_vectors.py), a second reader in plain Python that was written from the specification and does not use the library. Its functions `image` and `main` say how the images are made, in integers; `marked-L`, `marked-M` and `cropped-M` carry ID 42.
+
+  | Line | Meaning |
+  |---|---|
+  | `image NAME = WIDTH HEIGHT R G B` | the size, and the sum of each channel, to check your copy of the image |
+  | `read NAME LEVEL = COUNT WEIGHTS PASSES` | the decodable hypotheses; how many of them have 0, 1, … 32 wrong check bits (section 6, "p-value"); each hypothesis that passes, or `none` |
+
+  A pass is `dx:dy:ID:CORRECTED:Z_MIN`, with the ID in hexadecimal. `Z_MIN` is a rounded floating-point number: compare it with a tolerance, such as a relative 10⁻⁹. Compare the weights too, not only the ID: a small mistake often leaves the ID right.
 
 To see that your comparison can fail, change one constant of your code, such as the parity polynomial, and compare again.
 
@@ -59,7 +68,7 @@ This checks the proofs about the packet and its error correction again, lists th
 |---|---|---|---|
 | `embed`, `embed_level` | sections 3, 4, 5 and 14; the settings of the levels in 16 | **Tested**: `marked_images_stay_readable.rs`, and the CPU against the GPU shader. The packet is also **proven for the Lean model** | No proof is about the pixels |
 | `detect`, `LevelDetector::detect`: from 64 read bits to an ID | section 14; section 16, guarantee 1 | **Proven for the Lean model** (`parity_decode`), **tested** in Rust: `formal_model.rs`, `levels_correct_within_their_radius_and_never_give_another_id_below_the_distance` | The Rust code is not proven |
-| the same: from pixels to 64 bits | sections 6, 10, 12 and 15 | **Tested** on chosen images, **measured** on image sets | How often a mark is read from your images |
+| `detect`, `LevelDetector::detect`: from pixels to 64 bits | sections 6, 10, 12 and 15 | **Tested** on chosen images, for `L` and `M` also against a second reader: `reading_matches_an_independent_reader`; **measured** on image sets | How often a mark is read from your images |
 | `detect_any_level` | section 16, "Reading without knowing the level" | as for `L` and `H`, which it runs | as above |
 | `LevelDetector::fair_coin_bound` | section 16, guarantee 2 | **Derived by hand** under a model of the read bits; no Lean proof | It is not a rate on real images, and it is an average over keys: one key can exceed it on some content |
 | `Detection::p_value` | section 6, "p-value" | **Derived by hand** under the same model; **tested**: `p_value_rule` | as above |

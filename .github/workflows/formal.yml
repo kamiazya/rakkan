@@ -1,7 +1,8 @@
 name: formal
 
 # The Lean model in formal/: its proofs and their axioms, the vectors of the Rust tests, and the Rust packet and decoder
-# against the running model on random inputs. Separate from ci.yml, because the library needs no Lean.
+# against the running model on random inputs. Also the vectors of the second reader, in Python.
+# Separate from ci.yml, because the library needs no Lean.
 # Not a required check: the path filter means that it does not report on every pull request.
 on:
   pull_request:
@@ -11,6 +12,7 @@ on:
       - crates/rakkan-kernels/src/checksum**
       - crates/rakkan-detect/src/**
       - crates/rakkan-detect/tests/formal_model.*
+      - crates/rakkan-eval/tests/read_vectors.*
       - docs/how-to-guides/check-the-calculations.md
       - .github/workflows/formal.yml
   push:
@@ -68,3 +70,6 @@ jobs:
       # rust-toolchain.toml selects the version.
       - name: Compare the Rust code with the running model on random inputs
         run: cargo test --locked -p rakkan-detect --test formal_model -- --include-ignored
+
+      - name: Compare the vectors of the second reader with what it prints
+        run: python3 crates/rakkan-eval/tests/read_vectors.py | diff crates/rakkan-eval/tests/read_vectors.txt -
