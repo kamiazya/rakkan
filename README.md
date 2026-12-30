@@ -77,7 +77,7 @@ The library crates were checked to build with Rust 1.85.0, which CI does not tes
 
 ## Documentation
 
-Start with the [tutorial](docs/tutorials/embed-and-read-a-mark.md), then [choose a level](docs/how-to-guides/choose-a-level.md). Everything else, from the [specification](docs/reference/specification.md) to the [measurements](docs/contributing/results/README.md), is listed in [docs/](docs/README.md).
+Start with the [tutorial](docs/tutorials/embed-and-read-a-mark.md), then [choose a level](docs/how-to-guides/choose-a-level.md). Everything else, from the [specification](docs/reference/specification.md) to the [measurements](docs/contributing/results/README.md), is listed in [docs/](docs/README.md). Changes that affect code using rakkan are in the [changelog](CHANGELOG.md).
 
 ## Contributing
 
