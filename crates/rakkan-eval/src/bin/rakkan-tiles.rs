@@ -105,13 +105,11 @@ use image::imageops::{self, FilterType};
 use image::{ImageFormat, RgbImage};
 use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
 use rakkan_detect::internals::{
-    drop_sublattices, estimate, estimate_homography, lattices, same_map, vote_bases, warp,
-    warp_homography, Autocorrelation, Homography, Spectrum, CORE_MIN_SCALE, IDENTITY,
+    drop_sublattices, estimate, estimate_homography, lattices, prefilter, same_map, syndrome,
+    vote_bases, warp, warp_homography, Autocorrelation, Decoder, Estimate, Homography, Prefilter,
+    Spectrum, Sync as SyncParams, CORE_MIN_SCALE, IDENTITY,
 };
-use rakkan_detect::{
-    prefilter, resample, syndrome, Decision, Decoder, Detection, Estimate, LevelDetector, Passing,
-    Prefilter, Sync as SyncParams,
-};
+use rakkan_detect::{resample, Decision, Detection, LevelDetector, Passing};
 use rakkan_format::internals::{packet_coded, signs_coded};
 use rakkan_format::{Channel, Code, Key, Level};
 use std::collections::BTreeMap;
@@ -777,7 +775,7 @@ enum Window {
     Square,
 }
 
-/// `rakkan_detect::prefilter` with `Prefilter::Wiener` over the window `[x − wx / 2, x + wx / 2)
+/// `rakkan_detect::internals::prefilter` with `Prefilter::Wiener` over the window `[x − wx / 2, x + wx / 2)
 /// × [y − wy / 2, y + wy / 2)` of [`Window`], cut at the border.
 fn wiener(
     plane: &[u8],
@@ -1022,7 +1020,7 @@ fn read_hyps(hs: &[Hyp], g: u64, decoder: &Decoder, d: &mut Detection, orients: 
 }
 
 /// Agreeing neighbours of word `x` (bit `63 − k` for tile position `k`) laid out in the tile
-/// of `s`, on the torus: 128 pairs, as `rakkan_detect::smoothness` for 8 × 8. For a side of
+/// of `s`, on the torus: 128 pairs, as `rakkan_detect::internals::smoothness` for 8 × 8. For a side of
 /// 2 the two neighbours along it are the same position, and for a side of 1 a position is its
 /// own neighbour.
 fn smoothness_in(s: Shape, x: u64) -> u32 {
@@ -1076,7 +1074,7 @@ fn stretch(s: Shape) -> (f64, f64) {
 }
 
 /// The maps of level `H`'s synchronization (`docs/reference/specification.md`, section 15) for a tile of
-/// `shape`, in the convention of `rakkan_detect::Estimate::map` on `plane` itself: the
+/// `shape`, in the convention of `rakkan_detect::internals::Estimate::map` on `plane` itself: the
 /// library's estimate and homography from windows, unchanged, on the plane resampled by
 /// [`stretch`] (`rakkan_detect::resample`, bilinear), where the tile's lattice is square.
 /// With `S₀` the nominal stretch and `S = diag(W' / W, H' / H)` the one applied (the sizes
@@ -1830,7 +1828,7 @@ impl SyncCond {
     fn cross(self) -> bool {
         matches!(self, SyncCond::None | SyncCond::Rotate(3, false))
     }
-    /// The condition's map in the convention of `rakkan_detect::Estimate::map` (a point `x` of
+    /// The condition's map in the convention of `rakkan_detect::internals::Estimate::map` (a point `x` of
     /// the undistorted image, relative to the centre, lies at `M x`), if it is linear.
     fn true_map(self) -> Option<[f64; 4]> {
         match self {
@@ -5869,7 +5867,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rakkan_detect::{detect_coded, LevelDetector};
+    use rakkan_detect::{internals::detect_coded, LevelDetector};
     use rakkan_embed::embed_level;
 
     /// The hand-written `xorshift` of this binary is the generated `xorshift32_step`, bit for
@@ -5946,7 +5944,7 @@ mod tests {
                 &mut Vec::new(),
             );
             assert_eq!(got, want);
-            assert_eq!(got, LevelDetector::new(level).detect(&k, &a, w, h, 3).0);
+            assert_eq!(got, LevelDetector::new(level).detect(&k, &a, w, h, 3));
             assert!(!got.passing.is_empty());
         }
     }
@@ -5962,7 +5960,10 @@ mod tests {
             x ^= x << 13;
             x ^= x >> 7;
             x ^= x << 17;
-            assert_eq!(smoothness_in(SQUARE, x), rakkan_detect::smoothness(x));
+            assert_eq!(
+                smoothness_in(SQUARE, x),
+                rakkan_detect::internals::smoothness(x)
+            );
             assert_eq!(
                 smoothness_in(sh(1, 64), x),
                 64 + 64 - (x ^ x.rotate_left(1)).count_ones()
@@ -6266,9 +6267,7 @@ mod tests {
             if s == SQUARE {
                 assert_eq!(
                     got,
-                    LevelDetector::new(Level::H)
-                        .detect(&k, img.as_raw(), tw, th, 3)
-                        .0
+                    LevelDetector::new(Level::H).detect(&k, img.as_raw(), tw, th, 3)
                 );
             }
             assert!(sums.len() > 1, "{s:?}: no map estimated");

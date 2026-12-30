@@ -5,7 +5,8 @@
 //!
 //! Everything here is hand-written `f64` code, including the FFT.
 
-use crate::{prefilter, search, Decoder, Detection, Prefilter};
+use crate::internals::{prefilter, Decoder, Prefilter};
+use crate::{search, Detection};
 use rakkan_format::{Key, TILE};
 
 /// The map `[a, b, c, d]` that leaves the plane as it is.
@@ -1620,7 +1621,7 @@ pub fn warp_homography(
     Some((out, ow, oh))
 }
 
-/// The detection of [`crate::detect_prefiltered`] (or [`crate::detect_coded`] with a
+/// The detection of [`crate::internals::detect_prefiltered`] (or [`crate::internals::detect_coded`] with a
 /// decoder) under the identity and the maps of [`estimate`].
 ///
 /// For each map the plane is resampled with [`warp`] (the identity uses it as it is), and
@@ -2120,7 +2121,7 @@ mod tests {
         assert!(e.is_empty(), "{e:?}");
         assert_eq!(
             d,
-            crate::detect_prefiltered(&key, &plane, 256, 256, 2, Prefilter::Wiener)
+            crate::internals::detect_prefiltered(&key, &plane, 256, 256, 2, Prefilter::Wiener)
         );
     }
 

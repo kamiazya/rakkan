@@ -5,9 +5,10 @@
 //! not depend on the embedding.
 //!
 //! This crate's own code is all hand-written: floating-point code, and the integer syndromes
-//! and error patterns of the packet codes (`syndrome`, `Decoder`), which build on the packet
-//! and CRC of `rakkan-format`; see `PROVENANCE.md`.
+//! and error patterns of the packet codes (`syndrome` and `Decoder` in `internals`), which
+//! build on the packet and CRC of `rakkan-format`; see `PROVENANCE.md`.
 
+use internals::{binomial32_cdf, prefilter, smoothness, syndrome, Decoder, Prefilter, IDENTITY};
 use rakkan_format::internals::{packet_coded, payload_crc, MAGIC};
 use rakkan_format::{Code, Key, Level, TILE};
 
@@ -15,41 +16,34 @@ use rakkan_format::{Code, Key, Level, TILE};
 pub use rakkan_format::blue_plane;
 
 mod sync;
-use sync::{detect_synced, IDENTITY};
-pub use sync::{Estimate, Sync, Whiten};
 
 mod level;
 pub use level::{any_level_detectors, detect_any_level, LevelDetector};
 
 #[doc(hidden)]
-pub mod internals {
-    //! The steps of the synchronization, for the evaluation tools and the tests of this
-    //! repository. Not part of the public API: anything here may change or disappear at any
-    //! time.
-
-    pub use crate::sync::{
-        autocorrelation, detect_synced, drop_sublattices, estimate, estimate_homography, fft,
-        harmonic_coverage, lattices, same_map, vote_bases, warp, warp_homography, Autocorrelation,
-        Homography, Lattices, Spectrum, CORE_MIN_SCALE, IDENTITY,
-    };
-}
+pub mod internals;
 
 /// One phase hypothesis that passed the magic and CRC check.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Passing {
+    #[doc(hidden)]
     pub dx: usize,
+    #[doc(hidden)]
     pub dy: usize,
     pub id: u32,
     /// `min_k |z_k|` of this hypothesis.
     pub z_min: f64,
-    /// The scale hypothesis (see [`detect_scaled`]); 1 without a scale search. `dx` and
-    /// `dy` are offsets in the plane resampled for this scale.
+    /// The scale hypothesis (see [`internals::detect_scaled`]); 1 without a scale search.
+    /// `dx` and `dy` are offsets in the plane resampled for this scale.
+    #[doc(hidden)]
     pub scale: f64,
-    /// Bits flipped by the [`Decoder`] before the check; 0 without one. `z_min` is then
-    /// taken over the bits that were not flipped.
+    /// Bits flipped by the error correction of the level before the check; 0 without one.
+    /// `z_min` is then taken over the bits that were not flipped.
     pub corrected: u32,
-    /// The map undone before the search (see [`Estimate::map`]); `[1.0, 0.0, 0.0, 1.0]`, the
-    /// identity, without synchronization. `dx` and `dy` are then offsets in the resampled plane.
+    /// The map undone before the search (see [`internals::Estimate::map`]);
+    /// `[1.0, 0.0, 0.0, 1.0]`, the identity, without synchronization. `dx` and `dy` are then
+    /// offsets in the resampled plane.
+    #[doc(hidden)]
     pub map: [f64; 4],
 }
 
@@ -67,6 +61,7 @@ pub struct Detection {
     /// Hypotheses (out of `64 · chip²`) that were decodable.
     pub decodable: usize,
     /// Decodable hypotheses whose 16 magic bits matched.
+    #[doc(hidden)]
     pub magic_only: usize,
     /// Hypotheses that passed both magic and CRC.
     pub passing: Vec<Passing>,
@@ -74,16 +69,19 @@ pub struct Detection {
     /// disagree in `w` places with those recomputed from their read ID bits, before any
     /// correction. If the read bits were independent fair coins, `w` would follow the
     /// binomial distribution `B(32, 1/2)` (section 6, "p-value").
+    #[doc(hidden)]
     pub syndrome_weights: [usize; 33],
     /// The sum over the decodable hypotheses of the probability that one passes if its read
     /// bits were independent fair coins: `N_t · 2⁻³²` each, with `N_t` the syndromes its
     /// check accepts (1 without correction). The expected number of false passes under that
     /// model.
+    #[doc(hidden)]
     pub fair_coin_passes: f64,
 }
 
 impl Detection {
     /// A detection that searched nothing.
+    #[doc(hidden)]
     pub fn empty() -> Detection {
         Detection {
             decodable: 0,
@@ -96,6 +94,7 @@ impl Detection {
 
     /// Adds the counts and the passing hypotheses of `other`, as for one search over the
     /// hypotheses of both.
+    #[doc(hidden)]
     pub fn absorb(&mut self, other: Detection, mut each: impl FnMut(Passing) -> Passing) {
         self.decodable += other.decodable;
         self.magic_only += other.magic_only;
@@ -122,9 +121,9 @@ impl Detection {
     /// The event is "some hypothesis passes" when one did, and "some hypothesis passes or
     /// has a syndrome weight at most the smallest observed" when none did. The probability
     /// is bounded by the union over the hypotheses, which holds however the hypotheses
-    /// depend on each other: [`Detection::fair_coin_passes`] plus, without a pass,
-    /// `decodable · P(B(32, 1/2) ≤ w_min)`. It does not use `Z_min`. 1 when nothing was
-    /// decodable.
+    /// depend on each other: the expected number of false passes under that model plus,
+    /// without a pass, `decodable · P(B(32, 1/2) ≤ w_min)`, with `w_min` that weight.
+    /// It does not use `Z_min`. 1 when nothing was decodable.
     pub fn p_value(&self) -> f64 {
         let Some(w) = self.min_syndrome_weight() else {
             return 1.0;
@@ -169,6 +168,7 @@ impl Detection {
     /// hypotheses searched and [`Detection::fair_coin_passes`] are unchanged. It looks at the
     /// decoded packet only after it passed, like the CRC, and is meant to go with an issuer
     /// that never issues those IDs.
+    #[doc(hidden)]
     pub fn drop_smooth(&mut self, key: &Key, code: Code, min: u32) -> Vec<Passing> {
         let g = (key.g0 as u64) << 32 | key.g1 as u64;
         let (dropped, kept) = self
@@ -178,34 +178,6 @@ impl Detection {
         self.passing = kept;
         dropped
     }
-}
-
-/// Pairs of neighbouring tile positions (on the torus, 128 pairs) whose bits agree, for a
-/// word with position `k = u + 8v` at bit `63 − k`: 128 for a constant word, 64 on average
-/// for a random one. Smooth content reads a smooth sign pattern at every phase.
-pub fn smoothness(x: u64) -> u32 {
-    // Row v is a byte, u runs from its top bit.
-    let across = (x << 1 & 0xFEFE_FEFE_FEFE_FEFE) | (x >> 7 & 0x0101_0101_0101_0101);
-    128 - (x ^ across).count_ones() - (x ^ x.rotate_left(8)).count_ones()
-}
-
-/// `P(B(32, 1/2) ≤ w)`: the probability that at most `w` of 32 fair coins come up heads.
-pub fn binomial32_cdf(w: u32) -> f64 {
-    let mut c = 1u64; // C(32, i)
-    let mut sum = 0u64;
-    for i in 0..=w.min(32) as u64 {
-        sum += c;
-        c = c * (32 - i) / (i + 1);
-    }
-    sum as f64 / 4_294_967_296.0
-}
-
-/// The check bits of `bits` xor those of the packet of its ID bits under `code`: the head
-/// mismatch in the upper 16 bits, the CRC mismatch in the lower 16. Zero exactly when
-/// `bits` is a packet.
-pub fn syndrome(bits: u64, code: Code) -> u32 {
-    let s = bits ^ packet_coded((bits >> 16) as u32, code);
-    ((s >> 48) as u32) << 16 | (s & 0xFFFF) as u32
 }
 
 /// Decoded bits and `Z_min` of one phase hypothesis, or `None` if it is undecodable.
@@ -278,16 +250,14 @@ fn decode_phase<T: Copy + Into<f64>>(
 /// `docs/reference/specification.md`, section 16), on an interleaved 8-bit image (`channels` bytes per
 /// pixel, R, G, B first): the 64 phases of the blue plane after the `wiener` prefilter,
 /// checked against the parity packet without correction. The same as
-/// [`LevelDetector::detect`] of [`Level::default`], without the (empty) estimated maps.
+/// [`LevelDetector::detect`] of [`Level::default`].
 ///
 /// The plain packet in the blue plane without a prefilter is read by [`detect_with`] on
 /// [`blue_plane`] with chip size 1.
 ///
 /// The memory it needs and the arguments it panics on are those of [`LevelDetector::detect`].
 pub fn detect(key: &Key, pixels: &[u8], width: usize, height: usize, channels: usize) -> Detection {
-    LevelDetector::new(Level::default())
-        .detect(key, pixels, width, height, channels)
-        .0
+    LevelDetector::new(Level::default()).detect(key, pixels, width, height, channels)
 }
 
 /// Searches all `(8 · chip)²` phases of a plane (`width * height` bytes, row-major) for the
@@ -300,259 +270,6 @@ pub fn detect(key: &Key, pixels: &[u8], width: usize, height: usize, channels: u
 /// tile phases are searched on that grid, so every offset is covered.
 pub fn detect_with(key: &Key, plane: &[u8], width: usize, height: usize, chip: usize) -> Detection {
     detect_values(key, plane, width, height, chip, None)
-}
-
-/// A filter applied to the plane before the phase search of [`detect_with`], to suppress
-/// image content that the tile mean leaves in the residual. The embedding is not affected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Prefilter {
-    /// The plane as it is; [`detect_prefiltered`] then equals [`detect_with`].
-    None,
-    /// Each value minus the mean of the `8c × 8c` window `[x − 4c, x + 4c) × [y − 4c,
-    /// y + 4c)` around it, cut at the image border. Away from the border, the window holds
-    /// every tile position exactly `c²` times, so the pattern only shifts by a constant.
-    HighPass,
-    /// [`Prefilter::HighPass`] divided by `max(v, 1)`, where `v` is the variance of the
-    /// plane over the same window: the Wiener estimate of a pattern of variance 1 in
-    /// content of local variance `v − 1`, up to a constant factor. It weights flat areas
-    /// above textured ones.
-    Wiener,
-}
-
-impl Prefilter {
-    pub fn name(self) -> &'static str {
-        match self {
-            Prefilter::None => "none",
-            Prefilter::HighPass => "highpass",
-            Prefilter::Wiener => "wiener",
-        }
-    }
-}
-
-/// The plane (`width * height` bytes, row-major) after `filter`, for chip size `chip`.
-pub fn prefilter(
-    plane: &[u8],
-    width: usize,
-    height: usize,
-    chip: usize,
-    filter: Prefilter,
-) -> Vec<f64> {
-    assert!(chip >= 1, "the chip size must be at least 1");
-    assert_eq!(
-        Some(plane.len()),
-        width.checked_mul(height),
-        "buffer size does not match the image"
-    );
-    if plane.is_empty() {
-        // One side can still be of any length, and the work below grows with each side.
-        return Vec::new();
-    }
-    if filter == Prefilter::None {
-        return plane.iter().map(|&b| b as f64).collect();
-    }
-    // The sums of the values and of their squares over the window, one pair per column. They
-    // are integers, so moving the window by a row or a column is exact, and a window of fewer
-    // than 2^37 pixels keeps them below 2^53, where the conversion to `f64` is exact too.
-    let half = 4 * chip;
-    let mut columns = vec![(0u64, 0u64); width];
-    let mut out = Vec::with_capacity(width * height);
-    for y in 0..height {
-        let (y0, y1) = (y.saturating_sub(half), (y + half).min(height));
-        let entering = if y == 0 {
-            0..y1
-        } else {
-            (y - 1 + half).min(height)..y1
-        };
-        for row in entering {
-            for (c, &b) in columns.iter_mut().zip(&plane[row * width..]) {
-                let b = b as u64;
-                *c = (c.0 + b, c.1 + b * b);
-            }
-        }
-        if y0 > 0 {
-            for (c, &b) in columns.iter_mut().zip(&plane[(y0 - 1) * width..]) {
-                let b = b as u64;
-                *c = (c.0 - b, c.1 - b * b);
-            }
-        }
-        let (mut s1, mut s2) = (0u64, 0u64);
-        for c in &columns[..(half - 1).min(width)] {
-            (s1, s2) = (s1 + c.0, s2 + c.1);
-        }
-        for x in 0..width {
-            let (x0, x1) = (x.saturating_sub(half), (x + half).min(width));
-            if x + half <= width {
-                let c = columns[x1 - 1];
-                (s1, s2) = (s1 + c.0, s2 + c.1);
-            }
-            if x0 > 0 {
-                let c = columns[x0 - 1];
-                (s1, s2) = (s1 - c.0, s2 - c.1);
-            }
-            let n = ((x1 - x0) * (y1 - y0)) as f64;
-            let mean = s1 as f64 / n;
-            let r = plane[y * width + x] as f64 - mean;
-            out.push(match filter {
-                Prefilter::Wiener => r / (s2 as f64 / n - mean * mean).max(1.0),
-                _ => r,
-            });
-        }
-    }
-    out
-}
-
-/// [`detect_with`] on the plane after `filter`. With [`Prefilter::None`] it is
-/// [`detect_with`].
-pub fn detect_prefiltered(
-    key: &Key,
-    plane: &[u8],
-    width: usize,
-    height: usize,
-    chip: usize,
-    filter: Prefilter,
-) -> Detection {
-    if filter == Prefilter::None {
-        return detect_with(key, plane, width, height, chip);
-    }
-    detect_values(
-        key,
-        &prefilter(plane, width, height, chip, filter),
-        width,
-        height,
-        chip,
-        None,
-    )
-}
-
-/// [`detect_prefiltered`] with the check of `decoder` in place of the magic and CRC check
-/// of section 6: each hypothesis's bits are corrected by [`Decoder::decode`] and pass if it
-/// returns a packet.
-pub fn detect_coded(
-    key: &Key,
-    plane: &[u8],
-    width: usize,
-    height: usize,
-    chip: usize,
-    filter: Prefilter,
-    decoder: &Decoder,
-) -> Detection {
-    search(key, plane, width, height, chip, filter, Some(decoder))
-}
-
-/// Soft-decision correction of up to `max_errors` bits of a packet of [`Code`]
-/// (`docs/reference/specification.md`, section 14).
-///
-/// Both codes are affine in the ID, so the 32 bits of [`Decoder::syndrome`] (head and CRC
-/// bits against those recomputed from the ID bits) change by a fixed linear function of the
-/// flipped bits. The decoder keeps the syndrome of every error pattern of weight up to
-/// `max_errors`. Given the read bits and their `z_k`, it takes the patterns whose syndrome
-/// cancels that of the bits, and among them the one with the smallest `Σ |z_k|` over the
-/// flipped bits: the most likely pattern if the `z_k` are Gaussian with equal variance. A
-/// tie between two patterns is rejected. With `max_errors = 0` the check equals that of
-/// section 6 for [`Code::Plain`].
-#[derive(Debug, Clone)]
-pub struct Decoder {
-    code: Code,
-    max_errors: u32,
-    /// `(syndrome, pattern)` for every pattern, sorted. Pattern bit `63 − k` flips payload
-    /// bit `k`.
-    table: Vec<(u32, u64)>,
-    /// The distinct syndromes in `table`.
-    accepted: usize,
-}
-
-impl Decoder {
-    pub fn new(code: Code, max_errors: u32) -> Decoder {
-        assert!(max_errors <= 4, "more than 4 corrections are not supported");
-        let mut d = Decoder {
-            code,
-            max_errors,
-            table: Vec::new(),
-            accepted: 0,
-        };
-        let base = d.syndrome(0);
-        let column: Vec<u32> = (0..64).map(|k| d.syndrome(1 << (63 - k)) ^ base).collect();
-        fn extend(
-            table: &mut Vec<(u32, u64)>,
-            column: &[u32],
-            from: usize,
-            left: u32,
-            s: u32,
-            e: u64,
-        ) {
-            table.push((s, e));
-            if left == 0 {
-                return;
-            }
-            for k in from..64 {
-                extend(
-                    table,
-                    column,
-                    k + 1,
-                    left - 1,
-                    s ^ column[k],
-                    e | 1 << (63 - k),
-                );
-            }
-        }
-        extend(&mut d.table, &column, 0, max_errors, 0, 0);
-        d.table.sort_unstable();
-        d.accepted = 1 + d.table.windows(2).filter(|p| p[0].0 != p[1].0).count();
-        d
-    }
-
-    pub fn code(&self) -> Code {
-        self.code
-    }
-
-    pub fn max_errors(&self) -> u32 {
-        self.max_errors
-    }
-
-    /// The number of distinct syndromes the decoder accepts. If the 64 read bits were
-    /// independent fair coins, one hypothesis would pass with probability
-    /// `syndromes() · 2⁻³²`; without correction this is 1, the `2⁻³²` of section 6.
-    pub fn syndromes(&self) -> usize {
-        self.accepted
-    }
-
-    /// The head and CRC bits of `bits` xor those of the packet of its ID bits: the head
-    /// mismatch in the upper 16 bits, the CRC mismatch in the lower 16. Zero exactly when
-    /// `bits` is a packet.
-    pub fn syndrome(&self, bits: u64) -> u32 {
-        syndrome(bits, self.code)
-    }
-
-    /// The packet nearest to `bits` within `max_errors` flips, weighting each flip of
-    /// payload bit `k` by `|z[k]|`, and the flipped bits; `None` if there is none or two
-    /// are equally near.
-    pub fn decode(&self, bits: u64, z: &[f64; 64]) -> Option<(u64, u64)> {
-        let s = self.syndrome(bits);
-        let start = self.table.partition_point(|&(t, _)| t < s);
-        let mut best: Option<(f64, u64)> = None;
-        let mut tied = false;
-        for &(t, e) in &self.table[start..] {
-            if t != s {
-                break;
-            }
-            let cost: f64 = (0..64)
-                .filter(|k| e >> (63 - k) & 1 == 1)
-                .map(|k| z[k].abs())
-                .sum();
-            match best {
-                Some((c, _)) if cost > c => {}
-                Some((c, _)) if cost == c => tied = true,
-                _ => {
-                    best = Some((cost, e));
-                    tied = false;
-                }
-            }
-        }
-        let (_, e) = best.filter(|_| !tied)?;
-        let codeword = bits ^ e;
-        debug_assert_eq!(self.syndrome(codeword), 0);
-        Some((codeword, e))
-    }
 }
 
 /// `Z_min` after correction: the smallest `|z_k|` over the payload bits that were not
@@ -677,87 +394,6 @@ fn search_tile_phases<T: Copy + Into<f64>>(
     }
 }
 
-/// [`detect_with`] under several scale hypotheses, for an image that was resized by an
-/// unknown factor.
-///
-/// For each `scale`, the plane is resampled to `round(width / scale) × round(height /
-/// scale)` with [`resample`], the size it had if it was scaled by `scale`, and all
-/// `(8 · chip)²` phases are searched there; a scale that leaves the size unchanged uses the
-/// plane as it is. Counts are summed over the scales and each passing hypothesis records
-/// its scale, so [`Detection::decide`] applies unchanged to all
-/// `scales.len() · (8 · chip)²` hypotheses.
-pub fn detect_scaled(
-    key: &Key,
-    plane: &[u8],
-    width: usize,
-    height: usize,
-    chip: usize,
-    scales: &[f64],
-) -> Detection {
-    detect_scaled_with(
-        key,
-        plane,
-        width,
-        height,
-        chip,
-        scales,
-        Prefilter::None,
-        None,
-        None,
-    )
-    .0
-}
-
-/// The phase search of [`detect_coded`] (or of [`detect_prefiltered`] without a decoder),
-/// with `filter`, and, with `sync`, the synchronization of [`Sync`], under each scale
-/// hypothesis of [`detect_scaled`]: for each `scale` the plane is resampled to
-/// `round(width / scale) × round(height / scale)` (a scale that leaves the size unchanged
-/// uses the plane as it is), and the whole search, including the prefilter and the lattice
-/// estimate, runs on the result. Counts are summed over the scales and each passing
-/// hypothesis records its scale (and its map), so [`Detection::decide`] and
-/// [`Detection::p_value`] apply unchanged to all `scales.len() · (1 + maps) · (8 · chip)²`
-/// hypotheses. Returns the detection and the estimated maps of every scale, in the order of
-/// `scales`. With `filter` [`Prefilter::None`] and no `sync` it equals [`detect_scaled`].
-#[allow(clippy::too_many_arguments)]
-pub fn detect_scaled_with(
-    key: &Key,
-    plane: &[u8],
-    width: usize,
-    height: usize,
-    chip: usize,
-    scales: &[f64],
-    filter: Prefilter,
-    decoder: Option<&Decoder>,
-    sync: Option<&Sync>,
-) -> (Detection, Vec<Estimate>) {
-    let mut d = Detection::empty();
-    let mut estimates = Vec::new();
-    for &scale in scales {
-        assert!(
-            scale > 0.0 && scale.is_finite(),
-            "a scale must be positive and finite"
-        );
-        let (w, h) = (
-            (width as f64 / scale).round() as usize,
-            (height as f64 / scale).round() as usize,
-        );
-        let resampled;
-        let (p, w, h) = if (w, h) == (width, height) {
-            (plane, width, height)
-        } else {
-            resampled = resample(plane, width, height, w, h);
-            (&resampled[..], w, h)
-        };
-        let (found, e) = match sync {
-            Some(sync) => detect_synced(key, p, w, h, chip, filter, decoder, sync),
-            None => (search(key, p, w, h, chip, filter, decoder), Vec::new()),
-        };
-        d.absorb(found, |q| Passing { scale, ..q });
-        estimates.extend(e);
-    }
-    (d, estimates)
-}
-
 /// Geometric scale candidates `(1 − step)^i`, from 1 down to the first at or below `min`
 /// (section 11).
 pub fn scale_grid(step: f64, min: f64) -> Vec<f64> {
@@ -833,6 +469,7 @@ pub fn resample(plane: &[u8], width: usize, height: usize, out_w: usize, out_h: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::internals::detect_coded;
 
     #[test]
     fn decision_rule() {

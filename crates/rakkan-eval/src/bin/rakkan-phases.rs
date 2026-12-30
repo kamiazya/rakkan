@@ -115,7 +115,7 @@ use gf2::{
     aliases, apply, columns, combinations, expand, id_span, mask, nearest_packet, perms,
     phase_risk, Basis, Perm, Span,
 };
-use rakkan_detect::{smoothness, syndrome};
+use rakkan_detect::internals::{smoothness, syndrome};
 use rakkan_format::{internals::packet_coded, Code, TILE};
 use rakkan_kernels::random::xorshift32::xorshift32_step;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -2823,10 +2823,10 @@ fn conflicts(max_r: usize, sets: &[String], members: &[usize], out: &std::path::
 }
 
 /// The completeness spot check of the plan's section 7.4: for `count` IDs of the stream
-/// `0x7215_0008`, every map's moved read is decoded by the [`rakkan_detect::Decoder`] at
+/// `0x7215_0008`, every map's moved read is decoded by the [`rakkan_detect::internals::Decoder`] at
 /// radius `r`; every other ID it names must be an edge.
 fn spot_check(cm: &[ConflictMap], g: u64, edges: &[u64], r: usize, count: usize) -> String {
-    let decoder = rakkan_detect::Decoder::new(Code::Parity, r as u32);
+    let decoder = rakkan_detect::internals::Decoder::new(Code::Parity, r as u32);
     let z = [1.0; 64];
     let ids: Vec<u32> = stream(0x7215_0008).take(count).collect();
     let res = par_map(&ids, 4, |x| {
@@ -3369,7 +3369,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rakkan_detect::Decoder;
+    use rakkan_detect::internals::Decoder;
 
     /// SplitMix64, to draw test inputs (independent of the code under test).
     fn next(state: &mut u64) -> u64 {
@@ -3444,9 +3444,7 @@ mod tests {
             .map(|_| 120 + (next(&mut state) % 3) as u8)
             .collect();
         rakkan_embed::embed_level(&Key::poc(), id, Level::M, &mut img, n, n, 3);
-        let d = LevelDetector::new(Level::M)
-            .detect(&Key::poc(), &img, n, n, 3)
-            .0;
+        let d = LevelDetector::new(Level::M).detect(&Key::poc(), &img, n, n, 3);
         assert!(
             d.passing
                 .iter()
@@ -3465,7 +3463,7 @@ mod tests {
     }
 
     /// The shift criterion against a separate implementation: the level's decoder
-    /// (`rakkan_detect::Decoder`) on every shift of the mark, for the failures the algebra
+    /// (`rakkan_detect::internals::Decoder`) on every shift of the mark, for the failures the algebra
     /// finds (at most 5,000), the IDs it finds read as their own packet, and 20,000 random IDs,
     /// members 0 and 11, both codes at their radii. Radius 2 (parity) is added because only
     /// there are own reads and nonzero error patterns met: at radius 1 every distance is even,

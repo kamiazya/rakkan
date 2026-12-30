@@ -6,12 +6,10 @@
 #![cfg(target_pointer_width = "64")]
 
 use rakkan_detect::internals::{
-    autocorrelation, lattices, warp, warp_homography, Homography, IDENTITY,
+    autocorrelation, binomial32_cdf, detect_prefiltered, lattices, prefilter, warp,
+    warp_homography, Decoder, Homography, Prefilter, Sync, IDENTITY,
 };
-use rakkan_detect::{
-    binomial32_cdf, detect, detect_any_level, detect_prefiltered, detect_with, prefilter, resample,
-    Decision, Decoder, LevelDetector, Prefilter, Sync,
-};
+use rakkan_detect::{detect, detect_any_level, detect_with, resample, Decision, LevelDetector};
 use rakkan_format::{Code, Key, Level};
 
 /// A named call of a function under test.
@@ -38,14 +36,12 @@ fn images_without_two_tiles_are_unknown() {
             let img = vec![100u8; w * h * channels];
             let mut results = vec![
                 ("default", detect(&key, &img, w, h, channels)),
-                ("any level", detect_any_level(&key, &img, w, h, channels).0),
+                ("any level", detect_any_level(&key, &img, w, h, channels)),
             ];
             for level in Level::ALL {
                 results.push((
                     level.name(),
-                    LevelDetector::new(level)
-                        .detect(&key, &img, w, h, channels)
-                        .0,
+                    LevelDetector::new(level).detect(&key, &img, w, h, channels),
                 ));
             }
             for (what, d) in results {

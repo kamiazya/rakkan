@@ -125,7 +125,7 @@ fn peak_heap_of_the_detection_is_pinned_at_three_sizes() {
     let px = marked_at_half_size(&key, 7, w, h, RGBA);
     let det = LevelDetector::new(Level::H);
     let mut found = None;
-    let used = peak(|| found = Some(det.detect(&key, &px, w, h, RGBA).0.decide(0.0)));
+    let used = peak(|| found = Some(det.detect(&key, &px, w, h, RGBA).decide(0.0)));
     assert_eq!(found, Some(Decision::Detected(7)), "the map must be found");
     assert!(used <= 53_000_000, "H at half size: {used} bytes");
 

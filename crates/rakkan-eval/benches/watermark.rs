@@ -47,7 +47,7 @@ fn detect_known_level(bencher: Bencher, level: Level) {
     let key = Key::poc();
     let px = marked(level, w, h);
     let det = LevelDetector::new(level);
-    assert_eq!(found(&det.detect(&key, &px, w, h, RGBA).0), Some(ID));
+    assert_eq!(found(&det.detect(&key, &px, w, h, RGBA)), Some(ID));
     bencher.bench_local(|| det.detect(&key, black_box(&px), w, h, RGBA));
 }
 
@@ -57,7 +57,7 @@ fn detect_unknown_level(bencher: Bencher) {
     let (w, h) = TILE;
     let key = Key::poc();
     let px = marked(Level::M, w, h);
-    assert_eq!(found(&detect_any_level(&key, &px, w, h, RGBA).0), Some(ID));
+    assert_eq!(found(&detect_any_level(&key, &px, w, h, RGBA)), Some(ID));
     bencher.bench_local(|| detect_any_level(&key, black_box(&px), w, h, RGBA));
 }
 
@@ -68,7 +68,7 @@ fn detect_unmarked(bencher: Bencher, level: Level) {
     let key = Key::poc();
     let px = picture(w, h);
     let det = LevelDetector::new(level);
-    assert_eq!(found(&det.detect(&key, &px, w, h, RGBA).0), None);
+    assert_eq!(found(&det.detect(&key, &px, w, h, RGBA)), None);
     bencher.bench_local(|| det.detect(&key, black_box(&px), w, h, RGBA));
 }
 
@@ -79,6 +79,6 @@ fn detect_after_jpeg(bencher: Bencher, level: Level) {
     let key = Key::poc();
     let px = jpeg85(&marked(level, w, h), w, h);
     let det = LevelDetector::new(level);
-    assert_eq!(found(&det.detect(&key, &px, w, h, RGBA).0), Some(ID));
+    assert_eq!(found(&det.detect(&key, &px, w, h, RGBA)), Some(ID));
     bencher.bench_local(|| det.detect(&key, black_box(&px), w, h, RGBA));
 }

@@ -2,10 +2,11 @@
 //! rakkan-detect. Tests of either alone are in that crate.
 
 use core::num::NonZeroU32;
-use rakkan_detect::{
-    blue_plane, detect, detect_coded, detect_prefiltered, detect_scaled, detect_with, prefilter,
-    scale_grid, Decision, Decoder, LevelDetector, Prefilter,
+use rakkan_detect::internals::{
+    detect_coded, detect_level_with_maps, detect_prefiltered, detect_scaled, prefilter, Decoder,
+    Prefilter, Sync,
 };
+use rakkan_detect::{blue_plane, detect, detect_with, scale_grid, Decision, LevelDetector};
 use rakkan_embed::internals::{embed_coded, embed_masked, Masking};
 use rakkan_embed::{embed, embed_level, embed_with};
 use rakkan_format::{Channel, Code, Key, Level, Pattern};
@@ -111,9 +112,7 @@ fn default_embed_and_detect_are_level_l() {
         );
         assert_eq!(
             d,
-            LevelDetector::new(Level::L)
-                .detect(&key, &marked, w, h, 3)
-                .0,
+            LevelDetector::new(Level::L).detect(&key, &marked, w, h, 3),
             "case {case}"
         );
         assert_eq!(
@@ -513,16 +512,14 @@ fn levels_read_a_halved_image_with_the_scale_search() {
             embed_level(&key, id, level, &mut img, w, h, 3);
             let small = halve_rgb(&img, w, h);
             if level == Level::M {
-                let plain = LevelDetector::new(level)
-                    .detect(&key, &small, w / 2, h / 2, 3)
-                    .0;
+                let plain = LevelDetector::new(level).detect(&key, &small, w / 2, h / 2, 3);
                 assert!(
                     !matches!(plain.decide(0.0), Decision::Detected(_)),
                     "{level:?} case {case}: {plain:?}"
                 );
             }
             let det = LevelDetector::new(level).with_scales(scales.clone());
-            let d = det.detect(&key, &small, w / 2, h / 2, 3).0;
+            let d = det.detect(&key, &small, w / 2, h / 2, 3);
             assert_eq!(
                 d.decide(0.0),
                 Decision::Detected(id),
@@ -560,7 +557,7 @@ fn level_h_reads_unknown_downscales_without_a_scale_search() {
     assert_eq!(level_h.hypotheses(), 4096);
     let narrow = {
         let mut d = LevelDetector::new(Level::H);
-        d.sync = d.sync.map(|s| rakkan_detect::Sync {
+        d.sync = d.sync.map(|s| Sync {
             min_scale: 0.8,
             ..s
         });
@@ -568,7 +565,7 @@ fn level_h_reads_unknown_downscales_without_a_scale_search() {
     };
     let loose = {
         let mut d = LevelDetector::new(Level::H);
-        d.sync = d.sync.map(|s| rakkan_detect::Sync {
+        d.sync = d.sync.map(|s| Sync {
             dense: false,
             vote: false,
             harmonic: false,
@@ -605,7 +602,7 @@ fn level_h_reads_unknown_downscales_without_a_scale_search() {
         for (name, (small, sw, sh), factor) in
             [("50 %", &halved, 0.5), ("75 %", &three_quarters, 0.75)]
         {
-            let (d, est) = level_h.detect(&key, small, *sw, *sh, 3);
+            let (d, est) = detect_level_with_maps(&level_h, &key, small, *sw, *sh, 3);
             assert_eq!(
                 d.decide(0.0),
                 Decision::Detected(id),
@@ -618,14 +615,14 @@ fn level_h_reads_unknown_downscales_without_a_scale_search() {
                     && (best.map[3] - factor).abs() < 0.01,
                 "{name} case {case}: {best:?}"
             );
-            let n = narrow.detect(&key, small, *sw, *sh, 3).0;
+            let n = narrow.detect(&key, small, *sw, *sh, 3);
             assert!(
                 !matches!(n.decide(0.0), Decision::Detected(_)),
                 "{name} case {case}: read with the range from 0.8"
             );
             if factor == 0.5
                 && matches!(
-                    loose.detect(&key, small, *sw, *sh, 3).0.decide(0.0),
+                    loose.detect(&key, small, *sw, *sh, 3).decide(0.0),
                     Decision::Detected(_)
                 )
             {
@@ -662,12 +659,11 @@ fn level_scale_search_counts_its_hypotheses() {
         for case in 0..3 {
             let noise = 1 + rng.below(30) as i32;
             let img = noisy_image(&mut rng, w, h, noise);
-            let one = LevelDetector::new(level)
-                .with_scales(vec![1.0])
-                .detect(&key, &img, w, h, 3);
-            let base = plain.detect(&key, &img, w, h, 3);
+            let one = LevelDetector::new(level).with_scales(vec![1.0]);
+            let one = detect_level_with_maps(&one, &key, &img, w, h, 3);
+            let base = detect_level_with_maps(&plain, &key, &img, w, h, 3);
             assert_eq!(one, base, "{level:?} case {case}");
-            let d = det.detect(&key, &img, w, h, 3).0;
+            let d = det.detect(&key, &img, w, h, 3);
             let n = d.decodable;
             assert!(
                 n > 20 * base.0.decodable && n <= det.hypotheses(),

@@ -2,9 +2,11 @@
 //! knowing the level.
 
 use crate::{
-    detect_coded, detect_scaled_with,
-    sync::{detect_synced, MIN_SCORE, WHITEN, WIDE_MIN_SCALE},
-    Decoder, Detection, Estimate, Prefilter, Sync,
+    internals::{
+        detect_coded, detect_scaled_with, detect_synced, Decoder, Estimate, Prefilter, Sync,
+    },
+    sync::{MIN_SCORE, WHITEN, WIDE_MIN_SCALE},
+    Detection,
 };
 use rakkan_format::{Key, Level, TILE};
 
@@ -12,13 +14,18 @@ use rakkan_format::{Key, Level, TILE};
 /// radius, the synchronization if the level has one, and optionally a scale search.
 #[derive(Debug, Clone)]
 pub struct LevelDetector {
+    #[doc(hidden)]
     pub level: Level,
+    #[doc(hidden)]
     pub filter: Prefilter,
+    #[doc(hidden)]
     pub decoder: Decoder,
+    #[doc(hidden)]
     pub sync: Option<Sync>,
-    /// The scale hypotheses of [`crate::detect_scaled_with`], for an image resized by an
+    /// The scale hypotheses of [`detect_scaled_with`], for an image resized by an
     /// unknown factor (section 11); `None` searches the plane as it is only. Every scale
     /// runs the whole search of the level (prefilter, decoder and synchronization).
+    #[doc(hidden)]
     pub scales: Option<Vec<f64>>,
 }
 
@@ -83,9 +90,7 @@ impl LevelDetector {
         (self.hypotheses() * self.decoder.syndromes()) as f64 / 4_294_967_296.0
     }
 
-    /// Detection on an interleaved 8-bit image (`channels` bytes per pixel, R, G, B first),
-    /// and the estimated maps if the level synchronizes (of every scale, in order, with a
-    /// scale search).
+    /// Detection on an interleaved 8-bit image (`channels` bytes per pixel, R, G, B first).
     ///
     /// # Panics
     ///
@@ -121,30 +126,51 @@ impl LevelDetector {
         width: usize,
         height: usize,
         channels: usize,
-    ) -> (Detection, Vec<Estimate>) {
-        let pattern = self.level.pattern();
-        let plane = pattern.channel.plane(pixels, channels);
-        let (chip, dec) = (pattern.chip, Some(&self.decoder));
-        match (&self.scales, &self.sync) {
-            (Some(scales), sync) => detect_scaled_with(
+    ) -> Detection {
+        detect_level_with_maps(self, key, pixels, width, height, channels).0
+    }
+}
+
+/// [`LevelDetector::detect`] of `detector`, and the estimated maps if the level synchronizes
+/// (of every scale, in order, with a scale search).
+pub fn detect_level_with_maps(
+    detector: &LevelDetector,
+    key: &Key,
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) -> (Detection, Vec<Estimate>) {
+    let pattern = detector.level.pattern();
+    let plane = pattern.channel.plane(pixels, channels);
+    let (chip, dec) = (pattern.chip, Some(&detector.decoder));
+    match (&detector.scales, &detector.sync) {
+        (Some(scales), sync) => detect_scaled_with(
+            key,
+            &plane,
+            width,
+            height,
+            chip,
+            scales,
+            detector.filter,
+            dec,
+            sync.as_ref(),
+        ),
+        (None, Some(sync)) => {
+            detect_synced(key, &plane, width, height, chip, detector.filter, dec, sync)
+        }
+        (None, None) => (
+            detect_coded(
                 key,
                 &plane,
                 width,
                 height,
                 chip,
-                scales,
-                self.filter,
-                dec,
-                sync.as_ref(),
+                detector.filter,
+                &detector.decoder,
             ),
-            (None, Some(sync)) => {
-                detect_synced(key, &plane, width, height, chip, self.filter, dec, sync)
-            }
-            (None, None) => (
-                detect_coded(key, &plane, width, height, chip, self.filter, &self.decoder),
-                Vec::new(),
-            ),
-        }
+            Vec::new(),
+        ),
     }
 }
 
@@ -191,11 +217,22 @@ pub fn detect_any_level(
     width: usize,
     height: usize,
     channels: usize,
+) -> Detection {
+    detect_any_level_with_maps(key, pixels, width, height, channels).0
+}
+
+/// [`detect_any_level`], and the estimated maps of its searches, in order.
+pub fn detect_any_level_with_maps(
+    key: &Key,
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+    channels: usize,
 ) -> (Detection, Vec<Estimate>) {
     let mut d = Detection::empty();
     let mut estimates = Vec::new();
     for det in any_level_detectors() {
-        let (found, e) = det.detect(key, pixels, width, height, channels);
+        let (found, e) = detect_level_with_maps(&det, key, pixels, width, height, channels);
         d.absorb(found, |p| p);
         estimates.extend(e);
     }
@@ -300,7 +337,7 @@ mod tests {
     /// must come with new measurements. `M` and `L` have none.
     #[test]
     fn level_h_synchronization_is_the_measured_one() {
-        use crate::{sync::MAX_FIT_RMS, Whiten};
+        use crate::{internals::Whiten, sync::MAX_FIT_RMS};
         let want = Sync {
             candidates: 2,
             min_scale: 0.45,

@@ -10,14 +10,16 @@ use image::{ImageFormat, RgbImage};
 use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
 #[cfg(test)]
 use rakkan_detect::blue_plane;
-use rakkan_detect::internals::{self, detect_synced};
-use rakkan_detect::{
-    any_level_detectors, detect_any_level, detect_coded, detect_prefiltered, detect_scaled_with,
-    smoothness, Decision, Decoder, Detection, Estimate, LevelDetector, Passing, Prefilter, Sync,
-    Whiten,
+use rakkan_detect::internals::{
+    self, detect_any_level_with_maps, detect_coded, detect_prefiltered, detect_scaled_with,
+    detect_synced, smoothness, Decoder, Estimate, Prefilter, Sync, Whiten,
 };
+use rakkan_detect::{any_level_detectors, Decision, Detection, LevelDetector, Passing};
 #[cfg(test)]
-use rakkan_detect::{detect_scaled, detect_with};
+use rakkan_detect::{
+    detect_any_level, detect_with,
+    internals::{detect_level_with_maps, detect_scaled},
+};
 #[cfg(test)]
 use rakkan_embed::embed_with;
 use rakkan_embed::internals::{
@@ -1019,7 +1021,7 @@ impl Geo {
 
     /// The linear part of the map of the original into the cropped distorted image at the
     /// centre of the crop (for the keystone, the Jacobian of the homography there), in the
-    /// convention of `rakkan_detect::Estimate::map`.
+    /// convention of `rakkan_detect::internals::Estimate::map`.
     fn map_at_centre(self, w: u32, h: u32) -> [f64; 4] {
         let hm = self.homography(w, h);
         let (x0, y0, cw, ch) = self.crop(w, h);
@@ -1495,7 +1497,7 @@ struct Detector<'a> {
     sync: Option<Sync>,
     /// `--level`: the level the options were set from.
     level: Option<Level>,
-    /// `--any-level`: detect with [`detect_any_level`] instead of the options above.
+    /// `--any-level`: detect with [`detect_any_level_with_maps`] instead of the options above.
     any_level: bool,
     /// `--flips`: the conditions of [`FLIP_TRANSFORMS`].
     flips: bool,
@@ -1613,7 +1615,7 @@ fn run_image(
         }
         match (scales, &embedding.decoder, &sync) {
             _ if any_level => {
-                let (d, e) = detect_any_level(key, out.as_raw(), wu, hu, 3);
+                let (d, e) = detect_any_level_with_maps(key, out.as_raw(), wu, hu, 3);
                 (d, Some(e))
             }
             (None, dec, Some(sync)) => {
@@ -2022,7 +2024,7 @@ fn chip_grid(
     estimates: &[Estimate],
 ) -> Vec<ChipGrid> {
     let energies = |p: &[u8], w: usize, h: usize, map: [f64; 4]| {
-        let q = rakkan_detect::prefilter(p, w, h, chip, filter);
+        let q = internals::prefilter(p, w, h, chip, filter);
         let m = (1..=8)
             .map(|k| chip * k)
             .find(|v| v % 8 == 0)
@@ -2860,7 +2862,7 @@ more hypotheses came that close to a packet than the model predicts.\n",
     let mut cum = 0usize;
     for (w, &n) in weights.iter().enumerate().take(13) {
         cum += n;
-        let expected = total as f64 * rakkan_detect::binomial32_cdf(w as u32);
+        let expected = total as f64 * internals::binomial32_cdf(w as u32);
         let ratio = if expected > 0.0 {
             format!("{:.2}", cum as f64 / expected)
         } else {
@@ -3987,7 +3989,7 @@ mod tests {
             let (out, _) = t.apply(&marked).unwrap();
             let (w, h) = (out.width() as usize, out.height() as usize);
             assert_eq!((w, h), (256 - ox as usize, 256 - oy as usize));
-            let d = det.detect(&key, out.as_raw(), w, h, 3).0;
+            let d = det.detect(&key, out.as_raw(), w, h, 3);
             assert_eq!(d.decide(0.0), Decision::Detected(0xC0FFEE), "{}", t.name());
             let want = ((4 - ox as usize) % 4, (4 - oy as usize) % 4);
             let best = d.best().unwrap();
@@ -4083,27 +4085,23 @@ mod tests {
             rakkan_embed::embed_level(&key, 0xC0FFEE, level, &mut marked, 256, 256, 3);
             let det = LevelDetector::new(level);
             assert_eq!(
-                det.detect(&key, &raw(&marked), 256, 256, 3).0.decide(0.0),
+                det.detect(&key, &raw(&marked), 256, 256, 3).decide(0.0),
                 Decision::Detected(0xC0FFEE),
                 "{level:?}"
             );
             assert_eq!(
-                detect_any_level(&key, &raw(&marked), 256, 256, 3)
-                    .0
-                    .decide(0.0),
+                detect_any_level(&key, &raw(&marked), 256, 256, 3).decide(0.0),
                 Decision::Detected(0xC0FFEE),
                 "{level:?}"
             );
             assert_eq!(
-                det.detect(&key, &raw(&img), 256, 256, 3).0.decide(0.0),
+                det.detect(&key, &raw(&img), 256, 256, 3).decide(0.0),
                 Decision::NotDetected,
                 "{level:?}"
             );
         }
         assert_eq!(
-            detect_any_level(&key, &raw(&img), 256, 256, 3)
-                .0
-                .decide(0.0),
+            detect_any_level(&key, &raw(&img), 256, 256, 3).decide(0.0),
             Decision::NotDetected
         );
     }
@@ -4124,7 +4122,6 @@ mod tests {
             rakkan_embed::embed_level(key, 0xC0FFEE, level, &mut marked, 256, 256, 3);
             LevelDetector::new(level)
                 .detect(&poc, marked.as_raw(), 256, 256, 3)
-                .0
                 .decide(0.0)
         };
         assert_eq!(
@@ -4171,7 +4168,7 @@ mod tests {
     }
 
     /// The harness's scale search under a level is the library's: the detection of a trial
-    /// equals [`LevelDetector::detect`] with the same scales, for `M` and `H`.
+    /// equals [`detect_level_with_maps`] with the same scales, for `M` and `H`.
     #[test]
     fn harness_scale_search_under_a_level_is_the_level_detector() {
         let key = Key::poc();
@@ -4196,7 +4193,7 @@ mod tests {
             );
             assert_eq!(
                 harness,
-                det.detect(&key, out.as_raw(), w, h, 3),
+                detect_level_with_maps(&det, &key, out.as_raw(), w, h, 3),
                 "{level:?}"
             );
         }
@@ -4268,7 +4265,6 @@ mod tests {
                 let out = Flip::Bits(m).apply(&img, &marked, level.pattern().chip, 1);
                 let d = LevelDetector::new(level)
                     .detect(&key, out.as_raw(), 256, 256, 3)
-                    .0
                     .decide(0.0);
                 if m <= t {
                     assert_eq!(d, Decision::Detected(0xC0FFEE), "{level:?} m={m}");
@@ -4471,12 +4467,12 @@ mod tests {
             rakkan_embed::embed_level(&key, 0xC0FFEE, level, &mut marked, w, h, 3);
             let det = LevelDetector::new(level);
             assert_eq!(
-                det.detect(&key, marked.as_raw(), w, h, 3).0.decide(0.0),
+                det.detect(&key, marked.as_raw(), w, h, 3).decide(0.0),
                 Decision::Detected(0xC0FFEE),
                 "{level:?}"
             );
             assert_eq!(
-                det.detect(&key, img.as_raw(), w, h, 3).0.decide(0.0),
+                det.detect(&key, img.as_raw(), w, h, 3).decide(0.0),
                 Decision::NotDetected,
                 "{level:?}"
             );
@@ -4534,7 +4530,7 @@ mod tests {
                 .expect("the distortion applies");
             let mut d = LevelDetector::new(Level::H);
             if !(harmonic && vote) {
-                d.sync = d.sync.map(|s| rakkan_detect::Sync {
+                d.sync = d.sync.map(|s| Sync {
                     harmonic,
                     vote,
                     ..s
@@ -4542,7 +4538,6 @@ mod tests {
             }
             let (w, h) = out.dimensions();
             d.detect(&key, out.as_raw(), w as usize, h as usize, 3)
-                .0
                 .decide(0.0)
                 == Decision::Detected(id)
         };
