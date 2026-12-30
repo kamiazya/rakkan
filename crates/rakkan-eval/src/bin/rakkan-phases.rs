@@ -3773,7 +3773,7 @@ mod tests {
         for k in 0..64 {
             assert_eq!(
                 bit(g, k),
-                rakkan_format::Key::poc().chip(k) as u64,
+                rakkan_format::internals::key_chip(&rakkan_format::Key::poc(), k) as u64,
                 "the mask is the key's chips"
             );
         }

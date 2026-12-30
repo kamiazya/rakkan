@@ -25,7 +25,7 @@ use rakkan_embed::embed_with;
 use rakkan_embed::internals::{
     embed_amplitudes, embed_channels, embed_coded, texture_amplitudes, Masking,
 };
-use rakkan_format::internals::packet_coded;
+use rakkan_format::internals::{chip_words, chips, marked_channels, packet_coded};
 use rakkan_format::{Channel, Code, Key, Level, Pattern};
 use rakkan_kernels::random::xorshift32::xorshift32_step;
 use sha2::{Digest, Sha256};
@@ -1439,10 +1439,8 @@ enum Equal {
 /// The weights of [`embed_channels`] for `--embed-channel`, in 256ths of a level per colour
 /// channel: blue alone or all three (luma).
 fn channel_weights(channel: Channel) -> [u32; 3] {
-    match channel {
-        Channel::Blue => [0, 0, 256],
-        Channel::Luma => [256; 3],
-    }
+    let marked = marked_channels(channel);
+    core::array::from_fn(|c| if marked.contains(&c) { 256 } else { 0 })
 }
 
 /// The largest `g` in `0..=limit` with `ok(g)`, by bisection, for an `ok` that holds at 0 and
@@ -1823,7 +1821,7 @@ fn run_image(
                 let est = estimates.as_deref().unwrap_or(&[]);
                 match embedding.fixed_px.map(|p| fixed_dims(wu, hu, p)) {
                     Some((_, nw, nh)) if (nw, nh) != (wu, hu) => chip_grid(
-                        &rakkan_detect::resample(&plane, wu, hu, nw, nh),
+                        &internals::resample(&plane, wu, hu, nw, nh),
                         nw,
                         nh,
                         pattern.chip,
@@ -1835,9 +1833,7 @@ fn run_image(
                 }
             });
             let smooth = drop_smooth.map(|_| {
-                let of = |p: &Passing| {
-                    smoothness(packet_coded(p.id, code) ^ ((key.g0 as u64) << 32 | key.g1 as u64))
-                };
+                let of = |p: &Passing| smoothness(packet_coded(p.id, code) ^ chips(key));
                 (
                     detection.passing.iter().map(of).collect(),
                     dropped.iter().map(|p| (*p, of(p))).collect(),
@@ -2368,29 +2364,31 @@ fn summary(
     let _ = writeln!(out, "## Parameters\n");
     match seeds {
         None => {
+            let (g0, g1) = chip_words(key);
             let _ = writeln!(
                 out,
                 "- Namespace `{}`, seed `{:#010x}`, chips G0 `{:#010x}`, G1 `{:#010x}`",
                 rakkan_format::internals::NAMESPACE,
-                key.seed,
-                key.g0,
-                key.g1
+                key.seed(),
+                g0,
+                g1
             );
         }
         // Printed only with `--embed-seed` or `--detect-seed`.
         Some((e, d)) => {
+            let ((e0, e1), (d0, d1)) = (chip_words(&e), chip_words(&d));
             let _ = writeln!(
                 out,
                 "- Embedded with seed `{:#010x}` (chips G0 `{:#010x}`, G1 `{:#010x}`), detected with seed `{:#010x}` (G0 `{:#010x}`, \
 G1 `{:#010x}`), given by `--embed-seed` and `--detect-seed`; the seed of `{}` is `{:#010x}`",
-                e.seed,
-                e.g0,
-                e.g1,
-                d.seed,
-                d.g0,
-                d.g1,
+                e.seed(),
+                e0,
+                e1,
+                d.seed(),
+                d0,
+                d1,
                 rakkan_format::internals::NAMESPACE,
-                Key::poc().seed
+                Key::poc().seed()
             );
         }
     }
@@ -2622,6 +2620,7 @@ and CRC bits as read, before correction",
             match dec.code() {
                 Code::Plain => "the magic",
                 Code::Parity => "16 parity bits over ID and CRC",
+                other => panic!("no description of the head bits of {other:?}"),
             },
             dec.max_errors(),
             n as f64 / 4_294_967_296.0,
@@ -4080,7 +4079,7 @@ mod tests {
         let key = Key::poc();
         let (_, img) = synthetic(DEFAULT_IMAGE_SEED, 1, 256);
         let raw = |i: &RgbImage| i.as_raw().clone();
-        for level in Level::ALL {
+        for &level in Level::ALL {
             let mut marked = img.clone();
             rakkan_embed::embed_level(&key, 0xC0FFEE, level, &mut marked, 256, 256, 3);
             let det = LevelDetector::new(level);
@@ -4462,7 +4461,7 @@ mod tests {
         let (_, src) = synthetic(DEFAULT_IMAGE_SEED, 1, 512);
         let img = fit(&src, 230, 511);
         let (w, h) = (230, 511);
-        for level in Level::ALL {
+        for &level in Level::ALL {
             let mut marked = img.clone();
             rakkan_embed::embed_level(&key, 0xC0FFEE, level, &mut marked, w, h, 3);
             let det = LevelDetector::new(level);

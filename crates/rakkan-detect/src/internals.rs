@@ -7,7 +7,7 @@
 //! [`Passing`]; `magic_only`, `syndrome_weights`, `fair_coin_passes`, `empty`, `absorb` and
 //! `drop_smooth` of [`Detection`]) are outside the public API in the same way.
 
-use crate::{detect_values, detect_with, resample, search, Detection, Passing};
+use crate::{detect_values, detect_with, search, Detection, Passing};
 use rakkan_format::{internals::packet_coded, Code, Key};
 
 pub use crate::level::{detect_any_level_with_maps, detect_level_with_maps};
@@ -295,6 +295,54 @@ impl Decoder {
         let codeword = bits ^ e;
         debug_assert_eq!(self.syndrome(codeword), 0);
         Some((codeword, e))
+    }
+}
+
+/// Bilinear resampling of a plane (`width * height` bytes, row-major) to `out_w × out_h`,
+/// rounded to the nearest level. Pixel centres are aligned: output pixel `x` samples the
+/// input at `(x + 0.5) · width / out_w − 0.5`, clamped to the image.
+pub fn resample(plane: &[u8], width: usize, height: usize, out_w: usize, out_h: usize) -> Vec<u8> {
+    assert!(width >= 1 && height >= 1, "the image must not be empty");
+    assert_eq!(
+        Some(plane.len()),
+        width.checked_mul(height),
+        "buffer size does not match the image"
+    );
+    // Source index pairs and the weight of the second, per output column or row.
+    let taps = |n_in: usize, n_out: usize| -> Vec<(usize, usize, f64)> {
+        (0..n_out)
+            .map(|i| {
+                let t = ((i as f64 + 0.5) * n_in as f64 / n_out as f64 - 0.5)
+                    .clamp(0.0, (n_in - 1) as f64);
+                let i0 = t.floor() as usize;
+                (i0, (i0 + 1).min(n_in - 1), t - i0 as f64)
+            })
+            .collect()
+    };
+    let (xs, ys) = (taps(width, out_w), taps(height, out_h));
+    let mut out = Vec::with_capacity(out_w * out_h);
+    for &(y0, y1, fy) in &ys {
+        let (r0, r1) = (&plane[y0 * width..][..width], &plane[y1 * width..][..width]);
+        for &(x0, x1, fx) in &xs {
+            let top = r0[x0] as f64 * (1.0 - fx) + r0[x1] as f64 * fx;
+            let bottom = r1[x0] as f64 * (1.0 - fx) + r1[x1] as f64 * fx;
+            out.push((top * (1.0 - fy) + bottom * fy).round() as u8);
+        }
+    }
+    out
+}
+
+/// A passing hypothesis at the phase `(dx, dy)`, without a scale search or a map.
+/// [`Passing`] is `#[non_exhaustive]`, so the evaluation tools and the tests build it here.
+pub fn passing((dx, dy): (usize, usize), id: u32, z_min: f64, corrected: u32) -> Passing {
+    Passing {
+        dx,
+        dy,
+        id,
+        z_min,
+        scale: 1.0,
+        corrected,
+        map: IDENTITY,
     }
 }
 

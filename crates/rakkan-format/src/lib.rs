@@ -18,7 +18,18 @@ pub const TILE: usize = 8;
 
 /// The namespace hashes to a seed of 0, which xorshift32 cannot use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ZeroSeed;
+
+impl std::fmt::Display for ZeroSeed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "the namespace hashes to a seed of 0, which cannot be used; choose another namespace",
+        )
+    }
+}
+
+impl std::error::Error for ZeroSeed {}
 
 /// An argument that does not describe an image or a pattern that can be marked. The messages
 /// are those of the functions that panic on the same arguments.
@@ -48,11 +59,11 @@ impl std::error::Error for InputError {}
 /// A watermark key: the seed and the 64 chip bits it determines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Key {
-    pub seed: NonZeroU32,
+    seed: NonZeroU32,
     /// Chips 0–31, chip `j` at bit `31 − j`.
-    pub g0: u32,
+    g0: u32,
     /// Chips 32–63, chip `j` at bit `31 − (j − 32)`.
-    pub g1: u32,
+    g1: u32,
 }
 
 /// Packs the most significant bits of the next 32 xorshift32 outputs after `x`.
@@ -82,14 +93,9 @@ impl Key {
         Key::from_namespace(NAMESPACE).expect("the PoC namespace has a nonzero seed")
     }
 
-    /// Chip bit `g_k` for `k` in `0..64`.
-    #[doc(hidden)]
-    pub fn chip(&self, k: usize) -> u32 {
-        if k < 32 {
-            (self.g0 >> (31 - k)) & 1
-        } else {
-            (self.g1 >> (63 - k)) & 1
-        }
+    /// The seed of this key. [`Key::from_seed`] of it gives the same key again.
+    pub fn seed(&self) -> NonZeroU32 {
+        self.seed
     }
 }
 
@@ -108,6 +114,7 @@ fn narrow_crc(word: u32) -> u16 {
 /// `magic || id`; only the 16 head bits differ. The default is the code of the default level
 /// ([`Level::default`]), [`Code::Parity`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Code {
     /// The head is the fixed value `0x524B`, the original layout.
     Plain,
@@ -156,6 +163,7 @@ fn parity(id: u32, crc: u16) -> u16 {
 
 /// The colour channel that carries the pattern.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Channel {
     /// Blue only (as in the design of the specification, section 5).
     Blue,
@@ -227,6 +235,7 @@ impl Default for Pattern {
 /// sections 3 to 6) is no level; it is available through
 /// the explicit options (`embed_with`, `detect_with`, the harness option `--legacy`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum Level {
     /// The original strength: `A = 1`, `c = 1`, blue; no correction, no synchronization.
     /// Survives lossless storage and crops, not JPEG or resizing.
@@ -242,8 +251,8 @@ pub enum Level {
 }
 
 impl Level {
-    /// Every level, weakest first.
-    pub const ALL: [Level; 3] = [Level::L, Level::M, Level::H];
+    /// Every level, weakest first. A later version may have more.
+    pub const ALL: &'static [Level] = &[Level::L, Level::M, Level::H];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -255,7 +264,7 @@ impl Level {
 
     /// The level named `L`, `M` or `H`.
     pub fn from_name(name: &str) -> Option<Level> {
-        Level::ALL.into_iter().find(|l| l.name() == name)
+        Level::ALL.iter().copied().find(|l| l.name() == name)
     }
 
     /// Embedding amplitude `A` in levels.
@@ -482,7 +491,7 @@ mod tests {
         let mut x = key.seed.get();
         for k in 0..64 {
             x = xorshift32_step(x);
-            assert_eq!(key.chip(k), x >> 31, "chip {k}");
+            assert_eq!(key_chip(&key, k), x >> 31, "chip {k}");
         }
     }
 
@@ -614,11 +623,7 @@ mod tests {
     /// `s ⊕ 0xcf3f755e` and ID `id ⊕ 0x2f89e5e9` equals that of seed `s` and `id`.
     #[test]
     fn seeds_whose_masks_differ_by_a_packet_difference_give_the_same_patterns() {
-        let mask = |s: u32| {
-            NonZeroU32::new(s).map_or(0, |s| {
-                (Key::from_seed(s).g0 as u64) << 32 | Key::from_seed(s).g1 as u64
-            })
-        };
+        let mask = |s: u32| NonZeroU32::new(s).map_or(0, |s| chips(&Key::from_seed(s)));
         let syndrome = |x: u64| {
             let d = x ^ packet_coded((x >> 16) as u32, Code::Parity);
             ((d >> 48) << 16 | (d & 0xFFFF)) as u32
@@ -725,6 +730,38 @@ mod tests {
         );
         assert_eq!(Code::default(), l.code());
         assert_eq!(Pattern::default(), l.pattern());
+    }
+
+    /// [`Key::seed`] returns what [`Key::from_seed`] took, at the ends of the range too.
+    #[test]
+    fn the_seed_of_a_key_gives_the_key_again() {
+        for s in [1, 0xd597_6a94, u32::MAX] {
+            let key = Key::from_seed(NonZeroU32::new(s).unwrap());
+            assert_eq!(key.seed().get(), s);
+            assert_eq!(Key::from_seed(key.seed()), key);
+        }
+    }
+
+    /// The failure of [`Key::from_namespace`] can be passed on with `?`.
+    #[test]
+    fn zero_seed_is_an_error_with_a_message() {
+        fn passed_on() -> Result<Key, Box<dyn std::error::Error>> {
+            Ok(Err::<Key, ZeroSeed>(ZeroSeed)?)
+        }
+        assert_eq!(
+            passed_on().unwrap_err().to_string(),
+            "the namespace hashes to a seed of 0, which cannot be used; choose another namespace"
+        );
+    }
+
+    /// The bytes of a pixel that each channel moves, written out by hand (specification,
+    /// sections 5 and 7).
+    #[test]
+    fn marked_channels_and_their_mask() {
+        for (channel, range, mask) in [(Channel::Blue, 2..3, 0b100), (Channel::Luma, 0..3, 0b111)] {
+            assert_eq!(marked_channels(channel), range);
+            assert_eq!(channel_mask(channel), mask);
+        }
     }
 
     #[test]

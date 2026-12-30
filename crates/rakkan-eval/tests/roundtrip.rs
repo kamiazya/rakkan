@@ -582,7 +582,7 @@ fn level_h_reads_unknown_downscales_without_a_scale_search() {
         let three_quarters = {
             let planes: Vec<Vec<u8>> = (0..3)
                 .map(|c| {
-                    rakkan_detect::resample(
+                    rakkan_detect::internals::resample(
                         &img.iter().skip(c).step_by(3).copied().collect::<Vec<u8>>(),
                         w,
                         h,

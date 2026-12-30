@@ -105,13 +105,13 @@ use image::imageops::{self, FilterType};
 use image::{ImageFormat, RgbImage};
 use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
 use rakkan_detect::internals::{
-    drop_sublattices, estimate, estimate_homography, lattices, prefilter, same_map, syndrome,
-    vote_bases, warp, warp_homography, Autocorrelation, Decoder, Estimate, Homography, Prefilter,
-    Spectrum, Sync as SyncParams, CORE_MIN_SCALE, IDENTITY,
+    drop_sublattices, estimate, estimate_homography, lattices, passing, prefilter, resample,
+    same_map, syndrome, vote_bases, warp, warp_homography, Autocorrelation, Decoder, Estimate,
+    Homography, Prefilter, Spectrum, Sync as SyncParams, CORE_MIN_SCALE, IDENTITY,
 };
-use rakkan_detect::{resample, Decision, Detection, LevelDetector, Passing};
-use rakkan_format::internals::{packet_coded, signs_coded};
-use rakkan_format::{Channel, Code, Key, Level};
+use rakkan_detect::{Decision, Detection, LevelDetector};
+use rakkan_format::internals::{marked_channels, packet_coded, signs_coded};
+use rakkan_format::{Code, Key, Level};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::num::NonZeroU32;
@@ -747,10 +747,7 @@ fn embed(
     height: usize,
 ) {
     let chip = level.pattern().chip;
-    let colours = match level.pattern().channel {
-        Channel::Blue => 2..3,
-        Channel::Luma => 0..3,
-    };
+    let colours = marked_channels(level.pattern().channel);
     let s = signs_coded(key, id, level.code());
     let a = level.amplitude() as i16;
     for y in 0..height {
@@ -933,7 +930,7 @@ fn read(
 ) {
     let mut hs = Vec::new();
     hyps(sums, perm, g, &mut hs);
-    read_hyps(&hs, mask(key.seed.get()), decoder, d, orients);
+    read_hyps(&hs, mask(key.seed().get()), decoder, d, orients);
 }
 
 /// The key-free part of one decodable hypothesis of [`read`]: its phase, its orientation
@@ -1005,15 +1002,12 @@ fn read_hyps(hs: &[Hyp], g: u64, decoder: &Decoder, d: &mut Detection, orients: 
                 .filter(|k| flipped >> (63 - k) & 1 == 0)
                 .map(|k| h.z[k])
                 .fold(f64::INFINITY, f64::min);
-            d.passing.push(Passing {
-                dx: h.dx,
-                dy: h.dy,
-                id: (codeword >> 16) as u32,
+            d.passing.push(passing(
+                (h.dx, h.dy),
+                (codeword >> 16) as u32,
                 z_min,
-                scale: 1.0,
-                corrected: flipped.count_ones(),
-                map: IDENTITY,
-            });
+                flipped.count_ones(),
+            ));
             orients.push(h.g);
         }
     }
@@ -1076,7 +1070,7 @@ fn stretch(s: Shape) -> (f64, f64) {
 /// The maps of level `H`'s synchronization (`docs/reference/specification.md`, section 15) for a tile of
 /// `shape`, in the convention of `rakkan_detect::internals::Estimate::map` on `plane` itself: the
 /// library's estimate and homography from windows, unchanged, on the plane resampled by
-/// [`stretch`] (`rakkan_detect::resample`, bilinear), where the tile's lattice is square.
+/// [`stretch`] (`internals::resample` of `rakkan_detect`, bilinear), where the lattice is square.
 /// With `S₀` the nominal stretch and `S = diag(W' / W, H' / H)` the one applied (the sizes
 /// are rounded), a map `M'` estimated there is `M = S⁻¹ M' S₀` here, and a homography
 /// `(A', g')` is `(S⁻¹ A' S₀, S₀ g')`. For 8 × 8 nothing is resampled, so the maps are the
@@ -1305,7 +1299,10 @@ fn sync_read(
             &mut one,
             &mut Vec::new(),
         );
-        d.absorb(one, |p| Passing { map: *map, ..p });
+        d.absorb(one, |mut p| {
+            p.map = *map;
+            p
+        });
     }
     d
 }
@@ -6004,7 +6001,7 @@ mod tests {
                             let sigma = (((p.sq[j] - p.sum[j] * mean) / (nf - 1.0)).max(0.0))
                                 .sqrt()
                                 / nf.sqrt();
-                            let c = if key(family(m)).chip(k) == 0 {
+                            let c = if rakkan_format::internals::key_chip(&key(family(m)), k) == 0 {
                                 mean
                             } else {
                                 -mean

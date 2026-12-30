@@ -7,8 +7,36 @@ When an image is resized and you do not know its original size, the mark's tiles
 Level `H` reads downscales to 75 % and 50 % without the original size and without extra cost: its synchronization estimates the scale along with rotation and perspective. In the [downscales report](../contributing/results/2026-12-02-scale-default.md) it read 921 of 1,000 synthetic and 360 of 400 real trials of such downscales, with and without JPEG afterwards.
 
 ```rust
-use rakkan_detect::{resample, Decision, LevelDetector};
+use rakkan_detect::{Decision, LevelDetector};
 use rakkan_format::{Key, Level};
+
+/// Bilinear downscaling of an interleaved image, so that the example needs no image library.
+fn downscale(
+    pixels: &[u8],
+    (width, height): (usize, usize),
+    (w, h): (usize, usize),
+    channels: usize,
+) -> Vec<u8> {
+    // The two input positions around output position `i`, and the weight of the second.
+    let around = |i: usize, input: usize, output: usize| {
+        let t = (i as f64 + 0.5) * input as f64 / output as f64 - 0.5;
+        (t as usize, (t as usize + 1).min(input - 1), t.fract())
+    };
+    let mut out = Vec::with_capacity(w * h * channels);
+    for y in 0..h {
+        let (y0, y1, fy) = around(y, height, h);
+        for x in 0..w {
+            let (x0, x1, fx) = around(x, width, w);
+            for c in 0..channels {
+                let at = |x: usize, y: usize| pixels[(y * width + x) * channels + c] as f64;
+                let top = at(x0, y0) * (1.0 - fx) + at(x1, y0) * fx;
+                let bottom = at(x0, y1) * (1.0 - fx) + at(x1, y1) * fx;
+                out.push((top * (1.0 - fy) + bottom * fy).round() as u8);
+            }
+        }
+    }
+    out
+}
 
 let key = Key::from_namespace("rakkan-poc").expect("the namespace gives a nonzero seed");
 let (width, height, channels) = (512, 512, 3);
@@ -24,15 +52,9 @@ let mut pixels: Vec<u8> = (0..width * height * channels)
     .collect();
 rakkan_embed::embed_level(&key, 42, Level::H, &mut pixels, width, height, channels);
 
-// Downscale to 75 %, one channel at a time, and interleave again.
+// Downscale to 75 %.
 let (w, h) = (width * 3 / 4, height * 3 / 4);
-let planes: Vec<Vec<u8>> = (0..channels)
-    .map(|c| {
-        let plane: Vec<u8> = pixels.iter().skip(c).step_by(channels).copied().collect();
-        resample(&plane, width, height, w, h)
-    })
-    .collect();
-let small: Vec<u8> = (0..w * h).flat_map(|i| planes.iter().map(move |p| p[i])).collect();
+let small = downscale(&pixels, (width, height), (w, h), channels);
 
 let found = LevelDetector::new(Level::H).detect(&key, &small, w, h, channels);
 assert_eq!(found.decide(0.0), Decision::Detected(42));

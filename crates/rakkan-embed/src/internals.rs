@@ -3,8 +3,10 @@
 //! disappear at any time.
 
 use crate::add_weighted;
-use rakkan_format::internals::{pattern_words, position, signs, signs_coded};
-use rakkan_format::{Channel, Code, Key, Pattern};
+use rakkan_format::internals::{
+    channel_mask, marked_channels, pattern_words, position, signs, signs_coded,
+};
+use rakkan_format::{Code, Key, Pattern};
 use rakkan_kernels::image::tile_pattern::tile_pattern_masked_pixel;
 
 /// [`embed_with`](crate::embed_with) for the packet of `id` under `code` (`docs/reference/specification.md`, section
@@ -51,10 +53,7 @@ pub fn embed_coded(
     );
     // Exact: x < width <= u32::MAX, so x / chip is 0 for any chip size of u32::MAX or more.
     let chip = u32::try_from(pattern.chip).unwrap_or(u32::MAX);
-    let mask = match pattern.channel {
-        Channel::Blue => 0b100,
-        Channel::Luma => 0b111,
-    };
+    let mask = channel_mask(pattern.channel);
     let (g0, g1) = pattern_words(key, id, code);
     // channels >= 3, so a pixel has 3 or 4 lanes: R, G, B and, with 4 channels or more, the
     // fourth channel, which the mask never selects. The two cases are written out so that
@@ -137,7 +136,7 @@ pub fn masked_amplitude(gain: u8, variance: u32, masking: Masking) -> u8 {
 /// [`embed_with`](crate::embed_with) with an amplitude that depends on the local variance of the original
 /// image: pixel `(x, y)` gets `a = masked_amplitude(gain, v, masking)`, where `v` is
 /// [`local_variance`] at `(x, y)` of the plane the detector reads (blue, or the integer
-/// BT.601 luma of [`Channel::plane`]) before embedding, and `a · s_k` is added as in
+/// BT.601 luma of [`Channel::plane`](rakkan_format::Channel::plane)) before embedding, and `a · s_k` is added as in
 /// [`embed_with`](crate::embed_with). Flat areas get `⌊gain / 16⌋` levels, textured ones more, up to
 /// `masking.max`. The detector is unchanged.
 #[allow(clippy::too_many_arguments)]
@@ -165,10 +164,7 @@ pub fn embed_masked(
             .and_then(|n| n.checked_mul(channels)),
         "buffer size does not match the image"
     );
-    let colours = match pattern.channel {
-        Channel::Blue => 2..3,
-        Channel::Luma => 0..3,
-    };
+    let colours = marked_channels(pattern.channel);
     let plane = pattern.channel.plane(pixels, channels);
     let s = signs(key, id);
     for y in 0..height {
@@ -234,10 +230,7 @@ pub fn embed_amplitudes(
         width.checked_mul(height),
         "one amplitude per pixel"
     );
-    let colours = match pattern.channel {
-        Channel::Blue => 2..3,
-        Channel::Luma => 0..3,
-    };
+    let colours = marked_channels(pattern.channel);
     let s = signs_coded(key, id, code);
     for y in 0..height {
         for x in 0..width {

@@ -31,8 +31,8 @@ use std::time::Instant;
 
 use rakkan_detect::LevelDetector;
 use rakkan_embed::embed_level;
-use rakkan_format::internals::{position, signs_coded};
-use rakkan_format::{Channel, Code, Key, Level, Pattern};
+use rakkan_format::internals::{marked_channels, position, signs_coded};
+use rakkan_format::{Code, Key, Level, Pattern};
 
 /// The ID that is embedded.
 const ID: u32 = 0x1234_5678;
@@ -59,10 +59,7 @@ fn embed_coded_former(
         width * height * channels,
         "buffer size does not match the image"
     );
-    let colours = match pattern.channel {
-        Channel::Blue => 2..3,
-        Channel::Luma => 0..3,
-    };
+    let colours = marked_channels(pattern.channel);
     let s = signs_coded(key, id, code);
     let mut delta = [0i16; 64];
     for (d, sk) in delta.iter_mut().zip(s) {

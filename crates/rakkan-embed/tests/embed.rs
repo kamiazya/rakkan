@@ -120,6 +120,7 @@ fn embed_coded_reference(
     let colours = match pattern.channel {
         Channel::Blue => 2..3,
         Channel::Luma => 0..3,
+        other => panic!("no reference for the channel {other:?}"),
     };
     let s = signs_coded(key, id, code);
     let mut delta = [0i16; 64];
@@ -155,6 +156,7 @@ fn embed_by_words(
     let mask = match pattern.channel {
         Channel::Blue => 0b100,
         Channel::Luma => 0b111,
+        other => panic!("no reference for the channel {other:?}"),
     };
     let chip = u32::try_from(pattern.chip).unwrap_or(u32::MAX);
     for (w, chunk) in pixels.chunks_mut(4).enumerate() {
@@ -610,7 +612,7 @@ fn per_pixel_add_and_clamp_equals_the_generated_pixel_function_exhaustively() {
                     hand,
                     generated,
                     "seed {:#x} id {id:#x} {code:?} {} A {a}",
-                    key.seed,
+                    key.seed(),
                     channel.name()
                 );
             }
@@ -743,6 +745,7 @@ fn uniform_reference(
         let marked = match pattern.channel {
             Channel::Blue => c == 2,
             Channel::Luma => c < 3,
+            other => panic!("no reference for the channel {other:?}"),
         };
         if marked {
             let a = ((256 * u128::from(gain) + u128::from(dither(x, y))) / 65_536).min(255);

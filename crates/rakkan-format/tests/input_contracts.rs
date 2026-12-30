@@ -5,7 +5,8 @@
 //! the behaviour is intended. Tests marked "debug" depend on overflow checks, which the test
 //! profile has and a release build has not.
 
-use rakkan_format::{blue_plane, internals::position, Channel, Key};
+use rakkan_format::internals::{chip_words, key_chip, position};
+use rakkan_format::{blue_plane, Channel, Key};
 
 /// The message of the panic of `f`; fails if `f` returns.
 fn panic_message<R>(f: impl FnOnce() -> R) -> String {
@@ -31,16 +32,17 @@ fn position_divides_by_a_zero_chip_size() {
 /// Current behaviour, not endorsed: counterexample 11 of #27; update this test when the
 /// contract changes.
 ///
-/// [`Key::chip`] is documented for `k` in `0..64`. Chip 63 is the lowest bit of `g1`; for
+/// [`key_chip`] is documented for `k` in `0..64`. Chip 63 is the lowest bit of `g1`; for
 /// `k = 64` the index `63 − k` underflows, which panics with overflow checks only (a release
 /// build shifts by a wrapped amount instead).
 #[test]
 fn currently_chip_index_64_is_outside_the_key() {
     let key = Key::poc();
-    assert_eq!(key.chip(63), key.g1 & 1);
-    assert_eq!(key.chip(0), key.g0 >> 31);
+    let (g0, g1) = chip_words(&key);
+    assert_eq!(key_chip(&key, 63), g1 & 1);
+    assert_eq!(key_chip(&key, 0), g0 >> 31);
     if cfg!(debug_assertions) {
-        assert!(panic_message(|| key.chip(64)).contains("overflow"));
+        assert!(panic_message(|| key_chip(&key, 64)).contains("overflow"));
     }
 }
 

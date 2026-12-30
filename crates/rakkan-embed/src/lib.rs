@@ -24,8 +24,8 @@ pub mod docs_doctests {
 }
 
 use internals::{dither, embed_coded};
-use rakkan_format::internals::{position, signs_coded};
-use rakkan_format::{Channel, Code, InputError, Key, Level, Pattern};
+use rakkan_format::internals::{marked_channels, position, signs_coded};
+use rakkan_format::{Code, InputError, Key, Level, Pattern};
 
 #[doc(hidden)]
 pub mod internals;
@@ -47,6 +47,8 @@ pub fn embed(key: &Key, id: u32, pixels: &mut [u8], width: usize, height: usize,
 /// The plain packet ([`Code::Plain`], spec sections 3 to 6) at `amplitude`, with a
 /// chip size and channel: `A · s_k` is added to blue, or with [`Channel::Luma`] the same
 /// `A · s_k` to R, G and B, each clamped to `[0, 255]`; alpha is not touched.
+///
+/// [`Channel::Luma`]: rakkan_format::Channel::Luma
 #[allow(clippy::too_many_arguments)]
 pub fn embed_with(
     key: &Key,
@@ -115,6 +117,8 @@ pub fn embed_level(
 /// lost more easily: the measurements of a level hold for its own amplitude,
 /// [`Level::amplitude`], not for other gains.
 ///
+/// [`Channel::Luma`]: rakkan_format::Channel::Luma
+///
 /// ```
 /// use rakkan_format::{Key, Level};
 ///
@@ -156,10 +160,8 @@ pub fn embed_uniform(
     if expected != Some(pixels.len()) {
         return Err(InputError::BufferSize);
     }
-    let weights = match pattern.channel {
-        Channel::Blue => [0, 0, 256],
-        Channel::Luma => [256; 3],
-    };
+    let marked = marked_channels(pattern.channel);
+    let weights = core::array::from_fn(|c| if marked.contains(&c) { 256 } else { 0 });
     let weight = |_| weights;
     add_weighted(
         key,
