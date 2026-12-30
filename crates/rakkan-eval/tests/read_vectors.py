@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A second reader of the levels L and M, written from docs/reference/specification.md and not from
-the Rust code. It writes read_vectors.txt, which read_vectors.rs compares with the library. This file
-is a rewrite, made after a first version had been compared with the library. No value is taken from the library.
+the Rust code. It writes test-vectors/read_from_pixels.txt, which read_vectors.rs compares with the
+library. This file is a rewrite, made after a first version had been compared with the library. No value is taken from the library.
 
-  python3 read_vectors.py > read_vectors.txt
+  python3 crates/rakkan-eval/tests/read_vectors.py > test-vectors/read_from_pixels.txt
 
 It follows the text, one hypothesis at a time, and is slow on large images. It has no level H, no
 scale search and no p-value.

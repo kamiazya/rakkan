@@ -8,6 +8,7 @@ Changes since 2026-12-27. The public API is being reduced to [what a caller need
 
 ### Changed
 
+- The test vectors are in one directory, [`test-vectors/`](test-vectors/README.md), under CC0-1.0 instead of AGPL-3.0-only, so that other implementations can copy them. Their contents did not change ([#153](https://github.com/kamiazya/rakkan/issues/153)).
 - `Key` has no public fields. Read the seed with `key.seed()`. The chip words have no replacement ([#139](https://github.com/kamiazya/rakkan/pull/139)).
 - `Level`, `Code`, `Channel`, `Detection`, `Passing` and `ZeroSeed` are `#[non_exhaustive]`: a `match` on one of the enums needs a `_` arm ([#139](https://github.com/kamiazya/rakkan/pull/139)).
 - `Level::ALL` is a slice: write `for &level in Level::ALL` ([#139](https://github.com/kamiazya/rakkan/pull/139)).

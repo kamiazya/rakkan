@@ -36,7 +36,7 @@ The model is not a copy of the Rust code. The CRC and the parity are long divisi
 
 ## What is not proven
 
-- **The Rust code.** No theorem is about it. It agrees with the model on the vectors in `crates/rakkan-detect/tests/formal_model.txt` and on the random inputs of the ignored test.
+- **The Rust code.** No theorem is about it. It agrees with the model on the vectors in [`packet_and_decode.txt`](../test-vectors/README.md#packet_and_decodetxt) and on the random inputs of the ignored test.
 - **The program that prints the vectors.** It is compiled from the definitions of the theorems, so it relies on Lean's compiler and runtime. The proofs do not.
 - **The soft decision.** The model has no reliabilities `|z_k|`. For radii of at least half the minimum distance (`t = 2` and more for plain, `t = 4` for parity) the Rust decoder may choose between several IDs, and the model does not describe that choice. No level uses such a radius.
 - **Anything about images.** That a mark can be read from an image, how many bits an image change makes wrong, and the false-positive rates are measured or estimated elsewhere, not here. The theorems start from 64 bits already read.

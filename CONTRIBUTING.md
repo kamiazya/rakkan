@@ -13,3 +13,5 @@ The project is licensed under AGPL-3.0-only, and parts of it may be relicensed u
 ## Third-party material
 
 Anything not written for this project, such as images, data, test vectors or code, enters it only with its source and its license recorded next to it, and only under terms that allow it to be distributed with the project. Material whose rights are unclear is left out until they are clarified.
+
+The directory [`test-vectors/`](test-vectors/README.md) is stricter, because everything in it is released under CC0-1.0: only inputs and expected values made for this project go there, never third-party material. A new file is listed in [REUSE.toml](REUSE.toml), and the README of the directory says how it was made.

@@ -17,7 +17,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-vectors=../crates/rakkan-detect/tests/formal_model.txt
+vectors=../test-vectors/packet_and_decode.txt
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 

@@ -1,11 +1,11 @@
-//! From pixels to an ID: the library against `read_vectors.txt`, the answers of a second reader
-//! (`read_vectors.py`) that was written from the specification and does not use the library.
+//! From pixels to an ID: the library against `test-vectors/read_from_pixels.txt`, the answers
+//! of a second reader (`read_vectors.py`) that was written from the specification and does not use the library.
 
 use rakkan_detect::LevelDetector;
 use rakkan_embed::embed_level;
 use rakkan_format::{Key, Level};
 
-const VECTORS: &str = include_str!("read_vectors.txt");
+const VECTORS: &str = include_str!("../../../test-vectors/read_from_pixels.txt");
 const WIDTH: usize = 128;
 const HEIGHT: usize = 96;
 

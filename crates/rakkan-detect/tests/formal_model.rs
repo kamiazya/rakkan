@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 /// Written by `bash formal/check.sh --update`.
-const VECTORS: &str = include_str!("formal_model.txt");
+const VECTORS: &str = include_str!("../../../test-vectors/packet_and_decode.txt");
 
 const CODES: [(&str, Code, u32); 2] = [("plain", Code::Plain, 1), ("parity", Code::Parity, 3)];
 

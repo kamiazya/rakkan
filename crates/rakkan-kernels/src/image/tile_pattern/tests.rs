@@ -1,10 +1,10 @@
 //! Tests of the model `image/tile_pattern` against test vectors computed from its Lean
 //! reference. Written by hand, adapted from takakazu's evident-kernels crate.
 //!
-//! `vectors_masked.txt` was printed by `lake exe gen-tile-pattern vectors-masked` in the former
+//! `test-vectors/tile_pattern_word.txt` was printed by `lake exe gen-tile-pattern vectors-masked` in the former
 //! lean/ directory: one line `g0 g1 w channels mask width scale amp word result` (decimal) per
 //! input, where result is the value of TilePattern.programMasked, which the
-//! generator requires to equal TilePattern.referenceMasked. `vectors_pixel.txt` is `lake exe
+//! generator requires to equal TilePattern.referenceMasked. `test-vectors/tile_pattern_pixel.txt` is `lake exe
 //! gen-tile-pattern vectors-pixel`: one line `g0 g1 x y mask scale amp pixel result` per
 //! input, where result is the value of TilePattern.programPixel, which the generator requires
 //! to equal TilePattern.referencePixel.
@@ -12,12 +12,12 @@
 //! the pixel function is Rust only).
 use crate::test_support::{link, rows, Function, Kind};
 
-const VECTORS_MASKED: &str = include_str!("vectors_masked.txt");
+const VECTORS_MASKED: &str = include_str!("../../../../../test-vectors/tile_pattern_word.txt");
 
-const VECTORS_PIXEL: &str = include_str!("vectors_pixel.txt");
+const VECTORS_PIXEL: &str = include_str!("../../../../../test-vectors/tile_pattern_pixel.txt");
 
 /// The functions of the model: the arguments are the first columns of a row of the vector
-/// file of the function (`vectors_masked.txt` or `vectors_pixel.txt`), and the `words` words of
+/// file of the function (`tile_pattern_word.txt` or `tile_pattern_pixel.txt`), and the `words` words of
 /// the result are the columns from `expected` on.
 const FUNCTIONS: [Function; 2] = [
     Function {
