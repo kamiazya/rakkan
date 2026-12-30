@@ -322,7 +322,7 @@ The exposure grows with the number of hypotheses: at `t = 2` it is 5.0 · 10⁻�
 
 The phase search (section 6) recovers translations and the scale search (section 11) uniform scaling. Neither recovers rotation, shear, a change of aspect ratio or perspective. These move the tile grid by an amount that grows with the distance from the point where it is aligned. A rotation by `θ` moves a point at distance `r` by about `r · θ`, and the chip at that point is lost once this reaches about half a chip, `c / 2`. On a 512-pixel image (`r` up to about 360 pixels), that is about 0.08° at `c = 1` and 0.3° at `c = 4`.
 
-**PoC choice.** An option of the detector, `rakkan_detect::internals::detect_synced`. Without it, detection is unchanged byte for byte. The embedding is unchanged: the periodic tile itself is the template. There is no separate synchronization signal, no sparse sync or data elements, and no differential modulation between embedding locations; every pixel carries its chip of the full tile, and detection is the keyed correlation of section 6.
+**PoC choice.** An option of the detector (`LevelDetector::sync`, or the argument `sync` of `detect_scaled_with`; both call `rakkan_detect::internals::detect_synced`). Without it, detection is unchanged byte for byte. The embedding is unchanged: the periodic tile itself is the template. There is no separate synchronization signal, no sparse sync or data elements, and no differential modulation between embedding locations; every pixel carries its chip of the full tile, and detection is the keyed correlation of section 6.
 
 ### Estimate
 

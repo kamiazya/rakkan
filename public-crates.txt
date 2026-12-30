@@ -13,4 +13,4 @@
 public rakkan-format
 public rakkan-embed
 public rakkan-detect
-removed rakkan-kernels internal: the integer computations that the other crates share, as its description already said; use rakkan-format, rakkan-embed and rakkan-detect
+removed rakkan-kernels internal: the integer computations that the other crates share, as its documentation already said; use rakkan-format, rakkan-embed and rakkan-detect
