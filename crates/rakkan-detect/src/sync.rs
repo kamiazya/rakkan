@@ -570,10 +570,29 @@ fn lattice_points(m: [f64; 4], period: f64, radius: f64) -> Vec<(f64, f64)> {
 /// `period · M = (Σ w p nᵀ)(Σ w n nᵀ)⁻¹`, `w` the peak value (at least 0). The radius grows
 /// in steps of one period, so that each step predicts the next peaks to within the 3 × 3
 /// search of [`Autocorrelation::peak_near`].
-fn refine(r: &Autocorrelation, mut m: [f64; 4], period: f64, max_radius: f64) -> Option<[f64; 4]> {
+///
+/// `None` if the normal equations are singular, or if a pass would start from a map whose
+/// scale `√|det M|` is not at least `collapsed`: when several lattice points find the same
+/// peak, the fitted map shrinks towards 0, and the lattice points within a radius grow as
+/// `1 / |det M|`.
+fn refine(
+    r: &Autocorrelation,
+    mut m: [f64; 4],
+    period: f64,
+    max_radius: f64,
+    collapsed: f64,
+) -> Option<[f64; 4]> {
     let mut radius = 1.5 * period * det(m).abs().sqrt();
     loop {
         for _ in 0..2 {
+            // Rejected unless at least, so also when the scale is NaN.
+            let scale = det(m).abs().sqrt();
+            if scale
+                .partial_cmp(&collapsed)
+                .is_none_or(core::cmp::Ordering::is_lt)
+            {
+                return None;
+            }
             let (mut snn, mut spn) = ([0f64; 4], [0f64; 4]);
             for (i, j) in lattice_points(m, period, radius) {
                 let q = (
@@ -644,6 +663,10 @@ const PEAKS: usize = 8;
 /// peaks are chosen apart above and below it (see [`lattices`]), and the windows of
 /// [`estimate_homography`] keep to it when the reference map does.
 pub const CORE_MIN_SCALE: f64 = 0.8;
+/// The refinement gives up a map whose scale falls below this share of `min_scale`: it bounds
+/// the lattice points to visit. A map in range did not pass below 0.7 of `min_scale` in the
+/// images measured (kamiazya/rakkan#129).
+const COLLAPSED: f64 = 0.25;
 /// Two maps closer than this in every entry count as the same.
 const SAME_MAP: f64 = 2e-3;
 
@@ -754,6 +777,7 @@ pub fn lattices(
 
     let radius = max_lag as f64 - 2.0;
     let (s_lo, s_hi) = (sync.min_scale, sync.max_scale);
+    let collapsed = COLLAPSED * s_lo;
     let mut found: Vec<Estimate> = Vec::new();
     let mut coarse_maps: Vec<[f64; 4]> = Vec::new();
     for i in 0..peaks.len() {
@@ -768,7 +792,7 @@ pub fn lattices(
             if sync.vote {
                 coarse_maps.push(coarse);
             }
-            let Some(m) = refine(&r, coarse, period, radius) else {
+            let Some(m) = refine(&r, coarse, period, radius, collapsed) else {
                 continue;
             };
             if !in_scale_range(m, s_lo, s_hi) {
@@ -789,7 +813,7 @@ pub fn lattices(
             .filter(|c| !coarse_maps.iter().any(|d| near_coarse(*c, *d)))
             .take(VOTED)
         {
-            let Some(m) = refine(&r, coarse, period, radius) else {
+            let Some(m) = refine(&r, coarse, period, radius, collapsed) else {
                 continue;
             };
             if in_scale_range(m, s_lo, s_hi) && !found.iter().any(|e| same_map(e.map, m)) {
@@ -812,7 +836,8 @@ pub fn lattices(
                 let mid = half((b1.0 + b2.0, b1.1 + b2.1));
                 for (u, v) in [(half(b1), b2), (b1, half(b2)), (mid, b2)] {
                     let (u, v) = reduce((u.0 * period, u.1 * period), (v.0 * period, v.1 * period));
-                    let Some(m) = refine(&r, orient(u, v, period), period, radius) else {
+                    let Some(m) = refine(&r, orient(u, v, period), period, radius, collapsed)
+                    else {
                         continue;
                     };
                     if in_scale_range(m, s_lo, s_hi) && !found.iter().any(|e| same_map(e.map, m)) {
@@ -2677,8 +2702,9 @@ mod tests {
     /// `diag(1, w)`, so `det = w` against the floor `1e-12 (1 + w)²`. At `w = EDGE` the two are
     /// equal and the fit is rejected; one step above it is accepted. A NaN determinant (from
     /// `w = +∞`: `∞ · 0`) is rejected; NaN and −∞ peaks weigh 0, so their determinant is 0.
-    /// Here the NaN appears on the first pass, where a `refine` that let it through would hang
-    /// rather than fail; [`refine_rejects_a_nan_determinant_on_the_last_pass`] fails instead.
+    /// Here the NaN appears on the first pass. The scale check of the next pass would also reject
+    /// it, so this test does not show that the determinant check does;
+    /// [`refine_rejects_a_nan_determinant_on_the_last_pass`] does.
     #[test]
     fn refine_rejects_a_nan_or_tiny_determinant() {
         const EDGE: f64 = 1.000000000002e-12;
@@ -2692,7 +2718,7 @@ mod tests {
                 max_lag: lag,
                 values,
             };
-            refine(&r, IDENTITY, 8.0, 12.0)
+            refine(&r, IDENTITY, 8.0, 12.0, 0.0)
         };
         // At run time, as in `refine` (a constant `powi` may be folded differently).
         let e = std::hint::black_box(EDGE);
@@ -2739,9 +2765,51 @@ mod tests {
                 max_lag: lag,
                 values,
             };
-            refine(&r, IDENTITY, 8.0, 12.0)
+            refine(&r, IDENTITY, 8.0, 12.0, 0.0)
         };
         assert_eq!(fit(0.0), Some([1.0, 0.0, 0.0, 0.875]));
         assert_eq!(fit(f64::INFINITY), None);
+    }
+
+    /// A checkerboard with noise whose refinement collapses at a chip of one pixel: a fitted
+    /// map reaches scale 0, for which `lattice_points` would try about 10²⁰ points
+    /// (kamiazya/rakkan#129). It returns, with the maps in range that it did find.
+    #[test]
+    fn a_collapsing_map_does_not_hang() {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64.wrapping_mul(379) | 1;
+        let mut uniform = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        // The size, the cell and the noise of the image, as the search that found it drew them.
+        let (w, h) = (
+            64 + (uniform() * 60.0) as usize,
+            64 + (uniform() * 60.0) as usize,
+        );
+        let (cx, cy) = (
+            2 + (uniform() * 12.0) as usize,
+            2 + (uniform() * 12.0) as usize,
+        );
+        let noise = 10.0 + 60.0 * uniform();
+        assert_eq!((w, h, cx, cy), (117, 113, 8, 10));
+        let plane: Vec<u8> = (0..w * h)
+            .map(|i| {
+                let cell = (i % w / cx + i / w / cy) % 2;
+                (100.0 + 40.0 * cell as f64 + noise * uniform()) as u8
+            })
+            .collect();
+        let sync = Sync {
+            whiten: Some(WHITEN),
+            min_scale: WIDE_MIN_SCALE,
+            dense: true,
+            vote: true,
+            ..Sync::default()
+        };
+        let found = lattices(&plane, w, h, 1, &sync)
+            .expect("large enough")
+            .found;
+        assert_eq!(found.len(), 38);
     }
 }
