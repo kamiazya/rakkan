@@ -1,6 +1,6 @@
 //! An image marked at each level, with the mark written down as constants: the embedding must
 //! still write it, and the detectors must still read it. A round trip only shows that the two
-//! agree with each other; this also fails when both change together.
+//! agree with each other; this can also fail when both change together.
 //!
 //! It covers one key, five IDs and one almost grey image that is not resized, compressed or
 //! turned. A change can pass here and still lose marks in other images.
