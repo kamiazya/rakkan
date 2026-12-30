@@ -42,7 +42,8 @@ names() { awk -F'|' -v row="$2" -v column="$3" '$0 ~ row { print $column }' "$1"
 is_lean() { grep -rqE "^(theorem|def|abbrev|structure|inductive) $1([[:space:]:({]|\$)" RakkanFormal; }
 is_test() {
   [ -f "../crates/rakkan-detect/tests/$1.rs" ] ||
-    grep -rqE "^[[:space:]]*fn $1\(" ../crates/rakkan-format/src ../crates/rakkan-detect/src
+    grep -rqE "^[[:space:]]*fn $1\(" ../crates/rakkan-format/src ../crates/rakkan-detect/src \
+      ../crates/rakkan-eval/tests
 }
 fail() {
   echo "FAIL: $1" >&2
