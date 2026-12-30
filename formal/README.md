@@ -10,7 +10,7 @@ bash formal/check.sh --update   # write the vectors after an intended change of 
 (cd formal && lake build) && cargo test -p rakkan-detect --test formal_model -- --ignored
 ```
 
-This needs [elan](https://github.com/leanprover/elan), which installs the Lean version of `lean-toolchain`. The workflow `.github/workflows/formal.yml` runs the check and the random inputs when the model, the packet or the decoder changes. It is not a required check.
+This needs [elan](https://github.com/leanprover/elan), which installs the Lean version of `lean-toolchain`. The workflow `.github/workflows/formal.yml` runs the check and the random inputs when the model, the packet or the detector changes. It is not a required check.
 
 ## What is covered
 

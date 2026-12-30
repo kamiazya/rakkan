@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check the Lean model and that the vectors of the Rust tests are its output:
 #
-#   0. README.md: the theorems and tests that its table names exist.
+#   0. The theorems and tests that README.md and the how-to guide name exist.
 #   1. lake build: Lean checks the proofs, and the reference model is compiled.
 #   2. Axioms.lean: the axioms of the theorems; no declaration uses `sorry` or any axiom other
 #      than propext, Classical.choice and Quot.sound.
@@ -35,23 +35,28 @@ while IFS= read -r file; do
   modules+=("$module")
 done <<<"$files"
 echo "==> names"
-# The table of README.md: every name of its Lean and Test columns is still defined.
-names() { awk -F'|' -v column="$1" '/^\| [0-9]/ { print $column }' README.md | grep -oE '`[A-Za-z_0-9]{2,}`' | tr -d '`' | sort -u; }
-lean=$(names 3)
-tests=$(names 5)
-for name in $lean; do
-  if ! grep -rqE "^(theorem|def|abbrev|structure|inductive) $name\b" RakkanFormal; then
-    echo "FAIL: README.md names $name, which RakkanFormal does not define" >&2
-    exit 1
-  fi
+# Every name in the Lean and Test columns of README.md, and in the evidence column of the guide,
+# is still defined.
+guide=../docs/how-to-guides/check-the-calculations.md
+names() { awk -F'|' -v row="$2" -v column="$3" '$0 ~ row { print $column }' "$1" | grep -oE '`[A-Za-z_0-9]{2,}`' | tr -d '`' | sort -u; }
+is_lean() { grep -rqE "^(theorem|def|abbrev|structure|inductive) $1([[:space:]:({]|\$)" RakkanFormal; }
+is_test() {
+  [ -f "../crates/rakkan-detect/tests/$1.rs" ] ||
+    grep -rqE "^[[:space:]]*fn $1\(" ../crates/rakkan-format/src ../crates/rakkan-detect/src
+}
+fail() {
+  echo "FAIL: $1" >&2
+  exit 1
+}
+lean=$(names README.md '^[|] [0-9]' 3) || fail "no Lean names in the table of README.md"
+tests=$(names README.md '^[|] [0-9]' 5) || fail "no tests in the table of README.md"
+evidence=$(names "$guide" '^[|] `' 4) || fail "no names in the table of $guide"
+for name in $lean; do is_lean "$name" || fail "README.md names $name, which RakkanFormal does not define"; done
+for name in $tests; do is_test "$name" || fail "README.md names the test $name, which does not exist"; done
+for name in $evidence; do
+  is_lean "$name" || is_test "$name" || fail "$guide names $name, which is neither a theorem nor a test"
 done
-for name in $tests; do
-  if [ ! -f "../crates/rakkan-detect/tests/$name.rs" ] && ! grep -rqE "fn $name\(" ../crates/rakkan-format/src ../crates/rakkan-detect/src; then
-    echo "FAIL: README.md names the test $name, which does not exist" >&2
-    exit 1
-  fi
-done
-echo "$(wc -w <<<"$lean") Lean names, $(wc -w <<<"$tests") tests"
+echo "$(wc -w <<<"$lean") Lean names, $(wc -w <<<"$tests") tests, $(wc -w <<<"$evidence") in the guide"
 echo "==> lake build"
 lake build
 echo "==> axioms"

@@ -1,6 +1,8 @@
 # Check the calculations yourself
 
-You can check what rakkan computes without trusting its tests. The three ways below are independent of each other; the first needs neither Rust nor Lean. None of them shows that a mark is read from an image after some processing, how visible it is, or how often an unmarked image is misread: those are [measured or estimated](../contributing/results/README.md).
+There are three ways to check what rakkan computes: your own code, which needs neither Rust nor Lean, the Rust tests, and the Lean proofs. They share one file of expected values: the Lean model prints it, and the Rust tests read it.
+
+Reading a mark from an image is tested on chosen images only. How often a mark is read from images like yours, how visible it is, and how often an unmarked image is misread are [measured or estimated](../contributing/results/README.md), not checked here.
 
 ## With your own code, in any language
 

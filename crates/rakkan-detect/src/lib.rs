@@ -61,7 +61,7 @@ pub enum Decision {
 #[non_exhaustive]
 pub struct Detection {
     /// Hypotheses that were decodable, out of those searched: at most
-    /// [`LevelDetector::hypotheses`].
+    /// [`LevelDetector::hypotheses`], or for [`detect_any_level`] the sum over its detectors.
     pub decodable: usize,
     /// Decodable hypotheses whose 16 magic bits matched.
     #[doc(hidden)]
