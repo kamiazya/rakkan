@@ -1,6 +1,6 @@
 # Working on rakkan
 
-Code pull requests are not accepted for now; see [CONTRIBUTING.md](../../CONTRIBUTING.md). This page is for anyone who wants to check what the documents claim: run the tests, compare the GPU shader with the CPU, or repeat a measurement.
+Code pull requests are not accepted for now; see [CONTRIBUTING.md](../../CONTRIBUTING.md). This page is for anyone who wants to check what the documents claim: run the tests, compare the GPU shader with the CPU, or repeat a measurement. To check the calculations with your own code or with Lean, see [check the calculations yourself](../how-to-guides/check-the-calculations.md).
 
 CI uses the Rust version named by `RUST_TOOLCHAIN` in `.github/workflows/ci.yml`. Every command uses `--locked`, so `Cargo.lock` decides the dependencies.
 

@@ -91,6 +91,8 @@ B' = clamp(B + A · s_k, 0, 255)
 
 R, G and alpha are unchanged. `A` is an integer number of levels. In the design's floating-point form, `round(B + 255 · 0.005 · s)` on an integer `B` equals `B + s` (since 1.275 rounds to 1), so `A = 1` is the strength of the design as it reaches an 8-bit file. The PoC also measures `A = 2` and `A = 4` to see the trade-off between detection and image quality. Clamping at 0 and 255 loses the signal in saturated blue pixels; this is not compensated.
 
+**At a level**, `A` and the chip size `c` are those of the table in section 16, and three things differ: `s_k` comes from the parity packet (section 14); a chip covers `c × c` pixels, so `k = (⌊x / c⌋ mod 8) + 8 · (⌊y / c⌋ mod 8)` (section 10); and `M` and `H` add `A · s_k` to R, G and B, each clamped, where `L` adds it to blue only. Any channel after the first three is unchanged.
+
 The result is written as PNG.
 
 ## 6. Detection

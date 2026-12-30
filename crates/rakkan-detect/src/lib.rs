@@ -23,7 +23,7 @@ pub use level::{any_level_detectors, detect_any_level, LevelDetector};
 #[doc(hidden)]
 pub mod internals;
 
-/// One phase hypothesis that passed the magic and CRC check.
+/// One hypothesis that passed the check of the packet.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Passing {
@@ -60,12 +60,14 @@ pub enum Decision {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Detection {
-    /// Hypotheses (out of `64 · chip²`) that were decodable.
+    /// Hypotheses that were decodable, out of those searched: at most
+    /// [`LevelDetector::hypotheses`], or for [`detect_any_level`] the sum over its detectors.
     pub decodable: usize,
     /// Decodable hypotheses whose 16 magic bits matched.
     #[doc(hidden)]
     pub magic_only: usize,
-    /// Hypotheses that passed both magic and CRC.
+    /// Hypotheses that passed the check of the packet: its CRC, and its parity (the levels) or
+    /// its magic (the plain packet).
     pub passing: Vec<Passing>,
     /// `syndrome_weights[w]`: decodable hypotheses whose 32 check bits (head and CRC)
     /// disagree in `w` places with those recomputed from their read ID bits, before any
@@ -126,6 +128,10 @@ impl Detection {
     /// depend on each other: the expected number of false passes under that model plus,
     /// without a pass, `decodable · P(B(32, 1/2) ≤ w_min)`, with `w_min` that weight.
     /// It does not use `Z_min`. 1 when nothing was decodable.
+    ///
+    /// The bits read from a real image need not behave like fair coins: with one fixed key, some kinds of
+    /// content pass more often than this (section 16, "The fair-coin bound is an average over
+    /// keys").
     pub fn p_value(&self) -> f64 {
         let Some(w) = self.min_syndrome_weight() else {
             return 1.0;

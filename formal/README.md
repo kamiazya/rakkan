@@ -10,11 +10,11 @@ bash formal/check.sh --update   # write the vectors after an intended change of 
 (cd formal && lake build) && cargo test -p rakkan-detect --test formal_model -- --ignored
 ```
 
-This needs [elan](https://github.com/leanprover/elan), which installs the Lean version of `lean-toolchain`. The workflow `.github/workflows/formal.yml` runs the check and the random inputs when the model, the packet or the decoder changes. It is not a required check.
+This needs [elan](https://github.com/leanprover/elan), which installs the Lean version of `lean-toolchain`. The workflow `.github/workflows/formal.yml` runs the check and the random inputs when the model, the packet or the detector changes. It is not a required check.
 
 ## What is covered
 
-The sections are those of [the specification](../docs/reference/specification.md). Status: **proven** is about the Lean definitions, for every input, checked by Lean's kernel; **tested** is about the Rust code, on finitely many inputs; **counted** is an enumeration by a Rust test; **assumed** has neither.
+The sections are those of [the specification](../docs/reference/specification.md). Status: **proven** is about the Lean definitions, for every input, checked by Lean's kernel; **tested** is about the Rust code, on finitely many inputs; **counted** is an enumeration by a Rust test; **assumed** has neither. The tests of the packet are in `crates/rakkan-format/src/lib.rs`, those of the decoder in `crates/rakkan-detect/src/lib.rs` and `level.rs`, and `formal_model` is `crates/rakkan-detect/tests/formal_model.rs`.
 
 | Specification | Lean | Rust | Test | Status |
 |---|---|---|---|---|

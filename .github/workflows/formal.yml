@@ -9,8 +9,9 @@ on:
       - formal/**
       - crates/rakkan-format/src/**
       - crates/rakkan-kernels/src/checksum**
-      - crates/rakkan-detect/src/internals.rs
+      - crates/rakkan-detect/src/**
       - crates/rakkan-detect/tests/formal_model.*
+      - docs/how-to-guides/check-the-calculations.md
       - .github/workflows/formal.yml
   push:
     branches: [main]
