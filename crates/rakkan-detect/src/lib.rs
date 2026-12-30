@@ -15,10 +15,9 @@ pub use rakkan_format::blue_plane;
 
 mod sync;
 pub use sync::{
-    autocorrelation, autocorrelation_with, detect_synced, drop_sublattices, estimate,
-    estimate_homography, fft, harmonic_coverage, lattices, same_map, vote_bases, warp,
-    warp_homography, Autocorrelation, Estimate, Homography, Lattices, Spectrum, Sync, Whiten,
-    CORE_MIN_SCALE, IDENTITY, MAX_FIT_RMS, MIN_SCORE, WHITEN, WIDE_MIN_SCALE,
+    autocorrelation, detect_synced, drop_sublattices, estimate, estimate_homography, fft,
+    harmonic_coverage, lattices, same_map, vote_bases, warp, warp_homography, Autocorrelation,
+    Estimate, Homography, Lattices, Spectrum, Sync, Whiten, CORE_MIN_SCALE, IDENTITY,
 };
 
 mod level;
@@ -98,7 +97,7 @@ impl Detection {
     }
 
     /// The smallest syndrome weight among the decodable hypotheses; `None` if there is none.
-    pub fn min_syndrome_weight(&self) -> Option<u32> {
+    fn min_syndrome_weight(&self) -> Option<u32> {
         self.syndrome_weights
             .iter()
             .position(|&n| n > 0)
@@ -684,31 +683,6 @@ pub fn detect_scaled(
     chip: usize,
     scales: &[f64],
 ) -> Detection {
-    scaled(key, plane, width, height, chip, scales, None)
-}
-
-/// [`detect_scaled`] with the check of `decoder`.
-pub fn detect_scaled_coded(
-    key: &Key,
-    plane: &[u8],
-    width: usize,
-    height: usize,
-    chip: usize,
-    scales: &[f64],
-    decoder: &Decoder,
-) -> Detection {
-    scaled(key, plane, width, height, chip, scales, Some(decoder))
-}
-
-fn scaled(
-    key: &Key,
-    plane: &[u8],
-    width: usize,
-    height: usize,
-    chip: usize,
-    scales: &[f64],
-    decoder: Option<&Decoder>,
-) -> Detection {
     detect_scaled_with(
         key,
         plane,
@@ -717,7 +691,7 @@ fn scaled(
         chip,
         scales,
         Prefilter::None,
-        decoder,
+        None,
         None,
     )
     .0
@@ -732,8 +706,7 @@ fn scaled(
 /// hypothesis records its scale (and its map), so [`Detection::decide`] and
 /// [`Detection::p_value`] apply unchanged to all `scales.len() · (1 + maps) · (8 · chip)²`
 /// hypotheses. Returns the detection and the estimated maps of every scale, in the order of
-/// `scales`. With `filter` [`Prefilter::None`] and no `sync` it equals [`detect_scaled`] (or
-/// [`detect_scaled_coded`]).
+/// `scales`. With `filter` [`Prefilter::None`] and no `sync` it equals [`detect_scaled`].
 #[allow(clippy::too_many_arguments)]
 pub fn detect_scaled_with(
     key: &Key,

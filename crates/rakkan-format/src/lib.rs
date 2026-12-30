@@ -54,8 +54,6 @@ pub struct Key {
     pub g0: u32,
     /// Chips 32–63, chip `j` at bit `31 − (j − 32)`.
     pub g1: u32,
-    /// The xorshift32 state after 32 steps.
-    pub x32: u32,
 }
 
 /// First 4 bytes of SHA-256 of the UTF-8 namespace, big-endian. The namespace is used as
@@ -81,7 +79,7 @@ impl Key {
     pub fn from_seed(seed: NonZeroU32) -> Key {
         let (g0, x32) = chip_word(seed.get());
         let (g1, _) = chip_word(x32);
-        Key { seed, g0, g1, x32 }
+        Key { seed, g0, g1 }
     }
 
     pub fn from_namespace(namespace: &str) -> Result<Key, ZeroSeed> {
@@ -124,20 +122,15 @@ fn narrow_crc(word: u32) -> u16 {
     word as u16
 }
 
-/// The 64-bit packet `magic << 48 | id << 16 | crc`. Payload bit `k` is bit `63 − k`.
-pub fn packet(id: u32) -> u64 {
-    (MAGIC as u64) << 48 | (id as u64) << 16 | payload_crc(MAGIC, id) as u64
-}
-
 /// How the 32-bit ID is turned into the 64 payload bits (`docs/reference/specification.md`,
-/// section 14). Either way the packet is `head << 48 | id << 16 | crc`, with the CRC of
-/// [`packet`]; only the 16 head bits differ. The default is the code of the default level
+/// section 14). Either way the packet is `head << 48 | id << 16 | crc`, with the CRC-16 of
+/// `magic || id`; only the 16 head bits differ. The default is the code of the default level
 /// ([`Level::default`]), [`Code::Parity`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Code {
-    /// The head is [`MAGIC`]: the packet of [`packet`], the original layout.
+    /// The head is [`MAGIC`], the original layout.
     Plain,
-    /// The head is [`parity`]`(id, crc)`, 16 parity bits over the 48 bits `id || crc`. The
+    /// The head is `parity(id, crc)`, 16 parity bits over the 48 bits `id || crc`. The
     /// parity alone makes a shortened cyclic `[64, 48]` code with minimum distance 6; its
     /// `2³²` words whose CRC also matches are at least 8 bits apart (the plain packets: 4).
     /// Both distances are checked by enumeration in the tests of this crate and of
@@ -159,14 +152,14 @@ impl Code {
 /// x^10 + x^8 + x^6 + x^5 + x^2 + 1`, the polynomial of CRC-16/DNP. Among all
 /// degree-16 generators it is one of those whose shortened cyclic code of length 64 reaches
 /// the largest minimum distance, 6.
-pub const PARITY_POLY: u16 = 0x3D65;
+const PARITY_POLY: u16 = 0x3D65;
 
 /// The 16 parity bits of [`Code::Parity`]: the remainder of `m(x) · x^16` modulo the
 /// polynomial of [`PARITY_POLY`], where `m` is the 48 bits `id || crc`, most significant
 /// first. As a CRC: polynomial `0x3D65`, initial value 0, not reflected, no final xor.
 ///
 /// Hand-written (see PROVENANCE.md).
-pub fn parity(id: u32, crc: u16) -> u16 {
+fn parity(id: u32, crc: u16) -> u16 {
     let message = (id as u64) << 16 | crc as u64;
     let mut r: u16 = 0;
     for i in (0..48).rev() {
@@ -179,7 +172,7 @@ pub fn parity(id: u32, crc: u16) -> u16 {
     r
 }
 
-/// The 64-bit packet of `id` under `code`. [`Code::Plain`] gives [`packet`].
+/// The 64-bit packet of `id` under `code`.
 pub fn packet_coded(id: u32, code: Code) -> u64 {
     let crc = payload_crc(MAGIC, id);
     let head = match code {
@@ -357,7 +350,7 @@ pub fn position(x: usize, y: usize, chip: usize) -> usize {
 }
 
 /// The sign `s_k = (−1)^(b_k ⊕ g_k)` of each tile position `k`, where `b_k` is payload bit
-/// `k` of [`packet`]`(id)` and `g_k` is chip `k` of the key.
+/// `k` of [`packet_coded`]`(id, Code::Plain)` and `g_k` is chip `k` of the key.
 pub fn signs(key: &Key, id: u32) -> [i16; 64] {
     signs_coded(key, id, Code::Plain)
 }
@@ -487,7 +480,6 @@ mod tests {
         let key = Key::poc();
         assert_eq!(key.g0, 0x5b8ee2c9);
         assert_eq!(key.g1, 0x41648457);
-        assert_eq!(key.x32, 0xb66351fb);
     }
 
     /// Bit k of [`pattern_words`] (packed as the chips are) is set exactly where
@@ -554,7 +546,7 @@ mod tests {
 
     #[test]
     fn packet_layout() {
-        let p = packet(0x12345678);
+        let p = packet_coded(0x12345678, Code::Plain);
         assert_eq!(p, 0x524B_1234_5678_BC7F);
     }
 
@@ -592,11 +584,10 @@ mod tests {
     #[test]
     fn coded_packets() {
         for id in [0u32, 1, 0x12345678, 0xFFFFFFFF] {
-            assert_eq!(packet_coded(id, Code::Plain), packet(id));
             let p = packet_coded(id, Code::Parity);
             assert_eq!(
                 p & 0xFFFF_FFFF_FFFF,
-                packet(id) & 0xFFFF_FFFF_FFFF,
+                packet_coded(id, Code::Plain) & 0xFFFF_FFFF_FFFF,
                 "id and CRC bits are shared"
             );
         }

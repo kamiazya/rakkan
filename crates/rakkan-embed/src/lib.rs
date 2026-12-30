@@ -184,7 +184,7 @@ pub struct Masking {
 }
 
 /// Half the side of the square window of [`local_variance`] (a 7 × 7 window).
-pub const MASK_RADIUS: usize = 3;
+const MASK_RADIUS: usize = 3;
 const MASK_SIDE: usize = 2 * MASK_RADIUS + 1;
 const MASK_N: u32 = (MASK_SIDE * MASK_SIDE) as u32;
 

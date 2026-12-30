@@ -2,8 +2,9 @@
 //! knowing the level.
 
 use crate::{
-    detect_coded, detect_scaled_with, detect_synced, Decoder, Detection, Estimate, Prefilter, Sync,
-    MIN_SCORE, WHITEN, WIDE_MIN_SCALE,
+    detect_coded, detect_scaled_with, detect_synced,
+    sync::{MIN_SCORE, WHITEN, WIDE_MIN_SCALE},
+    Decoder, Detection, Estimate, Prefilter, Sync,
 };
 use rakkan_format::{Key, Level, TILE};
 
@@ -299,7 +300,7 @@ mod tests {
     /// must come with new measurements. `M` and `L` have none.
     #[test]
     fn level_h_synchronization_is_the_measured_one() {
-        use crate::{Whiten, MAX_FIT_RMS};
+        use crate::{sync::MAX_FIT_RMS, Whiten};
         let want = Sync {
             candidates: 2,
             min_scale: 0.45,

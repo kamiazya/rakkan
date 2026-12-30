@@ -30,7 +30,7 @@ pub struct Sync {
     /// A map is kept only if its score is at least this (and at least `min_relative_score`
     /// times the best). The default 0 adds nothing to the relative floor, which is never
     /// below 0; with [`Whiten`], the maps that noise yields on images without a lattice in
-    /// range score near 0.01 and are dropped by [`MIN_SCORE`].
+    /// range score near 0.01, and a floor of 0.015 (level `H`) drops them.
     pub min_score: f64,
     /// Spectral whitening of the autocorrelation; `None` (the default) keeps the plain
     /// power spectrum of section 15.
@@ -97,19 +97,19 @@ pub struct Whiten {
 
 /// The whitening measured in `docs/contributing/results/2026-12-01-sync-periodic.md`: a ring out to 6 bins,
 /// floor 3, cap 20.
-pub const WHITEN: Whiten = Whiten {
+pub(crate) const WHITEN: Whiten = Whiten {
     radius: 6,
     floor: 3.0,
     cap: 20.0,
 };
 
 /// The absolute score floor used with [`WHITEN`] in `docs/contributing/results/2026-12-01-sync-periodic.md`.
-pub const MIN_SCORE: f64 = 0.015;
+pub(crate) const MIN_SCORE: f64 = 0.015;
 
 /// The smallest scale of level `H`'s synchronization (`docs/contributing/results/2026-12-02-scale-default.md`):
 /// it reaches downscales to 50 % (with a margin for the refinement's error) without a scale
 /// search, together with [`Sync::dense`]. The upper end stays 1.25.
-pub const WIDE_MIN_SCALE: f64 = 0.45;
+pub(crate) const WIDE_MIN_SCALE: f64 = 0.45;
 
 /// A map estimated from the lattice and the mean normalized autocorrelation at its lattice
 /// points (1 for a pattern that is exactly periodic on it and carries all the variance).
@@ -336,7 +336,7 @@ pub fn autocorrelation(
 }
 
 /// [`autocorrelation`], with the power spectrum whitened by `whiten` if it is given.
-pub fn autocorrelation_with(
+fn autocorrelation_with(
     values: &[f64],
     width: usize,
     height: usize,
@@ -637,7 +637,7 @@ fn lattice_score(r: &Autocorrelation, m: [f64; 4], period: f64, radius: f64) -> 
 }
 
 /// Peaks considered for the coarse basis.
-pub const PEAKS: usize = 8;
+const PEAKS: usize = 8;
 
 /// The lower end of the scale range of section 15 (`Sync::default`). With a wider range, the
 /// peaks are chosen apart above and below it (see [`lattices`]), and the windows of
@@ -656,7 +656,7 @@ pub struct Lattices {
     /// The tile period `8c` in pixels.
     pub period: f64,
     /// The radius of the lattice points used by the refinement and the score.
-    pub radius: f64,
+    radius: f64,
     /// `(value, dx, dy)` of the [`PEAKS`] highest local maxima in the annulus of lengths
     /// `[min_scale, max_scale] · 8c` ± 1 pixel, highest first.
     pub peaks: Vec<(f64, i64, i64)>,
@@ -668,7 +668,7 @@ pub struct Lattices {
 
 impl Lattices {
     /// The score of [`estimate`] for an arbitrary map: the mean autocorrelation at its
-    /// lattice points within [`Lattices::radius`].
+    /// lattice points up to the radius of the refinement.
     pub fn score(&self, m: [f64; 4]) -> f64 {
         lattice_score(&self.autocorrelation, m, self.period, self.radius)
     }
@@ -844,11 +844,11 @@ pub fn lattices(
 }
 
 /// Annulus peaks whose pairs [`vote_bases`] considers (with [`Sync::vote`]).
-pub const VOTE_VECTORS: usize = 32;
+const VOTE_VECTORS: usize = 32;
 /// Local maxima of the autocorrelation that vote (the highest, with a positive value).
-pub const VOTE_POINTS: usize = 256;
+const VOTE_POINTS: usize = 256;
 /// Voted lattices refined besides the pairs of the [`PEAKS`] highest peaks.
-pub const VOTED: usize = 8;
+const VOTED: usize = 8;
 /// Fewest votes a lattice needs.
 const MIN_VOTES: usize = 3;
 
@@ -1241,7 +1241,7 @@ pub fn warp(plane: &[u8], width: usize, height: usize, map: [f64; 4]) -> (Vec<u8
 
 /// The largest score-weighted RMS difference between the local maps and the fitted
 /// homography's Jacobians that [`estimate_homography`] accepts.
-pub const MAX_FIT_RMS: f64 = 0.01;
+pub(crate) const MAX_FIT_RMS: f64 = 0.01;
 
 /// A plane homography fixing the centre: a point `x` of the undistorted image, relative to
 /// its centre, lies at `A x / (1 + gᵀ x)` relative to the centre of the given plane. Its
@@ -1276,7 +1276,7 @@ impl Homography {
 
     /// The Jacobian of the map at the undistorted point that lands at `y`:
     /// `(A − y gᵀ) / (1 + gᵀ x)`.
-    pub fn jacobian_at(&self, y: (f64, f64)) -> Option<[f64; 4]> {
+    fn jacobian_at(&self, y: (f64, f64)) -> Option<[f64; 4]> {
         let x = self.source(y)?;
         let s = 1.0 + self.g[0] * x.0 + self.g[1] * x.1;
         if s <= 0.0 {
@@ -1293,7 +1293,7 @@ impl Homography {
 
     /// The image of the undistorted point `x` (relative to the centres); `None` behind the
     /// horizon (`1 + gᵀ x ≤ 0`).
-    pub fn apply(&self, x: (f64, f64)) -> Option<(f64, f64)> {
+    fn apply(&self, x: (f64, f64)) -> Option<(f64, f64)> {
         let s = 1.0 + self.g[0] * x.0 + self.g[1] * x.1;
         if s <= 0.0 {
             return None;
@@ -1316,7 +1316,7 @@ impl Homography {
 /// the window's score, by Gauss–Newton from `A` = the whole plane's map and `g = 0`
 /// (at most 20 iterations, numerical derivatives, stopping when a step does not lower the
 /// residual). The fit needs at least 3 windows; it is rejected if the score-weighted RMS of
-/// the residual entries exceeds [`MAX_FIT_RMS`] (the local maps do not agree on one
+/// the residual entries exceeds 0.01 (the local maps do not agree on one
 /// homography) or if its `√det A` leaves `[min_scale, max_scale]`.
 /// Returns the local maps `(y_i, J_i, s_i)` and the fit.
 #[allow(clippy::type_complexity)]
