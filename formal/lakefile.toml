@@ -1,0 +1,10 @@
+# A Lean project of its own. Cargo does not read it, and it has no dependencies.
+name = "rakkan-formal"
+defaultTargets = ["RakkanFormal", "rakkan-model"]
+
+[[lean_lib]]
+name = "RakkanFormal"
+
+[[lean_exe]]
+name = "rakkan-model"
+root = "Main"

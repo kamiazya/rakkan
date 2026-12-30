@@ -292,7 +292,9 @@ Values are computed in `f64` from exact integer window sums, so the result is de
 
 - `parity(id, crc)` is the remainder of `m(x) · x¹⁶` modulo `g(x) = x¹⁶ + x¹³ + x¹² + x¹¹ + x¹⁰ + x⁸ + x⁶ + x⁵ + x² + 1` (`0x3D65`, the polynomial of CRC-16/DNP), where `m` is the 48 bits `id || crc`, most significant first. As a CRC: polynomial `0x3D65`, initial value 0, not reflected, no final xor.
 - The packet is `parity << 48 | id << 16 | crc`. Payload bit `k` is still bit `63 − k`.
-- **Why this polynomial.** The parity bits alone make a shortened cyclic `[64, 48]` code. An exhaustive search over all 32,768 degree-16 generators with a constant term found none whose code of length 64 has a minimum distance above 6, and 4,467 that reach 6; `0x3D65` is one of these and a catalogued CRC polynomial. With the CRC, the `2³²` packets that pass both checks are at least **8** bits apart. The plain packets are at least 4 apart: the magic is fixed, so two packets differ only in ID and CRC, and CRC-16/CCITT-FALSE has distance 4 at this length. Both distances are established by enumerating syndromes (tests `parity_code_has_minimum_distance_six` and `minimum_distances_of_the_packet_codes`), not by a proof in Lean.
+- **Why this polynomial.** The parity bits alone make a shortened cyclic `[64, 48]` code. An exhaustive search over all 32,768 degree-16 generators with a constant term found none whose code of length 64 has a minimum distance above 6, and 4,467 that reach 6; `0x3D65` is one of these and a catalogued CRC polynomial. With the CRC, the `2³²` packets that pass both checks are at least **8** bits apart. The plain packets are at least 4 apart: the magic is fixed, so two packets differ only in ID and CRC, and CRC-16/CCITT-FALSE has distance 4 at this length. The distances are established by enumerating syndromes (tests `parity_code_has_minimum_distance_six` and `minimum_distances_of_the_packet_codes`); 8 and 4 are also proven in Lean, for a model of the packet and not for the Rust code.
+
+The [Lean model of the packet and its error correction](../../formal/README.md) lists what is proven about the model, what is tested about the Rust code, and what is neither.
 
 Without correction the parity packet has the same 32 check bits as the plain one, so the false-positive estimate of section 6 is the same.
 
@@ -428,7 +430,7 @@ Let `p` be the embedded packet, `r` the 64 bits read at the hypothesis aligned w
 1. **`w ≤ t`: the embedded ID passes.** The syndrome is affine in the bits (section 14), so two error patterns with the same syndrome differ by a pattern whose flip turns `p` into another packet. With both of weight at most `t`, that other packet is at most `2t < d` bits from `p`, which the minimum distance `d` forbids. Exactly one pattern of the decoder's table matches, the soft decision has nothing to choose, and no tie occurs.
 2. **`t < w ≤ d − 1 − t`: nothing passes at that hypothesis, never another ID.** A matching pattern of weight at most `t` would give a packet at most `w + t ≤ d − 1` bits from `p`, so it would be `p` itself, which needs the pattern to equal the actual error, of weight `w > t`.
 
-With `d = 8` for the parity code (established by enumerating syndromes in the tests `parity_code_has_minimum_distance_six` and `minimum_distances_of_the_packet_codes`, not in Lean):
+With `d = 8` for the parity code (established by enumerating syndromes in the tests `parity_code_has_minimum_distance_six` and `minimum_distances_of_the_packet_codes`, and proven for the [Lean model](../../formal/README.md)):
 
 | Level | Read with up to (of 64 bits) | Rejected, never another ID, with |
 |---|---|---|

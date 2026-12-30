@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Check the Lean model and that the vectors of the Rust tests are its output:
+#
+#   1. lake build: Lean checks the proofs, and the reference model is compiled.
+#   2. Axioms.lean: the axioms of the theorems; no declaration uses `sorry` or any axiom other
+#      than propext, Classical.choice and Quot.sound.
+#   3. leanchecker: Lean's kernel checks every compiled declaration again. An option in a source
+#      file can skip that check while building, and the axioms would not show it.
+#   4. The vectors, printed again, are the committed file.
+#
+# Needs elan (https://github.com/leanprover/elan), which installs the version in
+# lean-toolchain. The Rust build and tests do not need any of this.
+#
+# Usage: bash formal/check.sh            check
+#        bash formal/check.sh --update   write the vectors instead of comparing them
+set -euo pipefail
+cd "$(dirname "$0")"
+
+vectors=../crates/rakkan-detect/tests/formal_model.txt
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+
+echo "==> modules"
+# A file that nothing imports would not be checked.
+modules=(Main RakkanFormal)
+for file in RakkanFormal/*.lean; do
+  module=RakkanFormal.$(basename "$file" .lean)
+  if ! grep -qx "import $module" RakkanFormal.lean; then
+    echo "FAIL: RakkanFormal.lean does not import $module" >&2
+    exit 1
+  fi
+  modules+=("$module")
+done
+echo "==> lake build"
+lake build
+echo "==> axioms"
+lake env lean Axioms.lean
+echo "==> kernel"
+lake env leanchecker "${modules[@]}"
+echo "==> vectors"
+.lake/build/bin/rakkan-model vectors >"$tmp"
+if [ "${1:-}" = --update ]; then
+  cp "$tmp" "$vectors"
+  echo "wrote $vectors"
+elif ! diff -u "$vectors" "$tmp"; then
+  echo "FAIL: $vectors is not what the model prints" >&2
+  exit 1
+fi
+echo "OK"

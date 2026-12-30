@@ -19,7 +19,7 @@ Statements are written with the format as variables (tile shape, code, radius, s
 - **Adoption.** `adopted` (in the default levels `L`, `M`, `H` or the current formats and policies of `docs/reference/formats.md`), `not adopted`, or `pending` (waiting for a decision). Where a policy was decided without it entering a level (for example the decision list of `docs/contributing/results/2026-12-05-error-budget.md`), the entry says so. `n/a` marks a statement with nothing to adopt.
 - **Adoption reason.** Why the entry is adopted, not adopted or pending, in a few words with the deciding numbers, for example "not adopted: +9 net reads of 7,140 for +4–7 % time". A reason taken from a decision names its date. `n/a` where nothing was to be adopted; "see source" where the source gives no reason.
 - **Preconditions.** The conditions under which the conclusion holds: the format (tile, chip size, channel, code, radius), the level, the image set and size, the stage of the project (which version of a level was compared), `ε` or the time budget, and the scale of the measurement. Each ends with **Revisit if:**, the change of condition that would make the entry a candidate to look at again (for a rejected option, the condition under which it might be adopted; for an adopted one, the condition under which it might stop holding). "n/a" where nothing would change it.
-- **Lean.** Empty (`—`) or `planned: general` (a fact that does not depend on watermarks) or `planned: rakkan` (a fact about rakkan's code, tile or keys). No Lean proof exists, and this repository no longer uses Lean, so none is planned any more: the field records the former plan. Entries of sections 9–14 carry this field only where it is not `—`.
+- **Lean.** Empty (`—`) or `planned: general` (a fact that does not depend on watermarks) or `planned: rakkan` (a fact about rakkan's code, tile or keys). These two record a former plan, not work in progress. A theorem name says that the statement is proven in the separate Lean project [`formal/`](../../formal/README.md), about a model of the packet and not about the Rust code. Entries of sections 9–14 carry this field only where it is not `—`.
 
 ## How to add a finding
 
@@ -73,7 +73,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-001 The packet code is affine, and its syndrome is affine
 - **Statement.** If the packets are `P = p₀ ⊕ L` with `L` linear, then `s(a ⊕ b) = s(a) ⊕ s_lin(b)`, `s(x) = 0` exactly on `P`, and flipping a set `e` of bits changes the syndrome by `s_lin(e)`.
-- **Status** proved (from the definitions; test `coded_packets`) · **Adoption** adopted · **Lean** planned: rakkan
+- **Status** proved (from the definitions; test `coded_packets`) · **Adoption** adopted · **Lean** the packet: `packet_xor`; the syndrome: planned: rakkan
 - **Example.** Both the parity and the plain packet: `packet(a ⊕ b) = packet(a) ⊕ packet(b) ⊕ packet(0)`.
 - **Evidence.** `docs/reference/specification.md` §14 (Decoder, step 1); `docs/contributing/results/2026-12-03-format-seeds.md`, "How the seed enters".
 - **Preconditions.** packets form an affine code `p₀ ⊕ L` (true of the parity and the plain packet). **Revisit if:** a non-affine packet or a seed-derived position permutation (F-053) is introduced.
@@ -81,10 +81,10 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-002 Minimum distance of the packet codes
 - **Statement.** The `2^32` parity packets are at least 8 bits apart; the plain packets at least 4 (the magic is fixed and CRC-16/CCITT-FALSE has distance 4 at this length).
-- **Status** counted (syndrome enumeration in tests `parity_code_has_minimum_distance_six`, `minimum_distances_of_the_packet_codes`; not in Lean) · **Adoption** adopted (parity in `L`, `M`, `H`; plain in the legacy format) · **Lean** planned: rakkan (needs a certificate, for example weight-≤3 against weight-≤4 syndromes)
+- **Status** counted (syndrome enumeration in tests `parity_code_has_minimum_distance_six`, `minimum_distances_of_the_packet_codes`), and proved for the Lean model · **Adoption** adopted (parity in `L`, `M`, `H`; plain in the legacy format) · **Lean** `parity_minDist`, `plain_minDist`
 - **Example.** `d = 8`, parity polynomial `0x3D65` over `id || crc`.
 - **Evidence.** `docs/reference/specification.md` §14 "Why this polynomial"; `docs/contributing/results/2026-12-05-error-budget.md` §6.
-- **Preconditions.** 64-bit packet of a 32-bit ID and CRC-16/CCITT-FALSE, parity polynomial `0x3D65`; distance counted in Rust tests, not in Lean. **Revisit if:** the code, the CRC or the field layout changes.
+- **Preconditions.** 64-bit packet of a 32-bit ID and CRC-16/CCITT-FALSE, parity polynomial `0x3D65`; distance counted in Rust tests and proved in Lean for the model. **Revisit if:** the code, the CRC or the field layout changes.
 - **Adoption reason.** adopted (2026-12-01, with the levels): distance 8 lets `t = 1` correct without wrong IDs (F-012).
 
 ### F-003 No 16-bit parity generator does better than distance 6 alone
@@ -97,7 +97,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-004 Bounded-distance decoding (guarantee 1)
 - **Statement.** For a code of minimum distance `d` and a decoder of radius `t` with `2t < d`, at the aligned hypothesis with `w` wrong bits: `w ≤ t` reads the embedded ID, with exactly one matching pattern and no tie; `t < w ≤ d − 1 − t` passes nothing at that hypothesis and never another ID.
-- **Status** proved given `d` (tests `levels_correct_within_their_radius_and_never_give_another_id_below_the_distance`, `flipping_whole_positions_reads_up_to_the_radius_and_never_a_wrong_id`) · **Adoption** adopted · **Lean** planned: general
+- **Status** proved given `d` (tests `levels_correct_within_their_radius_and_never_give_another_id_below_the_distance`, `flipping_whole_positions_reads_up_to_the_radius_and_never_a_wrong_id`) · **Adoption** adopted · **Lean** `decode_corrects`, `decode_rejects`, `decode_never_another`, with `d` of the packet codes in `parity_decode` and `plain_decode`
 - **Example.** `d = 8`: `L` reads 0 wrong bits and rejects 1–7; `M`, `H` read 1 and reject 2–6.
 - **Evidence.** `docs/reference/specification.md` §16 "Guarantee 1".
 - **Preconditions.** minimum distance `d`, a bounded-distance decoder with `2t < d`, the aligned hypothesis only; bit errors, not image content. **Revisit if:** the decoder stops being bounded-distance (the cheapest-`N` reader of F-034 gives up this guarantee at fixed positions).

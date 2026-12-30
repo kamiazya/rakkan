@@ -93,6 +93,10 @@ Not checked here: the tests of the Rust workspace, the GPU embedding and `rakkan
 
 `lean/claim_axioms.py`, which checked the proven claims of the IntegerPrng manifest against the axiom reports, was adapted from takakazu's `experiments/integer-prng/check_claim_axioms.py` at `d4100d6` (same copyright holder and licence). Its parsing rules, control flow and messages followed that script, and it added the negative controls (`controls`) that `lean/check.sh` ran every time. It replaced the original because takakazu main no longer has that experiment.
 
+## Lean model in `formal/`
+
+`formal/` is a separate, hand-written Lean project about the packet and its error correction. It was written for this repository: no definition or proof was copied from the former `lean/` or from takakazu, and it generates no code. It prints the test vectors `crates/rakkan-detect/tests/formal_model.txt`. Its theorems are about its own definitions, not about the Rust code (`formal/README.md`).
+
 ## GPU embedding
 
 `crates/rakkan-embed/shaders/embed.wesl` is the embedding of `rakkan_embed::internals::embed_coded` as a compute shader (with code 1 and the parameters of level `L`, the default `rakkan_embed::embed`; with code 0, `embed_with`). It is linked with the `wesl` compiler (`=0.6.0`) against the WESL package `rakkan_kernels::shaders::PACKAGE` and run with wgpu (`=30.0.2`, Vulkan backend).

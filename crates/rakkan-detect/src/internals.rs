@@ -269,6 +269,9 @@ impl Decoder {
     /// The packet nearest to `bits` within `max_errors` flips, weighting each flip of
     /// payload bit `k` by `|z[k]|`, and the flipped bits; `None` if there is none or two
     /// are equally near.
+    ///
+    /// The Lean model `decode`, without the `|z[k]|`, and its theorems are in
+    /// `formal/README.md`.
     pub fn decode(&self, bits: u64, z: &[f64; 64]) -> Option<(u64, u64)> {
         let s = self.syndrome(bits);
         let start = self.table.partition_point(|&(t, _)| t < s);
