@@ -9,7 +9,7 @@ on:
       - formal/**
       - crates/rakkan-format/src/**
       - crates/rakkan-kernels/src/checksum**
-      - crates/rakkan-detect/src/internals.rs
+      - crates/rakkan-detect/src/**
       - crates/rakkan-detect/tests/formal_model.*
       - .github/workflows/formal.yml
   push:

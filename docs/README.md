@@ -11,6 +11,7 @@ The documents are arranged by what you need from them, following [Diátaxis](htt
 - [Choose a level](how-to-guides/choose-a-level.md): pick `L`, `M` or `H` for what will happen to your images, and measure a level on your own images.
 - [Read without knowing the level](how-to-guides/read-without-knowing-the-level.md): one reader for images of several levels, and what it costs.
 - [Read images that were downscaled](how-to-guides/read-downscaled-images.md): when the original size is unknown.
+- [Check the calculations yourself](how-to-guides/check-the-calculations.md): with your own code, the Rust tests or Lean, and what backs each function.
 
 ## Reference: look things up
 

@@ -14,7 +14,7 @@ This needs [elan](https://github.com/leanprover/elan), which installs the Lean v
 
 ## What is covered
 
-The sections are those of [the specification](../docs/reference/specification.md). Status: **proven** is about the Lean definitions, for every input, checked by Lean's kernel; **tested** is about the Rust code, on finitely many inputs; **counted** is an enumeration by a Rust test; **assumed** has neither.
+The sections are those of [the specification](../docs/reference/specification.md). Status: **proven** is about the Lean definitions, for every input, checked by Lean's kernel; **tested** is about the Rust code, on finitely many inputs; **counted** is an enumeration by a Rust test; **assumed** has neither. The tests of the packet are in `crates/rakkan-format/src/lib.rs`, those of the decoder in `crates/rakkan-detect/src/lib.rs` and `level.rs`, and `formal_model` is `crates/rakkan-detect/tests/formal_model.rs`.
 
 | Specification | Lean | Rust | Test | Status |
 |---|---|---|---|---|
