@@ -1,12 +1,15 @@
 //! An image marked at each level, with the mark written down as constants: the embedding must
-//! still write it, and the detectors must still read it. A change that makes images already
-//! marked at `M` or `H` unreadable fails here, even if embedding and detection change together
-//! and still agree with each other, which is all that a round trip can show.
+//! still write it, and the detectors must still read it. A round trip only shows that the two
+//! agree with each other; this also fails when both change together.
+//!
+//! It covers one key, five IDs and one almost grey image that is not resized, compressed or
+//! turned. A change can pass here and still lose marks in other images.
 //!
 //! The constants were not taken from this code. They were computed from the text of
 //! `docs/reference/specification.md` (sections 2 to 4 and 14) by a separate Python script. If a
-//! test here fails, the format has changed: make a new format (`docs/reference/formats.md`)
-//! instead of changing the constants.
+//! test here fails, find out whether the format, the embedding profile (such as the amplitude)
+//! or the detector changed (`docs/reference/formats.md`). A changed format becomes a new format.
+//! Do not change the constants to make the test pass.
 
 use rakkan_detect::{detect_any_level, Decision, LevelDetector};
 use rakkan_format::{Key, Level};
