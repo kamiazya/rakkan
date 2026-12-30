@@ -725,6 +725,63 @@ mod tests {
         }
     }
 
+    /// [`Key::from_seed`] against the Lean model of the chips (`formal/RakkanFormal/Chips.lean`).
+    /// Its theorem `chips_eq_rows` says that the chips of every seed are the XOR of these rows,
+    /// row `i` for bit `i` of the seed. `formal/check.sh` checks that the rows are the same there.
+    #[test]
+    fn keys_have_the_chips_of_the_lean_model() {
+        const CHIP_ROWS: [u64; 32] = [
+            0x2869_5d25_4857_d410,
+            0x0a15_8f17_4972_5762,
+            0x1a59_1563_dfcf_a9ec,
+            0x338f_73f0_5d1d_0242,
+            0x2b48_0666_e73c_6760,
+            0x6222_c3df_ae3e_06ac,
+            0x0bb5_b84c_e101_0448,
+            0x054f_794d_ca31_2e27,
+            0x2c5c_b4b7_36f0_1170,
+            0x3163_e863_1860_64f5,
+            0x1266_0106_f9b7_fa72,
+            0x3415_506e_8ee7_11e3,
+            0x46ae_2165_df1b_03b5,
+            0xb3e0_9ed0_654e_2905,
+            0x01ee_e528_ec65_f372,
+            0x0f1b_93b0_6ac5_ecfc,
+            0x1b4f_8123_4ef8_1afd,
+            0x2fd5_12f4_352f_b0de,
+            0xa979_ba60_1388_5399,
+            0x1465_cc5d_d6f2_0e9d,
+            0x24bf_d559_c0a4_38ee,
+            0x6382_a184_9f2f_0d4a,
+            0x2925_6ec6_e262_af36,
+            0x1cd8_c85d_b00e_f135,
+            0x23b8_38c8_6ee8_946c,
+            0x7213_b8ad_2a01_5a00,
+            0xbeac_0c88_5e2d_144b,
+            0x0b2b_7192_712e_0d85,
+            0x1ac9_b0c4_bff5_06f5,
+            0x2729_1170_a613_9126,
+            0x0988_e390_2dbd_d674,
+            0xf379_18d3_1672_ab5a,
+        ];
+        let mut x = 0x2026_1231u32;
+        let random = (0..10_000).map(|_| {
+            x = rakkan_kernels::random::xorshift32::xorshift32_step(x);
+            x
+        });
+        for s in (0..32)
+            .map(|i| 1 << i)
+            .chain([u32::MAX, 0xd597_6a94])
+            .chain(random)
+        {
+            let model = (0..32)
+                .filter(|i| s >> i & 1 == 1)
+                .fold(0, |sum, i| sum ^ CHIP_ROWS[i]);
+            let key = Key::from_seed(NonZeroU32::new(s).unwrap());
+            assert_eq!(chips(&key), model, "seed {s:#010x}");
+        }
+    }
+
     /// Two IDs whose marks under the PoC key are cyclic shifts of each other by whole chips
     /// (`docs/reference/valid-id-space.md`, counterexample C3): a reader that searches the
     /// tile's phases cannot tell them apart. A detector that accepts every packet reads

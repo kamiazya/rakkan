@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Check the Lean model and that the vectors of the Rust tests are its output:
 #
-#   0. The theorems and tests that README.md and the how-to guide name exist.
+#   0. The theorems and tests that README.md and the how-to guide name exist, and the Rust test
+#      of the chips has the rows of the model.
 #   1. lake build: Lean checks the proofs, and the reference model is compiled.
 #   2. Axioms.lean: the axioms of the theorems; no declaration uses `sorry` or any axiom other
 #      than propext, Classical.choice and Quot.sound.
@@ -58,6 +59,12 @@ for name in $evidence; do
   is_lean "$name" || is_test "$name" || fail "$guide names $name, which is neither a theorem nor a test"
 done
 echo "$(wc -w <<<"$lean") Lean names, $(wc -w <<<"$tests") tests, $(wc -w <<<"$evidence") in the guide"
+echo "==> chip rows"
+# The table that `chips_rows` proves and the one that the Rust test compares with `Key::from_seed`.
+rows() { sed -n "/$2/,/\]\(;\|\$\)/p" "$1" | grep -oE '0x[0-9a-f_]{16,}' | tr -d _; }
+rust=$(rows ../crates/rakkan-format/src/lib.rs 'const CHIP_ROWS')
+model=$(rows RakkanFormal/Chips.lean 'def chipRows')
+[ "$(wc -w <<<"$model")" = 32 ] && [ "$rust" = "$model" ] || fail "the rows of the Rust test are not chipRows"
 echo "==> lake build"
 lake build
 echo "==> axioms"

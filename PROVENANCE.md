@@ -95,7 +95,7 @@ Not checked here: the tests of the Rust workspace, the GPU embedding and `rakkan
 
 ## Lean model in `formal/`
 
-`formal/` is a separate, hand-written Lean project about the packet and its error correction. It was written for this repository: no definition or proof was copied from the former `lean/` or from takakazu, and it generates no code. It prints the test vectors `test-vectors/packet_and_decode.txt`. Its theorems are about its own definitions, not about the Rust code (`formal/README.md`).
+`formal/` is a separate, hand-written Lean project about the packet, its error correction, the chips of a key, and how many keys pass on unmarked content. It was written for this repository: no definition or proof was copied from the former `lean/` or from takakazu, and it generates no code. It prints the test vectors `test-vectors/packet_and_decode.txt`. Its theorems are about its own definitions, not about the Rust code (`formal/README.md`).
 
 ## GPU embedding
 

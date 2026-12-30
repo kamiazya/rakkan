@@ -85,8 +85,9 @@ impl LevelDetector {
 
     /// The false-positive bound per image if the read bits were independent fair coins:
     /// [`LevelDetector::hypotheses`] · `N_t` · 2⁻³², with `N_t` the syndromes the decoder
-    /// accepts. An estimate under that model, not a measured rate, and an average over keys: with
-    /// one fixed key, some kinds of content pass more often (`docs/reference/specification.md`,
+    /// accepts. An estimate under that model, not a measured rate, and an average over keys
+    /// with 64 uniform chips: with one fixed key, some kinds of content pass more often, and so
+    /// can the average over the keys that seeds give (`docs/reference/specification.md`,
     /// section 16).
     pub fn fair_coin_bound(&self) -> f64 {
         (self.hypotheses() * self.decoder.syndromes()) as f64 / 4_294_967_296.0
