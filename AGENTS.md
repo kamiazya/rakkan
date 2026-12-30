@@ -16,7 +16,7 @@
 - Keep the colour computations that define the format here.
   - The detector reads the integer BT.601 luma of `Channel::plane`. Another formula, or the same one in floating point, can read a different plane, so do not replace it with a shared implementation. The same integer formula is in `crates/rakkan-embed/shaders/embed_masked.wesl`; keep the two in step.
   - The luma profiles add the same amount to R, G and B, so that this luma moves by exactly that amount (without clamping). Keep that property. This does not restrict experiments with the amplitude.
-  - Do not add a dependency on Koukan for these. If something outside the format needs a general colour computation (a colour space, a colour difference), look at its `koukan-color` crate first, and discuss the dependency before adding it.
+  - Do not add a dependency on another repository for these. If something outside the format needs a general colour computation (a colour space, a colour difference), look at [kasane](https://github.com/kamiazya/kasane) first, and discuss the dependency before adding it.
   - When you add or change a colour computation here, say why it is not shared (format compatibility, rounding, a measured cost). The colour changes that `rakkan-eval` applies to test images stay as they are, so that results remain comparable.
 - Every file is AGPL-3.0-only unless `REUSE.toml` says otherwise. Do not add third-party material without its source and license next to it (`CONTRIBUTING.md`).
 - The README example is run as a doctest of `rakkan-embed`. Keep it a real, complete program.
