@@ -130,9 +130,9 @@ impl Detection {
     /// without a pass, `decodable · P(B(32, 1/2) ≤ w_min)`, with `w_min` that weight.
     /// It does not use `Z_min`. 1 when nothing was decodable.
     ///
-    /// The bits read from a real image need not behave like fair coins: with one fixed key, some kinds of
-    /// content pass more often than this (section 16, "The fair-coin bound is an average over
-    /// keys").
+    /// The bits read from a real image need not behave like fair coins: with one fixed key, some
+    /// kinds of content pass more often than this, and so can the average over the keys that seeds
+    /// give (section 16, "The fair-coin bound is an average over keys").
     pub fn p_value(&self) -> f64 {
         let Some(w) = self.min_syndrome_weight() else {
             return 1.0;

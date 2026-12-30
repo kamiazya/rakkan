@@ -45,7 +45,7 @@ cargo test --release --locked -p rakkan-format every_id_matches_the_oracles -- -
 bash formal/check.sh
 ```
 
-This checks the proofs about the packet and its error correction again, lists the axioms they use, and compares [`packet_and_decode.txt`](../../test-vectors/README.md#packet_and_decodetxt) with what the model prints. It needs [elan](https://github.com/leanprover/elan), which downloads the Lean version. The proofs are about the model, not about the Rust code; [formal/README.md](../../formal/README.md) lists each theorem with the Rust function and the test that belong to it.
+This checks again the proofs about the packet, its error correction, the chips of a key, and how many keys pass on unmarked content, lists the axioms they use, and compares [`packet_and_decode.txt`](../../test-vectors/README.md#packet_and_decodetxt) with what the model prints. It needs [elan](https://github.com/leanprover/elan), which downloads the Lean version. The proofs are about the model, not about the Rust code; [formal/README.md](../../formal/README.md) lists each theorem with the Rust function and the test that belong to it.
 
 ## From a function to its evidence
 
@@ -55,7 +55,7 @@ This checks the proofs about the packet and its error correction again, lists th
 | `detect`, `LevelDetector::detect`: from 64 read bits to an ID | section 14; section 16, guarantee 1 | **Proven for the Lean model** (`parity_decode`), **tested** in Rust: `formal_model.rs`, `levels_correct_within_their_radius_and_never_give_another_id_below_the_distance` | The Rust code is not proven |
 | `detect`, `LevelDetector::detect`: from pixels to 64 bits | sections 6, 10 and 12, the settings in 16; for `H` also 15 | **Tested** on chosen images, for `L` and `M` also against a second reader: `reading_matches_an_independent_reader`; **measured** on image sets | How often a mark is read from your images |
 | `detect_any_level` | section 16, "Reading without knowing the level" | as for `L` and `H`, which it runs | as above |
-| `LevelDetector::fair_coin_bound` | section 16, guarantee 2 | **Derived by hand** under a model of the read bits; no Lean proof | It is not a rate on real images, and it is an average over keys: one key can exceed it on some content |
+| `LevelDetector::fair_coin_bound` | section 16, guarantee 2 | **Derived by hand** under a model of the read bits. **Proven for the Lean model**: the share of uniform keys that pass for one content word, and the sum over hypotheses (`uniform_passes`, `uniform_passes_any`) | It is not a rate on real images, and it is an average over uniform keys: one key can exceed it on some content, and so can the average over the keys that seeds give (`parity_worst_content`) |
 | `Detection::p_value` | section 6, "p-value" | **Derived by hand** under the same model; **tested**: `p_value_rule` | as above |
 
 In the other direction, `plain_decode` and `parity_decode` are the theorems behind guarantee 1. A level uses `parity_decode` with its radius: 0 for `L`, 1 for `M` and `H`.

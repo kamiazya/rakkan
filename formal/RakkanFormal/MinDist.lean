@@ -71,7 +71,7 @@ theorem heavy_le {n : Nat} : ∀ d w, w < 2 ^ n → heavy d w = true →
     omega
 
 /-- The sum of the rows of `table` at the bits of `s`, from bit `i` on. -/
-def sumAt : List (BitVec 64) → Nat → BitVec 32 → BitVec 64
+def sumAt : List (BitVec k) → Nat → BitVec 32 → BitVec k
   | [], _, _ => 0
   | x :: table, i, s => (if s.getLsbD i then x else 0) ^^^ sumAt table (i + 1) s
 
@@ -125,7 +125,7 @@ theorem ite_xor_word (a b : Bool) (x : BitVec n) :
       (if a = true then x else 0) ^^^ (if b = true then x else 0) := by
   cases a <;> cases b <;> simp
 
-theorem sumAt_xor (s u : BitVec 32) : ∀ (table : List (BitVec 64)) (i : Nat),
+theorem sumAt_xor (s u : BitVec 32) : ∀ (table : List (BitVec k)) (i : Nat),
     sumAt table i (s ^^^ u) = sumAt table i s ^^^ sumAt table i u
   | [], _ => by simp [sumAt]
   | x :: table, i => by

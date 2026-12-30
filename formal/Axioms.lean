@@ -32,6 +32,25 @@ open RakkanFormal
 #print axioms parity_attains
 #print axioms plain_decode
 #print axioms parity_decode
+#print axioms chips_getLsbD
+#print axioms chips_xor
+#print axioms chips_eq_rows
+#print axioms twin_marks
+#print axioms Count.unique
+#print axioms all_words
+#print axioms passes_iff_decode
+#print axioms every_key_passes
+#print axioms uniform_passes
+#print axioms uniform_passes_any
+#print axioms seed_passes_iff
+#print axioms plain_seeds
+#print axioms parity_seeds
+#print axioms parity_seeds_high
+#print axioms parity_seeds_low
+#print axioms usable_seeds
+#print axioms parity_usable_seeds
+#print axioms parity_usable_seeds_any
+#print axioms parity_worst_content
 
 open Lean Elab Command in
 run_cmd do

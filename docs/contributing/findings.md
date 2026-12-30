@@ -73,7 +73,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-001 The packet code is affine, and its syndrome is affine
 - **Statement.** If the packets are `P = p₀ ⊕ L` with `L` linear, then `s(a ⊕ b) = s(a) ⊕ s_lin(b)`, `s(x) = 0` exactly on `P`, and flipping a set `e` of bits changes the syndrome by `s_lin(e)`.
-- **Status** proved (from the definitions; test `coded_packets`) · **Adoption** adopted · **Lean** the packet: `packet_xor`; the syndrome: planned: rakkan
+- **Status** proved (from the definitions; test `coded_packets`) · **Adoption** adopted · **Lean** the packet: `packet_xor`; the syndrome: `syndrome_xor`, `syndrome_eq_zero`
 - **Example.** Both the parity and the plain packet: `packet(a ⊕ b) = packet(a) ⊕ packet(b) ⊕ packet(0)`.
 - **Evidence.** `docs/reference/specification.md` §14 (Decoder, step 1); `docs/contributing/results/2026-12-03-format-seeds.md`, "How the seed enters".
 - **Preconditions.** packets form an affine code `p₀ ⊕ L` (true of the parity and the plain packet). **Revisit if:** a non-affine packet or a seed-derived position permutation (F-053) is introduced.
@@ -326,10 +326,10 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-031 The fair-coin term is exact as an average over uniform keys
 - **Statement.** If the key's `n` chips are uniform and the hypotheses are built without the key or the ID, every hypothesis reads `w ⊕ g`, uniform for each fixed content word `w`; so averaged over keys it passes with probability exactly `|accepted set| · 2^(−n)`, for any image and any reader shape, and `B = Σ_f H_f · N_{t_f} · a_f · 2^(−r_f)` over the formats searched.
-- **Status** proved · **Adoption** adopted (the basis of the level bounds) · **Lean** planned: general
+- **Status** proved · **Adoption** adopted (the basis of the level bounds) · **Lean** for the packets of the 8 × 8 tile and `t ≤ 1`: `uniform_passes`, `uniform_passes_any` (`formal/README.md`)
 - **Example.** Holds for every tile shape (8 × 8, 4 × 16, 2 × 32, …).
 - **Evidence.** `docs/reference/specification.md` §16 "The fair-coin bound is an average over keys"; `docs/contributing/results/2026-12-04-tile-shapes.md` H "Derived"; `docs/contributing/results/2026-12-05-error-budget.md` §3.2.
-- **Preconditions.** uniform key, hypotheses built without the key or the ID, accepted set fixed before the key. **Revisit if:** a stage looks at the key (keyed ranking of candidates), or a statement for one family member is needed (F-058).
+- **Preconditions.** uniform key, hypotheses built without the key or the ID, accepted set fixed before the key. Keys made from 32-bit seeds are not uniform: over all seeds the parity packet passes with up to about `2 · 2⁻³²` at `t = 0` and `68 · 2⁻³²` at `t = 1` on the least favourable content (`parity_worst_content`, `parity_seeds`). **Revisit if:** a stage looks at the key (keyed ranking of candidates), or a statement for one family member is needed (F-058).
 - **Adoption reason.** adopted: the basis of every level's bound.
 
 ### F-032 Rules whose accepted set depends on the key do not lower `B`
@@ -465,7 +465,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-046 Chips are linear in the seed
 - **Statement.** With an xorshift generator and chips taken as state bits, the chip mask is `G = T · seed` for a fixed `n × 32` matrix `T` over GF(2).
-- **Status** proved; checked on 10,000 pairs and in a test · **Adoption** adopted · **Lean** planned: rakkan
+- **Status** proved; checked on 10,000 pairs and in a test · **Adoption** adopted · **Lean** linearity: `chips_xor`, `chips_eq_rows`; the rank is not stated as a theorem
 - **Example.** xorshift32 (13, 17, 5), 64 top bits, `rank T = 32`.
 - **Evidence.** `docs/contributing/results/2026-12-03-format-seeds.md`, "How the seed enters".
 - **Preconditions.** xorshift32 (13, 17, 5), chips taken as state bits. **Revisit if:** the generator changes (a new derivation tag would be needed).
@@ -481,7 +481,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-048 A seed alone does not separate formats
 - **Statement.** `Q` can have a kernel: two seeds then give pixel-identical marks. The number of seed differences within coset distance `w` follows from `Q`'s image.
-- **Status** proved (rank computed; test `seeds_whose_masks_differ_by_a_packet_difference_give_the_same_patterns`); counts counted; distance distribution of random pairs measured (2,000 pairs) · **Adoption** adopted (this is why a check or a family is needed) · **Lean** planned: rakkan
+- **Status** proved (rank computed; test `seeds_whose_masks_differ_by_a_packet_difference_give_the_same_patterns`); counts counted; distance distribution of random pairs measured (2,000 pairs) · **Adoption** adopted (this is why a check or a family is needed) · **Lean** the kernel element gives the same marks: `twin_marks`; the counts of differences: —
 - **Example.** `rank Q = 31`, kernel `0xcf3f755e`: seed `s ⊕ 0xcf3f755e` with ID `id ⊕ 0x2f89e5e9` embeds the pattern of `s` with `id`. Differences within 0, 1, 2, 3: 1, 67, 2,053, 43,655. About 14 % of random pairs nearer than 8.
 - **Evidence.** `docs/contributing/results/2026-12-03-format-seeds.md` items 3–5; `docs/reference/formats.md`, "Preview guarantees".
 - **Preconditions.** the same layout and code; `rank Q = 31`. **Revisit if:** n/a.
