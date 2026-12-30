@@ -566,6 +566,47 @@ mod tests {
         *state
     }
 
+    /// Steps 1 to 4 of section 6 of the specification on two tiles, against values worked out by
+    /// hand. The residuals of a position are 3 and 1, or -3 and -1: `|c| = 2`, `sd = √2`,
+    /// `σ = √2 / √2 = 1`, and `|z| = 2`. A position with mean 0, or one without deviation, makes the
+    /// hypothesis undecodable.
+    #[test]
+    fn two_tiles_are_read_by_the_formula_and_a_zero_is_undecodable() {
+        let key = Key::poc();
+        // The residuals of the 64 positions in the two tiles: the sign alternates, so each tile
+        // has the mean 100 that is added.
+        let sign = |k: usize| [1, -1][k % 2];
+        let mut tiles = [[0i32; 64]; 2];
+        for k in 0..64 {
+            tiles[0][k] = 3 * sign(k);
+            tiles[1][k] = sign(k);
+        }
+        let read = |tiles: &[[i32; 64]; 2], n: usize| {
+            let plane: Vec<f64> = (0..8 * 8 * n)
+                .map(|i| f64::from(100 + tiles[i % (8 * n) / 8][i % 8 + 8 * (i / (8 * n))]))
+                .collect();
+            decode_phase(&key, &plane, 8 * n, 8, 0, 0, 1)
+        };
+        // A bit is 1 where the sign differs from that of the key.
+        let bits = (0..64).fold(0u64, |b, k| {
+            b << 1 | u64::from((sign(k) < 0) != (key_chip(&key, k) == 1))
+        });
+        let (got, z_min, z) = read(&tiles, 2).expect("decodable");
+        assert_eq!(got, bits);
+        assert!((z_min - 2.0).abs() < 1e-12, "{z_min}");
+        assert!(z.iter().all(|z| (z.abs() - 2.0).abs() < 1e-12), "{z:?}");
+        assert_eq!(read(&tiles, 1), None, "one tile has no deviation");
+        // Two positions of opposite sign, so that the means of the tiles stay.
+        for (name, first, second) in [("mean 0", 1, -1), ("deviation 0", 2, 2)] {
+            let mut tiles = tiles;
+            for k in [10, 11] {
+                tiles[0][k] = first * sign(k);
+                tiles[1][k] = second * sign(k);
+            }
+            assert_eq!(read(&tiles, 2), None, "{name}");
+        }
+    }
+
     /// Every pattern of up to `max_errors` flips on a few packets, with the flipped bits the
     /// least reliable, is undone; with two codes and several radii.
     #[test]
