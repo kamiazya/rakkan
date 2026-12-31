@@ -817,7 +817,7 @@ fn wiener(
 }
 
 /// The sums of one phase: tiles, and per tile position the sums of the residuals and of
-/// their squares (as `decode_phase` of `rakkan-detect`).
+/// their squares (as `Residuals` of `rakkan-detect`).
 struct PhaseSums {
     dx: usize,
     dy: usize,
@@ -917,7 +917,7 @@ fn orientation(g: usize, s: Shape) -> Perm {
 }
 
 /// Decodes every phase of `sums` for `key` with bit `k` read at position `perm[k]`, and
-/// appends the hypotheses to `d` (as `search_tile_phases` of `rakkan-detect` with a
+/// appends the hypotheses to `d` (as `Detection::check` of `rakkan-detect` with a
 /// decoder); the orientation of each passing hypothesis is pushed to `orients`.
 fn read(
     sums: &[PhaseSums],

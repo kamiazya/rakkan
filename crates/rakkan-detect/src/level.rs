@@ -5,6 +5,7 @@ use crate::{
     internals::{
         detect_coded, detect_scaled_with, detect_synced, Decoder, Estimate, Prefilter, Sync,
     },
+    rows,
     sync::{MIN_SCORE, WHITEN, WIDE_MIN_SCALE},
     Detection,
 };
@@ -108,20 +109,24 @@ impl LevelDetector {
     /// The most heap held at once beyond the image, measured unless said otherwise
     /// (`tests/memory.rs` repeats the main cases):
     ///
-    /// - Levels `L` and `M`: 9 and 9.5 bytes per pixel, 25 MB for 1080 × 2400 at `M`
-    ///   (computed from the measured size per pixel). 16 bytes per column come on top where
-    ///   they are more than the half byte per pixel of `M`: in an image less than 32 pixels
-    ///   high, and at `L` always.
-    /// - Level `H`: at least that much, and more in two cases. The lattice estimate rounds its
-    ///   windows up to a power of two: it needs about 29 MB for a small image such as
-    ///   512 × 512, and about 47 bytes per pixel for one a little over 1536 or 3072 pixels on
-    ///   its short side (111 MB for 1540 × 1540). And the image is also searched warped back to
-    ///   its estimated original size: one that was scaled down to 50 % needs about 39 bytes
+    /// - Levels `L` and `M`: 1 byte per pixel, and on top of it 96 bytes per column and 66 KB at
+    ///   `L`, and 312 bytes per column and 1.05 MB at `M`. That makes 2.8 and 4.0 MB for
+    ///   1080 × 2400. The fixed part outweighs the pixels in a small image: 1.07 MB for 64 × 64
+    ///   at `M`. It depends only on the size of the image, not on its content.
+    /// - Level `H`: at least 9.5 bytes per pixel, and more in two cases. The lattice estimate
+    ///   rounds its windows up to a power of two: it needs about 29 MB for a small image such
+    ///   as 512 × 512, and about 47 bytes per pixel for one a little over 1536 or 3072 pixels
+    ///   on its short side (111 MB for 1540 × 1540). And the image is also searched warped back
+    ///   to its estimated original size: one that was scaled down to 50 % needs about 39 bytes
     ///   per pixel (measured for 1080 × 1200). The estimate goes down to 45 %, which makes
     ///   about 48 bytes per pixel (computed, not measured).
     ///
-    /// A scale search resamples the image first, which multiplies this: a scale of 0.5 needs
-    /// about four times as much (computed).
+    /// A scale search resamples the image first and needs more, also at `L` and `M`: beside the 1
+    /// byte per pixel of the image, 9 and 9.5 bytes per pixel of the largest resampled image and
+    /// up to 24 bytes per column of it. That image has four times the pixels for a scale of 0.5,
+    /// which makes about 37 and 39 bytes per pixel of the image (measured for 1080 × 1200). At
+    /// `H`, a scale of 0.5 needed about four times as much as no scale search (124 MB against
+    /// 31 MB, measured for noise of 1080 × 1200).
     pub fn detect(
         &self,
         key: &Key,
@@ -163,15 +168,13 @@ pub fn detect_level_with_maps(
             detect_synced(key, &plane, width, height, chip, detector.filter, dec, sync)
         }
         (None, None) => (
-            detect_coded(
-                key,
-                &plane,
-                width,
-                height,
-                chip,
-                detector.filter,
-                &detector.decoder,
-            ),
+            match detector.filter {
+                // The same detection as `detect_coded`, in less memory.
+                Prefilter::Wiener => {
+                    rows::detect(key, &plane, width, height, chip, &detector.decoder)
+                }
+                filter => detect_coded(key, &plane, width, height, chip, filter, &detector.decoder),
+            },
             Vec::new(),
         ),
     }

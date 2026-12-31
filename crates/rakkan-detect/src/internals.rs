@@ -93,12 +93,29 @@ pub fn prefilter(
     if filter == Prefilter::None {
         return plane.iter().map(|&b| b as f64).collect();
     }
+    let mut out = Vec::with_capacity(width * height);
+    filtered_rows(plane, width, height, chip, filter, |_, row| {
+        out.extend_from_slice(row)
+    });
+    out
+}
+
+/// The rows of [`prefilter`] with [`Prefilter::HighPass`] or [`Prefilter::Wiener`], from the top:
+/// `each` gets the index of the row and its values. It holds one row and the sums of the window.
+pub(crate) fn filtered_rows(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    chip: usize,
+    filter: Prefilter,
+    mut each: impl FnMut(usize, &[f64]),
+) {
     // The sums of the values and of their squares over the window, one pair per column. They
     // are integers, so moving the window by a row or a column is exact, and a window of fewer
     // than 2^37 pixels keeps them below 2^53, where the conversion to `f64` is exact too.
     let half = 4 * chip;
     let mut columns = vec![(0u64, 0u64); width];
-    let mut out = Vec::with_capacity(width * height);
+    let mut out = vec![0f64; width];
     for y in 0..height {
         let (y0, y1) = (y.saturating_sub(half), (y + half).min(height));
         let entering = if y == 0 {
@@ -122,7 +139,7 @@ pub fn prefilter(
         for c in &columns[..(half - 1).min(width)] {
             (s1, s2) = (s1 + c.0, s2 + c.1);
         }
-        for x in 0..width {
+        for (x, value) in out.iter_mut().enumerate() {
             let (x0, x1) = (x.saturating_sub(half), (x + half).min(width));
             if x + half <= width {
                 let c = columns[x1 - 1];
@@ -135,13 +152,13 @@ pub fn prefilter(
             let n = ((x1 - x0) * (y1 - y0)) as f64;
             let mean = s1 as f64 / n;
             let r = plane[y * width + x] as f64 - mean;
-            out.push(match filter {
+            *value = match filter {
                 Prefilter::Wiener => r / (s2 as f64 / n - mean * mean).max(1.0),
                 _ => r,
-            });
+            };
         }
+        each(y, &out);
     }
-    out
 }
 
 /// [`detect_with`] on the plane after `filter`. With [`Prefilter::None`] it is

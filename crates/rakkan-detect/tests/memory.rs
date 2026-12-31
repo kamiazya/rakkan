@@ -1,4 +1,4 @@
-//! The most heap a detection holds at once beyond the image it is given, at three image sizes.
+//! The most heap a detection holds at once beyond the image it is given, at several image sizes.
 //!
 //! A global allocator tracks the bytes held while one call runs. For levels `L` and `M` that
 //! peak depends only on the size of the image, so it is pinned exactly rather than timed. The
@@ -52,15 +52,15 @@ fn peak(f: impl FnOnce()) -> usize {
     PEAK.load(Relaxed) - base
 }
 
-/// The plane that is read (1 byte per pixel), the filtered plane (8 bytes per pixel) and the
-/// larger of what is held beside them: the sums of the filter (16 bytes per column), or the
-/// sums of the chip blocks (8 bytes per block, none for a chip of one pixel).
+/// The plane that is read (1 byte per pixel); the sums of the filter and one filtered row (16 and
+/// 8 bytes per column); for each of the `chip` vertical offsets, two vectors that hold nine rows
+/// of block sums (8 bytes per block) for each of the `chip` horizontal ones; and the 2 · 64 sums
+/// of each of the `(8 · chip)²` hypotheses.
 fn detection_peak(level: Level, w: usize, h: usize) -> usize {
-    let blocks = match level.pattern().chip {
-        1 => 0,
-        chip => (w / chip) * (h / chip),
-    };
-    9 * w * h + (16 * w).max(8 * blocks)
+    let chip = level.pattern().chip;
+    let vector = 3 * size_of::<usize>();
+    let rows_of_blocks = chip * (2 * vector + 9 * chip * (w / chip) * 8);
+    w * h + 24 * w + rows_of_blocks + (8 * chip) * (8 * chip) * 128 * 8
 }
 
 /// Bytes of a fixed xorshift sequence.
@@ -92,7 +92,7 @@ fn marked_at_half_size(key: &Key, id: u32, w: usize, h: usize, channels: usize) 
 }
 
 #[test]
-fn peak_heap_of_the_detection_is_pinned_at_three_sizes() {
+fn peak_heap_of_the_detection_is_pinned() {
     const RGBA: usize = 4;
     let key = Key::poc();
     // Width, height, and the limit for level `H` in bytes.
@@ -118,6 +118,16 @@ fn peak_heap_of_the_detection_is_pinned_at_three_sizes() {
             let used = peak(|| drop(det.detect(&key, &px, w, h, RGBA)));
             assert!(used <= limit, "H {content} {w}x{h}: {used} bytes");
         }
+    }
+
+    // A long thin image, where what is held per column counts most, and one that is less than a
+    // tile of level `M` high, for which nothing beyond the plane is held.
+    let w = 10_000;
+    for (h, expected) in [(64, detection_peak(Level::M, w, 64)), (31, w * 31)] {
+        let px = noise(w * h * RGBA);
+        let det = LevelDetector::new(Level::M);
+        let used = peak(|| drop(det.detect(&key, &px, w, h, RGBA)));
+        assert_eq!(used, expected, "M {w}x{h}");
     }
 
     // Level `H` warps this image back to twice its width and height, and searches that.
