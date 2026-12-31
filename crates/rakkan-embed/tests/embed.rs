@@ -657,8 +657,9 @@ fn the_rounding_threshold_is_even_over_the_tile_positions() {
     let (w, h) = (256, 256);
     assert!((0..h).all(|y| (0..w).all(|x| dither(x, y) < 65_536)));
     // Computed in Python from section 10 of the specification.
-    let known = [(0, 0), (1, 0), (0, 1), (7, 3), (1919, 1079)].map(|(x, y)| dither(x, y));
-    assert_eq!(known, [0, 8287, 18000, 14565, 59691]);
+    let known =
+        [(0, 0), (1, 0), (0, 1), (7, 3), (1919, 1079), (6, 0), (5, 1)].map(|(x, y)| dither(x, y));
+    assert_eq!(known, [0, 8287, 18000, 14565, 59691, 53876, 36594]);
     let a: Vec<u8> = (0..w * h)
         .map(|i| ((128 * 256 + dither(i % w, i / w)) >> 16) as u8)
         .collect();
@@ -725,6 +726,27 @@ fn channel_weights_give_blue_and_luma_embeddings() {
             }
         }
     }
+}
+
+/// Each pixel gets the amplitude of its own weight: weights that differ in every row and
+/// column give the pixels of [`embed_amplitudes`] with the same whole levels.
+#[test]
+fn channel_weights_belong_to_their_pixel() {
+    let mut rng = Rng(0x5eed_c012);
+    let (w, h) = (13, 9);
+    let img = banded_image(&mut rng, w, h);
+    let amplitudes: Vec<u8> = (0..w * h).map(|i| i as u8).collect();
+    let weights: Vec<[u32; 3]> = amplitudes.iter().map(|&a| [u32::from(a); 3]).collect();
+    let pattern = Pattern {
+        chip: 1,
+        channel: Channel::Luma,
+    };
+    let (key, code) = (Key::poc(), Code::Parity);
+    let mut got = img.clone();
+    embed_channels(&key, 7, code, 65_536, &weights, 1, &mut got, w, h, 3);
+    let mut want = img.clone();
+    embed_amplitudes(&key, 7, code, &amplitudes, pattern, &mut want, w, h, 3);
+    assert_eq!(got, want);
 }
 
 /// The image of [`embed_uniform`] by its formula, from the signs and the positions of
@@ -827,6 +849,17 @@ fn uniform_gain_rejects_what_it_cannot_mark() {
     };
     let before = [100u8; 48];
     let mut px = before;
+    // The words of the error are those of the panics of the other functions.
+    for (error, words) in [
+        (InputError::NoBlueChannel, "the image needs a blue channel"),
+        (InputError::ZeroChip, "the chip size must be at least 1"),
+        (
+            InputError::BufferSize,
+            "buffer size does not match the image",
+        ),
+    ] {
+        assert_eq!(error.to_string(), words);
+    }
     assert_eq!(run(1, &mut px, 8, 3, 2), Err(InputError::NoBlueChannel));
     assert_eq!(run(0, &mut px, 4, 4, 3), Err(InputError::ZeroChip));
     for (w, h) in [(4, 3), (4, 5), (0, 4), (usize::MAX, 2)] {

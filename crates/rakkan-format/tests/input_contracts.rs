@@ -39,8 +39,14 @@ fn position_divides_by_a_zero_chip_size() {
 fn currently_chip_index_64_is_outside_the_key() {
     let key = Key::poc();
     let (g0, g1) = chip_words(&key);
-    assert_eq!(key_chip(&key, 63), g1 & 1);
-    assert_eq!(key_chip(&key, 0), g0 >> 31);
+    for k in 0..32 {
+        assert_eq!(key_chip(&key, k), (g0 >> (31 - k)) & 1, "chip {k}");
+        assert_eq!(
+            key_chip(&key, 32 + k),
+            (g1 >> (31 - k)) & 1,
+            "chip 32 + {k}"
+        );
+    }
     if cfg!(debug_assertions) {
         assert!(panic_message(|| key_chip(&key, 64)).contains("overflow"));
     }
