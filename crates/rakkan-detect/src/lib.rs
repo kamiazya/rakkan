@@ -423,7 +423,7 @@ pub fn scale_grid(step: f64, min: f64) -> Vec<f64> {
     let mut last = 1.0;
     while last > min {
         let next = last * (1.0 - step);
-        assert!(next < last, "the step is too small to get below {last}");
+        assert!(next < last, "the step is too small to get below {last:e}");
         grid.push(next);
         last = next;
     }

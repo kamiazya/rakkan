@@ -58,10 +58,12 @@ Other combinations of the options (`--code`, `--chip`, `--channel`) are experime
 
 | Profile | Format | Amplitude `A` | Notes |
 |---|---|---|---|
-| `L` | `rakkan-poc/parity/c1-blue` | 1 | PSNR about 53 dB |
-| `M` | `rakkan-poc/parity/c4-luma` | 2 | about 42 dB |
-| `H` | `rakkan-poc/parity/c4-luma` | 4 | about 36 dB |
+| `L` | `rakkan-poc/parity/c1-blue` | 1 | PSNR at least 52.9 dB |
+| `M` | `rakkan-poc/parity/c4-luma` | 2 | at least 42.1 dB |
+| `H` | `rakkan-poc/parity/c4-luma` | 4 | at least 36.0 dB |
 | `legacy` | `rakkan-poc/plain/c1-blue` | 1, 2 or 4 (given by the caller) | |
+
+The PSNR is over R, G and B, for one embedding in an image. Each value moves by at most `A`, so the mean squared error is at most `A² / 3` with `c1-blue` and `A²` with `c4-luma`, and the PSNR at least `10 · log₁₀(255² / MSE)`. Values that are clamped at 0 or 255 move less, which only raises it.
 
 Texture masking (`rakkan_embed::internals::embed_masked`, section 13) is an experiment, not a profile.
 

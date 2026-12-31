@@ -2,13 +2,13 @@
 
 A level fixes how strongly the mark is embedded and how hard the detector searches. A stronger level survives more processing, is more visible, and gives a higher chance of a false detection. Pick the weakest level that survives what will happen to your images.
 
-| Level | Survives (measured on 40 real images) | Does not survive | Visibility (PSNR) | False detections per image, estimated |
+| Level | Survives (measured on 40 real images) | Does not survive | Change of the image (PSNR) | False detections per image, estimated |
 |---|---|---|---|---|
-| `L` (default) | lossless storage, crops | any JPEG, any resize | about 53 dB | 1.5 · 10⁻⁸ |
-| `M` | JPEG down to quality 50, crops | rotation, aspect change, perspective; a resize, unless you [search the scale](read-downscaled-images.md) | about 42 dB | 1.5 · 10⁻⁵ |
-| `H` | JPEG, crops, rotations up to ±10°, aspect changes, perspective, downscales to 75 % and 50 % | stronger downscales, blurring, regeneration by a model | about 36 dB | 6.2 · 10⁻⁵ |
+| `L` (default) | lossless storage, crops | any JPEG, any resize | at least 52.9 dB | 1.5 · 10⁻⁸ |
+| `M` | JPEG down to quality 50, crops | rotation, aspect change, perspective; a resize, unless you [search the scale](read-downscaled-images.md) | at least 42.1 dB | 1.5 · 10⁻⁵ |
+| `H` | JPEG, crops, rotations up to ±10°, aspect changes, perspective, downscales to 75 % and 50 % | stronger downscales, blurring, regeneration by a model | at least 36.0 dB | 6.2 · 10⁻⁵ |
 
-The counts behind this table are in the [robustness levels report](../contributing/results/2026-12-01-levels.md) and, for downscales, the [downscales report](../contributing/results/2026-12-02-scale-default.md). "Survives" means most of the images were read, not all: after a crop to 50 % of each side, for example, `L` was read in 37 of the 40 images, `M` in 25 and `H` in 29. The images were 512 × 512 pixels. Smaller ones lost more: at 230 × 512, the same crop left 27, 12 and 24 of 40. Larger ones [lost less](#check-the-size-of-the-image). The reports give the numbers per condition. The false-detection column is an estimate under a model in which an unmarked image's bits behave like fair coins ([specification](../reference/specification.md), section 16).
+The counts behind this table are in the [robustness levels report](../contributing/results/2026-12-01-levels.md) and, for downscales, the [downscales report](../contributing/results/2026-12-02-scale-default.md). "Survives" means most of the images were read, not all: after a crop to 50 % of each side, for example, `L` was read in 37 of the 40 images, `M` in 25 and `H` in 29. The images were 512 × 512 pixels. Smaller ones lost more: at 230 × 512, the same crop left 27, 12 and 24 of 40. Larger ones [lost less](#check-the-size-of-the-image). The reports give the numbers per condition. The PSNR (over R, G and B) holds for every image in which one ID is embedded once, because the mark moves each value by at most 1, 2 or 4 levels, at `L` only the blue one. It does not say whether somebody sees the mark, which also depends on the image and the screen. The false-detection column is an estimate under a model in which an unmarked image's bits behave like fair coins ([specification](../reference/specification.md), section 16).
 
 ## Embed and read at a level
 
