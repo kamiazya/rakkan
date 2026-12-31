@@ -658,6 +658,8 @@ mod tests {
     /// are distinct (no codeword of weight 6 or less), no pattern of weight 4 has the
     /// syndrome of one of weight up to 3 (none of weight 7), and two of weight 4 coincide
     /// (a codeword of weight 8), so the distance is 8.
+    ///
+    /// Properties: R2
     #[test]
     fn minimum_distances_of_the_packet_codes() {
         assert_eq!(Decoder::new(Code::Plain, 0).syndromes(), 1);

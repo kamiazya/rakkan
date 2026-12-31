@@ -62,6 +62,7 @@ impl Decoders {
     }
 }
 
+/// Properties: R1, R3, R4, R5
 #[test]
 fn packets_and_decoder_match_the_model_vectors() {
     let decoders = Decoders::new();
@@ -160,6 +161,8 @@ fn minimize(
 /// every code and radius. A mismatch is reduced before it is reported.
 ///
 /// `(cd formal && lake build) && cargo test -p rakkan-detect --test formal_model -- --ignored`
+///
+/// Properties: R1, R3, R4, R5
 #[test]
 #[ignore = "needs the Lean reference model: run `lake build` in formal/ first"]
 fn packets_and_decoder_match_the_running_model() {

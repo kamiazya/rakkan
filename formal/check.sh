@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Check the Lean model and that the vectors of the Rust tests are its output:
 #
-#   0. The theorems and tests that README.md and the how-to guide name exist, and the Rust test
-#      of the chips has the rows of the model.
+#   0. The theorems and tests that README.md and the how-to guide name exist, the tests name the
+#      IDs of the properties in README.md, and the Rust test of the chips has the rows of the model.
 #   1. lake build: Lean checks the proofs, and the reference model is compiled.
 #   2. Axioms.lean: the axioms of the theorems; no declaration uses `sorry` or any axiom other
 #      than propext, Classical.choice and Quot.sound.
@@ -50,8 +50,8 @@ fail() {
   echo "FAIL: $1" >&2
   exit 1
 }
-lean=$(names README.md '^[|] [0-9]' 3) || fail "no Lean names in the table of README.md"
-tests=$(names README.md '^[|] [0-9]' 5) || fail "no tests in the table of README.md"
+lean=$(names README.md '^[|] R[0-9]' 4) || fail "no Lean names in the table of README.md"
+tests=$(names README.md '^[|] R[0-9]' 6) || fail "no tests in the table of README.md"
 evidence=$(names "$guide" '^[|] `' 4) || fail "no names in the table of $guide"
 for name in $lean; do is_lean "$name" || fail "README.md names $name, which RakkanFormal does not define"; done
 for name in $tests; do is_test "$name" || fail "README.md names the test $name, which does not exist"; done
@@ -59,6 +59,19 @@ for name in $evidence; do
   is_lean "$name" || is_test "$name" || fail "$guide names $name, which is neither a theorem nor a test"
 done
 echo "$(wc -w <<<"$lean") Lean names, $(wc -w <<<"$tests") tests, $(wc -w <<<"$evidence") in the guide"
+# Every property with a test in README.md is on the `Properties:` line of a test, and every ID on
+# such a line is in README.md. A row or a line of another form fails: it would not be looked at.
+ids() { grep -oE 'R[0-9]+' | sort -u; }
+table=$(awk '/^[|] ID [|]/ { on = 1; getline; next } on && /^$/ { exit } on' README.md)
+! grep -vE '^[|] R[0-9]+ [|]' <<<"$table" || fail "a row in the table of README.md does not start with an ID"
+listed=$(awk -F'|' '/^[|] R[0-9]/ { print $2 }' README.md | ids) || fail "no IDs in the table of README.md"
+tested=$(awk -F'|' '/^[|] R[0-9]/ && $6 ~ /[^ ]/ { print $2 }' README.md | ids) || fail "no IDs with a test in README.md"
+noted=$(grep -rh 'Properties:' --include='*.rs' ../crates) || fail "no test has a Properties: line"
+! grep -vE '^ */// Properties: R[0-9]+(, R[0-9]+)*$' <<<"$noted" || fail "a Properties: line has another form"
+noted=$(ids <<<"$noted")
+for id in $tested; do grep -qx "$id" <<<"$noted" || fail "README.md has tests for $id, but no test has it on its Properties: line"; done
+for id in $noted; do grep -qx "$id" <<<"$listed" || fail "a test has the property $id, which is not in README.md"; done
+echo "$(wc -w <<<"$listed") properties, $(wc -w <<<"$tested") with tests"
 echo "==> chip rows"
 # The table that `chips_rows` proves and the one that the Rust test compares with `Key::from_seed`.
 rows() { sed -n "/$2/,/\]\(;\|\$\)/p" "$1" | grep -oE '0x[0-9a-f_]{16,}' | tr -d _; }

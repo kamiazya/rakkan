@@ -271,6 +271,8 @@ mod tests {
     /// give the embedded packet (every pattern, exhaustively), and any `w` with
     /// `t < w ≤ d − 1 − t` give no packet at all, never another one (sampled). `d = 8` is the
     /// distance of the parity code, enumerated in `minimum_distances_of_the_packet_codes`.
+    ///
+    /// Properties: R3, R4
     #[test]
     fn levels_correct_within_their_radius_and_never_give_another_id_below_the_distance() {
         const D: u32 = 8;
