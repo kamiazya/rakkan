@@ -16,7 +16,7 @@ A stronger level also has a higher estimated chance of a false detection. [Choos
 
 **Status: research preview.** The format, the API and the defaults may change in any release, and marks made by one preview are not promised to be readable by the next (see [docs/reference/formats.md](docs/reference/formats.md)). How often the detector returns `unknown` or a false detection is still being investigated; for some unassigned keys and kinds of content, false detections are already known to exceed the estimate. Using rakkan is not recommended until a release that is not marked as a preview. rakkan is a working name.
 
-A detected mark shows that the image carries the pattern of a key and an ID, with an estimated chance of a false detection. It does not show ownership, that the image is unmodified, or that it was never marked; read [what a mark can and cannot show](docs/explanation/what-a-mark-shows.md) before you rely on one.
+A detected mark shows that the image carries the pattern of a key and an ID, with an estimated chance of a false detection. It does not show who owns or made the image, that the image is authentic or unmodified, or that you marked it: a mark can be moved to another image, even without the key. An image in which no mark is found may still have been marked. Read [what a mark can and cannot show](docs/explanation/what-a-mark-shows.md) before you rely on one.
 
 Marks are not secret: in this preview every format uses the same public key, so anyone can read, embed or remove them. Do not put personal data in an ID.
 
