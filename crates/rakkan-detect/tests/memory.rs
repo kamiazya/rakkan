@@ -10,18 +10,23 @@
 //! no spare room at a power of two and the waste would not be seen there.
 //!
 //! What is measured is the optimized test build (`[profile.test]` in the root `Cargo.toml`).
-//! The counters are global, so this file holds a single test: two tests in one binary would
-//! run on two threads and count each other's allocations.
+//! The counters belong to the thread that allocates, because the test harness allocates on its own
+//! thread while the test runs. A detection runs on the thread that calls it; if it ever used
+//! others, what they hold would not be counted here.
 
 use rakkan_detect::{Decision, LevelDetector};
 use rakkan_format::internals::{position, signs_coded};
 use rakkan_format::{Key, Level};
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::cell::Cell;
 
 struct Counting;
-static LIVE: AtomicUsize = AtomicUsize::new(0);
-static PEAK: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    /// Bytes allocated minus bytes freed by this thread: below 0 if it frees what another
+    /// one allocated.
+    static LIVE: Cell<isize> = const { Cell::new(0) };
+    static PEAK: Cell<isize> = const { Cell::new(0) };
+}
 
 // SAFETY: every call is passed to `System` unchanged; the counters only observe.
 unsafe impl GlobalAlloc for Counting {
@@ -29,27 +34,28 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: the caller's contract for `alloc` is passed on as it is.
         let p = unsafe { System.alloc(layout) };
         if !p.is_null() {
-            let now = LIVE.fetch_add(layout.size(), Relaxed) + layout.size();
-            PEAK.fetch_max(now, Relaxed);
+            let now = LIVE.get() + layout.size() as isize;
+            LIVE.set(now);
+            PEAK.set(PEAK.get().max(now));
         }
         p
     }
     unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
         // SAFETY: the caller's contract for `dealloc` is passed on as it is.
         unsafe { System.dealloc(p, layout) };
-        LIVE.fetch_sub(layout.size(), Relaxed);
+        LIVE.set(LIVE.get() - layout.size() as isize);
     }
 }
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// The most bytes held at once while `f` runs, above what was held when it started.
+/// The most bytes this thread held at once while `f` ran, above what it held at the start.
 fn peak(f: impl FnOnce()) -> usize {
-    let base = LIVE.load(Relaxed);
-    PEAK.store(base, Relaxed);
+    let base = LIVE.get();
+    PEAK.set(base);
     f();
-    PEAK.load(Relaxed) - base
+    (PEAK.get() - base) as usize
 }
 
 /// The plane that is read (1 byte per pixel); the sums of the filter and one filtered row (16 and
