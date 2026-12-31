@@ -9,20 +9,25 @@
 //! allocation whose memory is never used can be removed by the compiler and is then not seen.
 //! Such an allocation costs nothing in that build either.
 //!
-//! The counters are global, so this file holds a single test: two tests in one binary would
-//! run on two threads and count each other's allocations.
+//! The counters belong to the thread that allocates, because the test harness allocates on its own
+//! thread while the test runs. An embedding runs on the thread that calls it; if it ever used
+//! others, what they allocate would not be counted here.
 
 use rakkan_embed::internals::{texture_amplitudes, Masking};
 use rakkan_embed::{embed_level, embed_uniform};
 use rakkan_format::{Channel, Code, Key, Level, Pattern};
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::cell::Cell;
 
 struct Counting;
-static LIVE: AtomicUsize = AtomicUsize::new(0);
-static PEAK: AtomicUsize = AtomicUsize::new(0);
-static COUNT: AtomicUsize = AtomicUsize::new(0);
-static BYTES: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    /// Bytes allocated minus bytes freed by this thread: below 0 if it frees what another
+    /// one allocated.
+    static LIVE: Cell<isize> = const { Cell::new(0) };
+    static PEAK: Cell<isize> = const { Cell::new(0) };
+    static COUNT: Cell<usize> = const { Cell::new(0) };
+    static BYTES: Cell<usize> = const { Cell::new(0) };
+}
 
 // SAFETY: every call is passed to `System` unchanged; the counters only observe.
 unsafe impl GlobalAlloc for Counting {
@@ -30,25 +35,26 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: the caller's contract for `alloc` is passed on as it is.
         let p = unsafe { System.alloc(layout) };
         if !p.is_null() {
-            COUNT.fetch_add(1, Relaxed);
-            BYTES.fetch_add(layout.size(), Relaxed);
-            let now = LIVE.fetch_add(layout.size(), Relaxed) + layout.size();
-            PEAK.fetch_max(now, Relaxed);
+            COUNT.set(COUNT.get() + 1);
+            BYTES.set(BYTES.get() + layout.size());
+            let now = LIVE.get() + layout.size() as isize;
+            LIVE.set(now);
+            PEAK.set(PEAK.get().max(now));
         }
         p
     }
     unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
         // SAFETY: the caller's contract for `dealloc` is passed on as it is.
         unsafe { System.dealloc(p, layout) };
-        LIVE.fetch_sub(layout.size(), Relaxed);
+        LIVE.set(LIVE.get() - layout.size() as isize);
     }
 }
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// What one call used: allocations, bytes allocated in all, and the most bytes held at once
-/// above what was held when it started.
+/// What one call used on its thread: allocations, bytes allocated in all, and the most bytes
+/// held at once above what was held when it started.
 #[derive(Debug, PartialEq, Eq)]
 struct Use {
     allocations: usize,
@@ -57,14 +63,14 @@ struct Use {
 }
 
 fn measure(f: impl FnOnce()) -> Use {
-    let base = LIVE.load(Relaxed);
-    PEAK.store(base, Relaxed);
-    let (c, b) = (COUNT.load(Relaxed), BYTES.load(Relaxed));
+    let base = LIVE.get();
+    PEAK.set(base);
+    let (c, b) = (COUNT.get(), BYTES.get());
     f();
     Use {
-        allocations: COUNT.load(Relaxed) - c,
-        bytes: BYTES.load(Relaxed) - b,
-        peak: PEAK.load(Relaxed) - base,
+        allocations: COUNT.get() - c,
+        bytes: BYTES.get() - b,
+        peak: (PEAK.get() - base) as usize,
     }
 }
 
