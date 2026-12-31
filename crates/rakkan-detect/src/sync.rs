@@ -2039,7 +2039,12 @@ mod tests {
             ..Sync::default()
         };
         let (local, fit) = estimate_homography(&plane, side, side, 2, &sync);
-        assert!(local.len() >= 6, "{local:?}");
+        // Three by three windows of half the side, from edge to edge: their centres, in order.
+        let grid: Vec<(f64, f64)> = [-128.0, 0.0, 128.0]
+            .into_iter()
+            .flat_map(|y| [-128.0, 0.0, 128.0].map(|x| (x, y)))
+            .collect();
+        assert_eq!(local.iter().map(|l| l.0).collect::<Vec<_>>(), grid);
         let fit = fit.expect("a fit");
         assert!(
             near(fit.a, truth.a, 5e-3)
@@ -2065,6 +2070,7 @@ mod tests {
             d0.decide(0.0)
         );
         assert_eq!(d1.decide(0.0), crate::Decision::Detected(0xC0FFEE));
+        assert_eq!(d1.best().unwrap().map, fit.a, "the map at the centre");
         assert!(
             d1.decodable > d0.decodable,
             "the homography adds one map of hypotheses"
@@ -2328,7 +2334,8 @@ mod tests {
         let mut rng = Rng(0x5eed_0b0c);
         let (w, h) = (61, 47);
         let img: Vec<u8> = (0..w * h).map(|_| (rng.next() >> 56) as u8).collect();
-        for (degrees, scale) in [(3.0, 0.75), (-7.0, 1.0), (20.0, 1.3)] {
+        // The last case reads the last row and column of the plane.
+        for (degrees, scale) in [(3.0, 0.75), (-7.0, 1.0), (20.0, 1.3), (0.0, 0.45)] {
             let a = rotation(degrees).map(|v| v * scale);
             let homography = Homography { a, g: [0.0; 2] };
             assert_eq!(
@@ -2830,5 +2837,395 @@ mod tests {
             .expect("large enough")
             .found;
         assert_eq!(found.len(), 38);
+    }
+
+    /// [`orient`] gives back the map whichever of the eight bases `(±a, ±b)` and `(±b, ±a)` of
+    /// its lattice it is given, also for maps that scale, stretch and shear.
+    #[test]
+    fn orientation_does_not_depend_on_the_basis_it_is_given() {
+        let period = 8.0;
+        for degrees in [-38.0, -20.0, 0.0, 9.0, 38.0] {
+            for scale in [0.4, 1.0, 2.5] {
+                let r = rotation(degrees).map(|v| v * scale);
+                // `r` times [1.1, 0.1; 0, 0.95].
+                let m = [
+                    1.1 * r[0],
+                    0.1 * r[0] + 0.95 * r[1],
+                    1.1 * r[2],
+                    0.1 * r[2] + 0.95 * r[3],
+                ];
+                let (a, b) = (
+                    (period * m[0], period * m[2]),
+                    (period * m[1], period * m[3]),
+                );
+                for (u, v) in [(a, b), (b, a)] {
+                    for (su, sv) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                        let got = orient((su * u.0, su * u.1), (sv * v.0, sv * v.1), period);
+                        assert!(
+                            near(got, m, 1e-12),
+                            "{degrees}°, {scale}, {su} {sv}: {got:?} for {m:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// For these maps, [`lattice_points`] lists one of each pair `±n` of every lattice point within
+    /// the radius, against a search over many more points than it looks at.
+    #[test]
+    fn no_lattice_point_within_the_radius_is_missed() {
+        let period = 16.0;
+        for m in [
+            IDENTITY,
+            rotation(31.0),
+            [1.0, 0.5, 0.0, 0.87],
+            [0.5, 0.0, 0.0, 1.5],
+            [0.5, 0.25, 0.05, 1.5],
+        ] {
+            for radius in [20.0, 60.0, 170.0] {
+                let mut want = Vec::new();
+                for j in -80i32..=80 {
+                    for i in -80i32..=80 {
+                        let (i, j) = (f64::from(i), f64::from(j));
+                        let (x, y) = (
+                            period * (m[0] * i + m[1] * j),
+                            period * (m[2] * i + m[3] * j),
+                        );
+                        if (j > 0.0 || (j == 0.0 && i > 0.0)) && x * x + y * y <= radius * radius {
+                            want.push((i, j));
+                        }
+                    }
+                }
+                assert_eq!(lattice_points(m, period, radius), want, "{m:?}, {radius}");
+            }
+        }
+    }
+
+    /// [`solve6`] against systems built from their solution, with rows in an order that needs
+    /// the pivoting, and `None` for a matrix with two equal rows, a zero column, or a column
+    /// that is below the smallest pivot but not zero.
+    #[test]
+    fn solve6_solves_and_refuses_singular_systems() {
+        let mut rng = Rng(0x5eed_0606);
+        for case in 0..50 {
+            let x: [f64; 6] = core::array::from_fn(|_| rng.unit() * 4.0 - 2.0);
+            let mut m = [[0f64; 7]; 6];
+            for (r, row) in m.iter_mut().enumerate() {
+                for v in &mut row[..6] {
+                    *v = rng.unit() - 0.5;
+                }
+                // The large entries lie off the diagonal, which is 0.
+                row[(r + 1) % 6] += 3.0;
+                row[r] = 0.0;
+                row[6] = (0..6).map(|c| row[c] * x[c]).sum();
+            }
+            let got = solve6(m).expect("a regular matrix");
+            assert!(
+                got.iter().zip(&x).all(|(g, w)| (g - w).abs() < 1e-12),
+                "case {case}: {got:?} for {x:?}"
+            );
+            let mut equal_rows = m;
+            equal_rows[4] = equal_rows[1];
+            assert_eq!(solve6(equal_rows), None, "case {case}: two equal rows");
+        }
+        for tiny in [0.0, 1e-13] {
+            let mut no_pivot = [[0f64; 7]; 6];
+            for (r, row) in no_pivot.iter_mut().enumerate() {
+                row[r] = if r == 2 { tiny } else { 1.0 };
+            }
+            assert_eq!(solve6(no_pivot), None, "a pivot of {tiny}");
+        }
+    }
+
+    #[test]
+    fn frobenius_is_the_length_of_the_difference() {
+        let q = [1.0, -2.0, 0.5, 4.0];
+        assert_eq!(frobenius(q, q), 0.0);
+        // Differences 1, 2, −4 and 2: the root of 25.
+        assert_eq!(frobenius([2.0, 0.0, -3.5, 6.0], q), 5.0);
+        assert_eq!(frobenius(q, [2.0, 0.0, -3.5, 6.0]), 5.0);
+    }
+
+    /// Five sublattices `B N` of a lattice without symmetry, for integer `N` of determinant 2 to
+    /// 4 with entries off the diagonal, are dropped for `B`. Kept are the lattice of 1.5 `B`,
+    /// whose matrix is not an integer one, and the same basis with both vectors reversed.
+    #[test]
+    fn drop_sublattices_of_a_lattice_without_symmetry() {
+        let b = [0.6, 0.17, -0.08, 0.52];
+        let times = |n: [f64; 4]| {
+            [
+                b[0] * n[0] + b[1] * n[2],
+                b[0] * n[1] + b[1] * n[3],
+                b[2] * n[0] + b[3] * n[2],
+                b[2] * n[1] + b[3] * n[3],
+            ]
+        };
+        let kept = |a: [f64; 4]| {
+            drop_sublattices(
+                vec![
+                    Estimate { map: a, score: 0.2 },
+                    Estimate { map: b, score: 0.2 },
+                ],
+                0.75,
+            )
+            .iter()
+            .map(|e| e.map)
+            .collect::<Vec<_>>()
+        };
+        for n in [
+            [1.0, 1.0, -1.0, 1.0],
+            [2.0, 1.0, 0.0, 1.0],
+            [1.0, 0.0, 1.0, 2.0],
+            [2.0, -1.0, 1.0, 1.0],
+            [1.0, -3.0, 1.0, 1.0],
+        ] {
+            assert_eq!(kept(times(n)), vec![b], "{n:?}");
+        }
+        let scaled = times([1.5, 0.0, 0.0, 1.5]);
+        assert_eq!(kept(scaled), vec![scaled, b]);
+        let reversed = b.map(|v| -v);
+        assert_eq!(kept(reversed), vec![reversed, b]);
+    }
+
+    /// Of a plane larger than the window, [`lattices`] reads the window in the middle: the same
+    /// result as for that part cut out.
+    #[test]
+    fn a_larger_plane_is_read_in_its_middle() {
+        let (side, window) = (330usize, 256usize);
+        let plane = distorted(0xC0FFEE, 2, 6.0, 12.0, side, rotation(3.0), 77);
+        // Rows and columns left out so that the plane is not square.
+        let (w, h) = (side - 11, side - 40);
+        let plane: Vec<u8> = (0..h)
+            .flat_map(|y| plane[y * side..][..w].to_vec())
+            .collect();
+        let sync = Sync {
+            window,
+            ..Sync::default()
+        };
+        let (x0, y0) = ((w - window) / 2, (h - window) / 2);
+        let middle: Vec<u8> = (y0..y0 + window)
+            .flat_map(|y| plane[y * w + x0..][..window].to_vec())
+            .collect();
+        let found = |p: &[u8], w: usize, h: usize| lattices(p, w, h, 2, &sync).unwrap().found;
+        let whole = found(&plane, w, h);
+        assert!(!whole.is_empty());
+        assert_eq!(whole, found(&middle, window, window));
+    }
+
+    /// [`local_maxima`] on a field built by hand: each peak has a lower neighbour on one side
+    /// and lies on a background below 0. Left out are the peak's neighbour, a peak nearer than
+    /// `lo` or farther than the radius, one that is not above 0, two equal neighbours, and the
+    /// mirrored half.
+    #[test]
+    fn local_maxima_are_the_peaks_above_their_neighbours() {
+        let lag = 40i64;
+        let side = (2 * lag + 1) as usize;
+        let mut values = vec![-0.5; side * side];
+        let mut set = |x: i64, y: i64, v: f64| {
+            for (x, y) in [(x, y), (-x, -y)] {
+                values[((y + lag) * side as i64 + x + lag) as usize] = v;
+            }
+        };
+        let mut want = Vec::new();
+        let around = [
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (-1, 0),
+            (1, 0),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
+        ];
+        for (k, (i, j)) in around.into_iter().enumerate() {
+            let (x, y, v) = (-20 + 5 * k as i64, 12, 0.9 - 0.05 * k as f64);
+            set(x, y, v);
+            set(x + i, y + j, v - 0.01);
+            want.push((v, x, y));
+        }
+        set(15, 0, 0.3);
+        want.push((0.3, 15, 0));
+        set(3, 4, 0.95); // length 5, below `lo`
+        set(6, 8, 0.2); // length 10, exactly `lo`
+        want.push((0.2, 6, 8));
+        set(18, 24, 0.1); // length 30, exactly the radius
+        want.push((0.1, 18, 24));
+        set(0, 31, 0.95); // beyond the radius
+        set(-10, 20, 0.0); // a maximum that is not above 0
+        set(-4, 25, 0.7);
+        set(-3, 25, 0.7); // two equal neighbours
+        let r = Autocorrelation {
+            max_lag: lag as usize,
+            values,
+        };
+        assert_eq!(local_maxima(&r, 10.0, 30.0), want);
+    }
+
+    /// [`vote_bases`] with one lattice all of whose points are peaks and one with higher peaks at
+    /// two of three of its points: the full one comes first, whether it is the one without
+    /// symmetry or the one along the axes.
+    #[test]
+    fn vote_bases_prefers_the_full_lattice_of_two() {
+        type Basis = ((i64, i64), (i64, i64));
+        let (period, lo, radius) = (32.0, 20.0, 170.0);
+        let points_of = |(a, b): Basis, height: f64| {
+            let mut points = Vec::new();
+            for j in -12..=12 {
+                for i in -12..=12 {
+                    let (x, y) = (i * a.0 + j * b.0, i * a.1 + j * b.1);
+                    let len = ((x * x + y * y) as f64).sqrt();
+                    if (y > 0 || (y == 0 && x > 0)) && len >= lo && len <= radius {
+                        points.push((height, x, y));
+                    }
+                }
+            }
+            points
+        };
+        let map = |(a, b): Basis| [a.0, b.0, a.1, b.1].map(|v| v as f64 / period);
+        let half = |(x, y): (i64, i64)| if y >= 0 { (x, y) } else { (-x, -y) };
+        let slanted: Basis = ((35, -6), (9, 28));
+        let straight: Basis = ((30, 0), (0, 27));
+        for (full, partial) in [(slanted, straight), (straight, slanted)] {
+            let vectors: Vec<(f64, i64, i64)> = [partial.0, partial.1, full.0, full.1]
+                .into_iter()
+                .map(|p| (0.5, half(p).0, half(p).1))
+                .collect();
+            let mut points: Vec<_> = points_of(partial, 0.9)
+                .into_iter()
+                .enumerate()
+                .filter(|(k, _)| k % 3 != 0)
+                .map(|(_, p)| p)
+                .collect();
+            points.extend(points_of(full, 0.05));
+            let voted = vote_bases(&vectors, &points, period, lo, radius);
+            assert!(near(voted[0], map(full), 1e-12), "{full:?}: {voted:?}");
+            assert!(
+                voted[1..].iter().any(|m| near(*m, map(partial), 1e-12)),
+                "{full:?}: {voted:?}"
+            );
+        }
+    }
+
+    /// Of the four orientations of a basis, [`orient`] takes the one whose matrix has the
+    /// largest trace: they differ by quarter turns, so `‖M / √det M − I‖` depends on the trace
+    /// alone. On random bases, whose angle is often near the limit of 45°.
+    #[test]
+    fn orientation_has_the_largest_trace() {
+        let mut rng = Rng(0x5eed_0717);
+        let mut tried = 0;
+        while tried < 2000 {
+            let mut entry = || rng.unit() * 3.0 - 1.5;
+            let m = [entry(), entry(), entry(), entry()];
+            if det(m) < 0.1 {
+                continue;
+            }
+            tried += 1;
+            let turn = |m: [f64; 4]| [m[1], -m[0], m[3], -m[2]];
+            let turns = [m, turn(m), turn(turn(m)), turn(turn(turn(m)))];
+            let want = turns
+                .into_iter()
+                .max_by(|p, q| (p[0] + p[3]).total_cmp(&(q[0] + q[3])))
+                .unwrap();
+            // Period 1: the vectors are the columns.
+            let got = orient((m[0], m[2]), (m[1], m[3]), 1.0);
+            assert_eq!(got, want, "{m:?}");
+        }
+    }
+
+    /// Scales near both ends of the range are found, also on a small plane. At the lower end the
+    /// map need not be the first estimate: every second point of the lattice makes a lattice
+    /// within the range, √2 times as large, that scores about the same, and the detection tries
+    /// both.
+    #[test]
+    fn estimate_recovers_scales_near_both_ends_of_the_range() {
+        let sync = Sync::default();
+        for (scale, side, places) in [
+            (sync.min_scale * 1.03, 256, 2),
+            (sync.max_scale * 0.97, 256, 1),
+            (sync.max_scale * 0.97, 112, 1),
+        ] {
+            let m = rotation(4.0).map(|v| v * scale);
+            let plane = distorted(0xC0FFEE, 2, 20.0, 4.0, side, m, 60);
+            let e = estimate(&plane, side, side, 2, &sync);
+            assert!(
+                e.iter().take(places).any(|e| near(e.map, m, 1e-2)),
+                "{scale}, {side}: {e:?}"
+            );
+        }
+    }
+
+    /// No homography is given if none fits the windows: the halves of the plane are turned by
+    /// different angles, so that every window has a map but the maps do not agree.
+    #[test]
+    fn windows_that_disagree_give_no_homography() {
+        let side = 512;
+        let half = |degrees: f64| distorted(0xC0FFEE, 2, 6.0, 12.0, side, rotation(degrees), 5);
+        let (left, right) = (half(3.0), half(-3.0));
+        let plane: Vec<u8> = (0..side * side)
+            .map(|i| {
+                if i % side < side / 2 {
+                    left[i]
+                } else {
+                    right[i]
+                }
+            })
+            .collect();
+        let sync = Sync {
+            windows: 3,
+            ..Sync::default()
+        };
+        let (local, fit) = estimate_homography(&plane, side, side, 2, &sync);
+        assert_eq!(local.len(), 9, "{local:?}");
+        // The windows that lie in one half find its map.
+        for (x, degrees) in [(-128.0, 3.0), (128.0, -3.0)] {
+            let mut maps = local.iter().filter(|l| l.0 .0 == x).map(|l| l.1).peekable();
+            assert!(maps.peek().is_some(), "{local:?}");
+            assert!(maps.all(|m| near(m, rotation(degrees), 5e-3)), "{local:?}");
+        }
+        assert_eq!(fit, None, "{local:?}");
+    }
+
+    /// The output of [`warp_homography`] is as large as it can be: its four corners lie inside
+    /// the plane, and those of the same rectangle grown by 2 % do not, whichever corner the
+    /// projective terms push out first.
+    #[test]
+    fn a_homography_reads_the_largest_rectangle_inside_the_plane() {
+        let (w, h) = (600usize, 400usize);
+        let plane = vec![128u8; w * h];
+        for g in [(4e-4, 3e-4), (4e-4, -3e-4), (-4e-4, 3e-4), (-4e-4, -3e-4)] {
+            let homography = Homography {
+                a: rotation(4.0),
+                g: [g.0, g.1],
+            };
+            let (out, ow, oh) = warp_homography(&plane, w, h, &homography).unwrap();
+            assert_eq!(out.len(), ow * oh);
+            let inside = |grow: f64| {
+                [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].map(|(sx, sy)| {
+                    let corner = (sx * grow * ow as f64 / 2.0, sy * grow * oh as f64 / 2.0);
+                    let (x, y) = homography.apply(corner).unwrap();
+                    x.abs() <= w as f64 / 2.0 && y.abs() <= h as f64 / 2.0
+                })
+            };
+            assert_eq!(inside(1.0), [true; 4], "{g:?}: {ow} × {oh}");
+            assert_ne!(inside(1.02), [true; 4], "{g:?}: {ow} × {oh}");
+        }
+    }
+
+    /// An output side of 2 pixels is the smallest that [`warp_homography`] gives.
+    #[test]
+    fn a_homography_with_less_than_two_pixels_is_refused() {
+        // Half the size, rounded down: 41 pixels give 20, 5 give 2 and 3 give 1.
+        let halved = Homography {
+            a: [2.0, 0.0, 0.0, 2.0],
+            g: [0.0; 2],
+        };
+        let size = |w: usize, h: usize| {
+            warp_homography(&vec![0; w * h], w, h, &halved).map(|(_, ow, oh)| (ow, oh))
+        };
+        assert_eq!(size(41, 5), Some((20, 2)));
+        assert_eq!(size(5, 41), Some((2, 20)));
+        assert_eq!(size(41, 3), None);
+        assert_eq!(size(3, 41), None);
     }
 }
