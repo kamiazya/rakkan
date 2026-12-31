@@ -3228,4 +3228,195 @@ mod tests {
         assert_eq!(size(41, 3), None);
         assert_eq!(size(3, 41), None);
     }
+
+    /// The lags reach one and a half tile periods at the largest scale, `1.5 · 1.25 · 16 + 2 =
+    /// 32` pixels for chip size 2, also on a plane of which that is more than a third. A plane
+    /// that is not at least three pixels larger is refused, whichever side is short.
+    #[test]
+    fn a_plane_too_small_for_the_lags_is_refused() {
+        let plane = distorted(0xC0FFEE, 2, 6.0, 2.0, 200, rotation(0.0), 3);
+        let sync = Sync::default();
+        for (short, accepted) in [(34, false), (35, true)] {
+            for (w, h) in [(short, 200), (200, short)] {
+                let part: Vec<u8> = (0..h)
+                    .flat_map(|y| plane[y * 200..][..w].iter().copied())
+                    .collect();
+                assert_eq!(
+                    lattices(&part, w, h, 2, &sync).is_some(),
+                    accepted,
+                    "{w}x{h}"
+                );
+            }
+        }
+    }
+
+    /// The voted lattices come by their share of votes, then by their votes. Both are counted
+    /// again here for random lattices, many of them slanted or elongated: the lattice points in
+    /// whole numbers and over a range far beyond the radius, and the votes by the distance to
+    /// every lattice point.
+    #[test]
+    fn voted_lattices_are_ordered_by_their_share_of_votes() {
+        let (period, lo, radius) = (32.0, 20.0, 168.0);
+        let mut rng = Rng(0x5eed_123a);
+        let (mut compared, mut ties) = (0, 0);
+        for case in 0..100 {
+            let vectors: Vec<(f64, i64, i64)> = (0..4)
+                .map(|_| {
+                    let (length, angle) = (15.0 + 50.0 * rng.unit(), 3.1 * rng.unit());
+                    let (s, c) = angle.sin_cos();
+                    (
+                        0.5,
+                        (length * c).round() as i64,
+                        (length * s).round() as i64,
+                    )
+                })
+                .collect();
+            // A random part of the points of two lattices, up to a pixel off.
+            let mut points = Vec::new();
+            for (a, b) in [(vectors[0], vectors[1]), (vectors[2], vectors[3])] {
+                let part = 0.3 + 0.7 * rng.unit();
+                for j in -12..=12 {
+                    for i in -12..=12 {
+                        let mut off = || (3.0 * rng.unit()).floor() as i64 - 1;
+                        let x = i * a.1 + j * b.1 + off();
+                        let y = i * a.2 + j * b.2 + off();
+                        let len = (x as f64).hypot(y as f64);
+                        if y > 0 && (lo..=radius).contains(&len) && rng.unit() < part {
+                            points.push((0.1, x, y));
+                        }
+                    }
+                }
+            }
+            let ranks: Vec<(f64, usize)> = vote_bases(&vectors, &points, period, lo, radius)
+                .into_iter()
+                .map(|m| {
+                    let [ax, bx, ay, by] = m.map(|v| (v * period).round() as i64);
+                    let lattice: Vec<(i64, i64, i64)> = (-40i64..=40)
+                        .flat_map(|j| (-40i64..=40).map(move |i| (i, j)))
+                        .filter(|&n| n != (0, 0))
+                        .map(|(i, j)| (i * ax + j * bx, i * ay + j * by, i.abs().max(j.abs())))
+                        .collect();
+                    let half = lattice
+                        .iter()
+                        .map(|&(x, y, _)| x * x + y * y)
+                        .filter(|&d| (400..=28224).contains(&d))
+                        .count()
+                        / 2;
+                    let votes = points
+                        .iter()
+                        .filter(|p| {
+                            lattice.iter().any(|&(x, y, n)| {
+                                let (dx, dy) = ((p.1 - x) as f64, (p.2 - y) as f64);
+                                dx.hypot(dy) <= 1.0 + n as f64 / 4.0
+                            })
+                        })
+                        .count();
+                    (votes as f64 / half as f64, votes)
+                })
+                .collect();
+            for pair in ranks.windows(2) {
+                assert!(pair[0] >= pair[1], "case {case}: {ranks:?}");
+                compared += 1;
+                ties += usize::from(pair[0].0 == pair[1].0 && pair[0].1 != pair[1].1);
+            }
+        }
+        assert!(compared >= 100, "{compared} pairs compared");
+        assert!(ties > 0, "no equal shares of different votes");
+    }
+
+    /// The windows of the homography are as large as the image asks for, not limited by
+    /// [`Sync::window`], which limits the reference alone.
+    #[test]
+    fn the_windows_of_a_homography_may_exceed_the_window_of_the_reference() {
+        let truth = Homography {
+            a: [1.0, 0.0, 0.0, 1.0],
+            g: [0.0, 2.5e-4],
+        };
+        let side = 512;
+        let plane = distorted_h(0xC0FFEE, 2, 6.0, 12.0, side, truth, 9);
+        let with_window = |window: usize| {
+            let sync = Sync {
+                windows: 3,
+                window,
+                ..Sync::default()
+            };
+            estimate_homography(&plane, side, side, 2, &sync)
+        };
+        // The windows have a side of 256 pixels: a limit of 200 is below it, one of 256 is not.
+        let (local, fit) = with_window(200);
+        assert!(fit.is_some());
+        assert_eq!(local, with_window(256).0);
+    }
+
+    /// A homography is fitted to three local maps, which give twelve equations for its six
+    /// parameters, and not to two. The score floor sets how many windows count.
+    #[test]
+    fn a_homography_needs_three_windows() {
+        let truth = Homography {
+            a: [1.0, 0.0, 0.0, 1.0],
+            g: [0.0, 1e-4],
+        };
+        let side = 512;
+        let plane = distorted_h(0xC0FFEE, 2, 6.0, 12.0, side, truth, 9);
+        let with_floor = |min_score: f64| {
+            let sync = Sync {
+                windows: 2,
+                min_score,
+                ..Sync::default()
+            };
+            estimate_homography(&plane, side, side, 2, &sync)
+        };
+        let (all, fit) = with_floor(0.0);
+        assert_eq!(all.len(), 4, "{all:?}");
+        assert!(fit.is_some(), "{all:?}");
+        let mut scores: Vec<f64> = all.iter().map(|l| l.2).collect();
+        scores.sort_by(|a, b| b.total_cmp(a));
+        let (local, fit) = with_floor(scores[2]);
+        assert_eq!(local.len(), 3, "{local:?}");
+        let fit = fit.expect("three windows are enough");
+        assert!(near(fit.a, truth.a, 1e-2), "{fit:?}");
+        let (local, fit) = with_floor(scores[1]);
+        assert_eq!(local.len(), 2, "{local:?}");
+        assert_eq!(fit, None);
+    }
+
+    /// Where the range of section 15 yields no map, the reference and the windows of the
+    /// homography search the full range. The tile has 0.6 of its size under a keystone, and the
+    /// largest scale is set below the range of section 15 to leave that range empty: with the
+    /// usual one, it mostly yields a sublattice of the tile, √2 times or twice as large.
+    #[test]
+    fn a_homography_below_the_narrow_range_is_found() {
+        let truth = Homography {
+            a: [0.6, 0.0, 0.0, 0.6],
+            g: [0.0, 1e-4],
+        };
+        let side = 512;
+        let wide = Sync {
+            whiten: Some(WHITEN),
+            min_score: MIN_SCORE,
+            windows: 3,
+            min_scale: WIDE_MIN_SCALE,
+            max_scale: 0.79,
+            dense: true,
+            ..Sync::default()
+        };
+        let narrow = Sync {
+            min_scale: CORE_MIN_SCALE,
+            dense: false,
+            ..wide
+        };
+        for seed in [9, 10] {
+            let plane = distorted_h(0xC0FFEE, 4, 10.0, 4.0, side, truth, seed);
+            assert_eq!(
+                estimate_homography(&plane, side, side, 4, &narrow),
+                (Vec::new(), None),
+                "the narrow range must yield nothing here"
+            );
+            let (local, fit) = estimate_homography(&plane, side, side, 4, &wide);
+            let fit = fit.unwrap_or_else(|| panic!("{seed}: {local:?}"));
+            assert!(near(fit.a, truth.a, 5e-3), "{seed}: {fit:?}");
+            assert!((fit.g[0] - truth.g[0]).abs() < 3e-5, "{seed}: {fit:?}");
+            assert!((fit.g[1] - truth.g[1]).abs() < 3e-5, "{seed}: {fit:?}");
+        }
+    }
 }
