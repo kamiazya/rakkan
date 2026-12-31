@@ -1,7 +1,7 @@
 // Runs the embedding shader `shaders/embed.wesl` with wgpu on the Vulkan backend and
 // compares every byte of its output with `rakkan_embed::internals::embed_coded` (the CPU reference) on
-// the same image, ID, seed, amplitude, chip size, channel and packet code, in four sets
-// (and, in a fifth, the values of the generated CRC):
+// the same image, ID, seed, amplitude, chip size, channel and packet code, in five sets
+// (and, in a sixth, the values of the generated CRC):
 //
 // 1. the default packet code, that of the default level `rakkan_format::Level::default()`
 //    (level L, the parity code), over the uniform image set;
@@ -11,13 +11,15 @@
 // 3. the masked embedding, `shaders/embed_masked.wesl` against `rakkan_embed::internals::embed_masked`;
 // 4. the plain packet code (code 0, spec sections 3 to 6) over the uniform image
 //    set, against `rakkan_embed::embed_with`;
-// 5. no image: the generated CRC itself, `shaders/crc_values.wesl`, value by value against a
+// 5. every amplitude on every byte value: `every_byte_cases`, whose images hold every byte
+//    value, with both signs, in each of the four bytes of a word;
+// 6. no image: the generated CRC itself, `shaders/crc_values.wesl`, value by value against a
 //    CRC written here from its definition (`crc_reference`) and against the generated Rust
 //    function, on the inputs of `crc_inputs`, among them the test vectors that Lean printed,
 //    whose expected values are compared too. A finite test, not a proof for every input.
 //
 // For `embed.wesl`, the host computes the two pattern words with
-// `rakkan_format::internals::pattern_words`, the same function `embed_coded` calls. So sets 1, 2 and 4
+// `rakkan_format::internals::pattern_words`, the same function `embed_coded` calls. So sets 1, 2, 4 and 5
 // compare the generated word function `tile_pattern_masked_word` in WESL, with this
 // program's packing of the image into words, against the generated pixel function
 // `tile_pattern_masked_pixel` in Rust with the loop of `embed_coded`; they do not check the
@@ -29,12 +31,12 @@
 // SHADER_DIR (default: shaders/ of this crate) holds `embed.wesl`, `embed_masked.wesl` and
 // `crc_values.wesl`.
 // Each is linked with the wesl compiler through `rakkan_kernels::shaders::PACKAGE`, and the
-// linked WGSL is passed to wgpu. The image sets are fixed and built here (see `cases` and
-// `masked_cases`).
+// linked WGSL is passed to wgpu. The image sets are fixed and built here (see `cases`,
+// `masked_cases` and `every_byte_cases`).
 //
 // Prints the adapter, the number of cases and bytes, the number of bytes the CPU changed,
 // the number of mismatched bytes, and FNV-1a 64 hashes of all inputs and outputs, for each
-// of the four image comparisons, and the number of inputs and of mismatched values of the CRC.
+// of the five image comparisons, and the number of inputs and of mismatched values of the CRC.
 // Exit code 0 if every byte and value matched, 1 if one did not, 2 on a usage or setup error.
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -271,6 +273,43 @@ fn masked_cases() -> Vec<Case> {
                 ),
             },
         )
+        .collect()
+}
+
+/// For each amplitude from 0 to 255, one 128 × 128 image in which every pixel of the 8 × 8
+/// tile `v` has the value `v`. With 3 bytes per pixel that all move and a chip size of 1,
+/// each value is moved up and down in each of the four bytes of a word, which is checked.
+fn every_byte_cases() -> Vec<Case> {
+    const SIZE: usize = 128;
+    let (seed, id, code) = (0xd597_6a94, 42, Level::default().code());
+    let value = |pixel: usize| (pixel / SIZE / 8 * (SIZE / 8) + pixel % SIZE / 8) as u8;
+    let key = Key::from_seed(NonZeroU32::new(seed).expect("the seed is nonzero"));
+    let (g0, g1) = pattern_words(&key, id, code);
+    let pattern = (g0 as u64) << 32 | g1 as u64;
+    let mut seen = [false; 256 * 2 * 4];
+    for b in 0..SIZE * SIZE * 3 {
+        let pixel = b / 3;
+        let k = pixel % SIZE % 8 + 8 * (pixel / SIZE % 8);
+        let up = pattern >> (63 - k) & 1;
+        seen[(value(pixel) as usize * 2 + up as usize) * 4 + b % 4] = true;
+    }
+    assert!(seen.iter().all(|&s| s), "a value, sign or byte is missing");
+    (0..=255)
+        .map(|amplitude| Case {
+            seed,
+            id,
+            amplitude,
+            masking: None,
+            code,
+            default_api: false,
+            chip: 1,
+            channel: Channel::Luma,
+            width: SIZE,
+            height: SIZE,
+            channels: 3,
+            content: "every value",
+            pixels: (0..SIZE * SIZE).flat_map(|p| [value(p); 3]).collect(),
+        })
         .collect()
 }
 
@@ -778,6 +817,15 @@ fn main() {
     } else {
         println!("all GPU output bytes equal rakkan_embed::embed_with (the plain packet)");
     }
+    println!("every amplitude on every byte value (embed.wesl, the default packet code):");
+    let every_byte = compare(&device, &queue, &uniform, &every_byte_cases());
+    if every_byte > 0 {
+        println!("FAILED: some GPU output bytes differ from rakkan_embed::internals::embed_coded at some amplitude");
+    } else {
+        println!(
+            "all GPU output bytes equal rakkan_embed::internals::embed_coded at every amplitude"
+        );
+    }
     println!("CRC values (crc_values.wesl), against a reference written from the definition:");
     let crc = compare_crc(
         &device,
@@ -794,6 +842,7 @@ fn main() {
         || default_cases.is_empty()
         || masked > 0
         || plain > 0
+        || every_byte > 0
         || crc > 0
     {
         exit(1);

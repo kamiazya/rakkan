@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Runs the embedding shaders (uniform with the default packet code of level L, the default
-# level against rakkan_embed::embed, masked, and uniform with the plain packet code) on
+# level against rakkan_embed::embed, masked, uniform with the plain packet code, and
+# every amplitude on every byte value) on
 # Mesa lavapipe (the llvmpipe Vulkan driver, which runs on the CPU) and compares them byte
 # for byte with the CPU reference, and the generated CRC value by value with a reference
 # written from its definition;
-# then runs seven negative controls, each a copy of the shaders with one place broken, which
+# then runs eight negative controls, each a copy of the shaders with one place broken, which
 # must fail. The parity of the packet code is computed on the host (rakkan_format), not in
 # a shader, so no control breaks it here; its tests are in rakkan-format.
 #
@@ -66,6 +67,9 @@ mutant pattern embed.wesl 's/params.g0, params.g1, w,/params.g1, params.g0, w,/'
 mutant mask embed.wesl 's/params.mask, params.width/0xFFFFFFFFu, params.width/' '0xFFFFFFFFu, params.width'
 # The word index passed to the generated function is one too large.
 mutant index embed.wesl 's/params.g1, w, params.channels/params.g1, w + 1u, params.channels/' 'params.g1, w + 1u, params.channels'
+# The amplitude is wrong for one value only, 200.
+mutant amplitude-one-value embed.wesl 's/params.chip, params.amplitude,/params.chip, params.amplitude ^ u32(params.amplitude == 200u),/' \
+  '^ u32(params.amplitude == 200u)'
 # The masked window shrinks from 7 x 7 to 5 x 5 (the divisor stays 49).
 mutant window embed_masked.wesl 's/const RADIUS: i32 = 3;/const RADIUS: i32 = 2;/' 'const RADIUS: i32 = 2;'
 # The amplitude rule excludes the boundary 256 k^2 knee = rhs.
@@ -75,6 +79,6 @@ mutant boundary embed_masked.wesl 's/if 256u \* n \* n \* params.knee > rhs {/if
 mutant masked-crc embed_masked.wesl 's/params\.id) & 0xFFFFu;/params.id) \& 0xFFFFu; crc ^= 1u;/; s/let crc = /var crc = /' 'crc ^= 1u;'
 # The CRC is wrong for one ID only, 0xFFFFFFFF.
 mutant crc-one-id crc_values.wesl 's/rows\[i\]\.y);/rows[i].y) ^ u32(rows[i].y == 0xFFFFFFFFu);/' '^ u32(rows[i].y == 0xFFFFFFFFu);'
-echo "negative controls: all seven broken shaders were detected"
+echo "negative controls: all eight broken shaders were detected"
 # The last lines above are the output of a negative control, so restate the result.
-echo "result: the default (level L, parity code), default-level, masked and plain-packet embeddings match the CPU reference, and the CRC values match theirs; all seven negative controls failed as required"
+echo "result: the default (level L, parity code), default-level, masked and plain-packet embeddings match the CPU reference, every amplitude does on every byte value, and the CRC values match theirs; all eight negative controls failed as required"
