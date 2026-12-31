@@ -15,6 +15,7 @@ use rakkan_format::{Code, Key, Level, TILE};
 /// Re-exported from `rakkan-format`.
 pub use rakkan_format::blue_plane;
 
+mod rows;
 mod sync;
 
 mod level;
@@ -111,6 +112,56 @@ impl Detection {
         self.fair_coin_passes += other.fair_coin_passes;
     }
 
+    /// Counts the decodable phase `(dx, dy)`, and keeps it if its packet passes: without a
+    /// decoder, the check of section 6; with one, the check after [`Decoder::decode`].
+    fn check(
+        &mut self,
+        decoder: Option<&Decoder>,
+        (dx, dy): (usize, usize),
+        &(bits, z_min, ref zs): &Read,
+    ) {
+        self.decodable += 1;
+        let code = decoder.map_or(Code::Plain, Decoder::code);
+        self.syndrome_weights[syndrome(bits, code).count_ones() as usize] += 1;
+        self.fair_coin_passes += decoder.map_or(1, Decoder::syndromes) as f64 / 4_294_967_296.0;
+        if let Some(decoder) = decoder {
+            // The head bits (magic or parity) are those of the packet of the read ID.
+            if decoder.syndrome(bits) >> 16 == 0 {
+                self.magic_only += 1;
+            }
+            if let Some((codeword, flipped)) = decoder.decode(bits, zs) {
+                let z_min = z_min_unflipped(zs, flipped);
+                let id = (codeword >> 16) as u32;
+                self.passing.push(Passing {
+                    dx,
+                    dy,
+                    id,
+                    z_min,
+                    scale: 1.0,
+                    corrected: flipped.count_ones(),
+                    map: IDENTITY,
+                });
+            }
+            return;
+        }
+        if (bits >> 48) as u16 != MAGIC {
+            return;
+        }
+        self.magic_only += 1;
+        let id = (bits >> 16) as u32;
+        if bits as u16 == payload_crc(MAGIC, id) {
+            self.passing.push(Passing {
+                dx,
+                dy,
+                id,
+                z_min,
+                scale: 1.0,
+                corrected: 0,
+                map: IDENTITY,
+            });
+        }
+    }
+
     /// The smallest syndrome weight among the decodable hypotheses; `None` if there is none.
     fn min_syndrome_weight(&self) -> Option<u32> {
         self.syndrome_weights
@@ -202,57 +253,89 @@ fn decode_phase<T: Copy + Into<f64>>(
     dx: usize,
     dy: usize,
     chip: usize,
-) -> Option<(u64, f64, [f64; 64])> {
+) -> Option<Read> {
     let nx = width.saturating_sub(dx) / TILE;
     let ny = height.saturating_sub(dy) / TILE;
     let n = nx * ny;
     if n < 2 {
         return None;
     }
-    let block = (chip * chip) as f64;
-    let mut sum = [0f64; 64];
-    let mut sum_sq = [0f64; 64];
-    let mut tile = [0f64; 64];
+    let mut residuals = Residuals::ZERO;
     for ty in 0..ny {
         for tx in 0..nx {
             let (x0, y0) = (dx + tx * TILE, dy + ty * TILE);
-            let mut total = 0f64;
-            for v in 0..TILE {
-                let row = (y0 + v) * width + x0;
-                for u in 0..TILE {
-                    let b: f64 = sums[row + u].into();
-                    tile[u + TILE * v] = b / block;
-                    total += b;
-                }
-            }
-            let mean = total / (64.0 * block);
-            for k in 0..64 {
-                let r = tile[k] - mean;
-                sum[k] += r;
-                sum_sq[k] += r * r;
-            }
+            residuals.add_tile(chip, |v| &sums[(y0 + v) * width + x0..][..TILE]);
         }
     }
-    let nf = n as f64;
-    let mut bits = 0u64;
-    let mut z_min = f64::INFINITY;
-    let mut zs = [0f64; 64];
-    for k in 0..64 {
-        let mean = sum[k] / nf;
-        let var = ((sum_sq[k] - sum[k] * mean) / (nf - 1.0)).max(0.0);
-        let sigma = var.sqrt() / nf.sqrt();
-        let c = if key_chip(key, k) == 0 { mean } else { -mean };
-        if sigma == 0.0 || c == 0.0 {
-            return None;
+    residuals.decode(key, n)
+}
+
+/// What a hypothesis read: the bits, `Z_min` and the 64 `z_k`.
+type Read = (u64, f64, [f64; 64]);
+
+/// The sums over the tiles of one phase hypothesis, of the residual of each chip and of its
+/// square. The order in which the tiles are added decides how the sums are rounded, so every
+/// search adds them in rows from the top, each from the left.
+#[derive(Clone)]
+struct Residuals {
+    sum: [f64; 64],
+    sum_sq: [f64; 64],
+}
+
+impl Residuals {
+    const ZERO: Residuals = Residuals {
+        sum: [0.0; 64],
+        sum_sq: [0.0; 64],
+    };
+
+    /// Adds the tile whose chip row `v` has the block sums `row(v)`.
+    fn add_tile<'a, T: Copy + Into<f64> + 'a>(
+        &mut self,
+        chip: usize,
+        row: impl Fn(usize) -> &'a [T],
+    ) {
+        let block = (chip * chip) as f64;
+        let mut tile = [0f64; 64];
+        let mut total = 0f64;
+        for v in 0..TILE {
+            let row = row(v);
+            for u in 0..TILE {
+                let b: f64 = row[u].into();
+                tile[u + TILE * v] = b / block;
+                total += b;
+            }
         }
-        let z = c / sigma;
-        zs[k] = z;
-        if z < 0.0 {
-            bits |= 1 << (63 - k);
+        let mean = total / (64.0 * block);
+        for k in 0..64 {
+            let r = tile[k] - mean;
+            self.sum[k] += r;
+            self.sum_sq[k] += r * r;
         }
-        z_min = z_min.min(z.abs());
     }
-    Some((bits, z_min, zs))
+
+    /// The bits and their `z_k` from the sums over `n` tiles, or `None` if they are undecodable.
+    fn decode(&self, key: &Key, n: usize) -> Option<Read> {
+        let nf = n as f64;
+        let mut bits = 0u64;
+        let mut z_min = f64::INFINITY;
+        let mut zs = [0f64; 64];
+        for k in 0..64 {
+            let mean = self.sum[k] / nf;
+            let var = ((self.sum_sq[k] - self.sum[k] * mean) / (nf - 1.0)).max(0.0);
+            let sigma = var.sqrt() / nf.sqrt();
+            let c = if key_chip(key, k) == 0 { mean } else { -mean };
+            if sigma == 0.0 || c == 0.0 {
+                return None;
+            }
+            let z = c / sigma;
+            zs[k] = z;
+            if z < 0.0 {
+                bits |= 1 << (63 - k);
+            }
+            z_min = z_min.min(z.abs());
+        }
+        Some((bits, z_min, zs))
+    }
 }
 
 /// Detection at the default robustness level, [`Level::default`] (level `L`,
@@ -301,17 +384,33 @@ fn detect_values<T: Copy + Into<f64>>(
     chip: usize,
     decoder: Option<&Decoder>,
 ) -> Detection {
+    let mut d = Detection::empty();
+    each_phase(key, plane, width, height, chip, |at, read| {
+        d.check(decoder, at, &read)
+    });
+    d
+}
+
+/// Gives `each` every decodable phase `(dx, dy)` of a plane and what it read, in the order of
+/// the search.
+fn each_phase<T: Copy + Into<f64>>(
+    key: &Key,
+    plane: &[T],
+    width: usize,
+    height: usize,
+    chip: usize,
+    mut each: impl FnMut((usize, usize), Read),
+) {
     assert!(chip >= 1, "the chip size must be at least 1");
     assert_eq!(
         Some(plane.len()),
         width.checked_mul(height),
         "buffer size does not match the image"
     );
-    let mut d = Detection::empty();
     if chip == 1 {
         // The plane is its own grid of block sums.
-        search_tile_phases(key, plane, width, height, 1, (0, 0), decoder, &mut d);
-        return d;
+        each_tile_phase(key, plane, width, height, 1, (0, 0), &mut each);
+        return;
     }
     // Reserved for the first, largest grid: growing by doubling would hold up to three times
     // the size of the sums while it copies them.
@@ -334,70 +433,25 @@ fn detect_values<T: Copy + Into<f64>>(
                     sums.push(s);
                 }
             }
-            search_tile_phases(key, &sums, gw, gh, chip, (qx, qy), decoder, &mut d);
+            each_tile_phase(key, &sums, gw, gh, chip, (qx, qy), &mut each);
         }
     }
-    d
 }
 
-/// The 64 tile phases on one grid of chip-block sums, appended to `d`. Without a decoder,
-/// the check of section 6; with one, the check after [`Decoder::decode`].
-#[allow(clippy::too_many_arguments)]
-fn search_tile_phases<T: Copy + Into<f64>>(
+/// [`each_phase`] for the 64 tile phases on one grid of chip-block sums.
+fn each_tile_phase<T: Copy + Into<f64>>(
     key: &Key,
     sums: &[T],
     gw: usize,
     gh: usize,
     chip: usize,
     (qx, qy): (usize, usize),
-    decoder: Option<&Decoder>,
-    d: &mut Detection,
+    mut each: impl FnMut((usize, usize), Read),
 ) {
     for py in 0..TILE {
         for px in 0..TILE {
-            let Some((bits, z_min, zs)) = decode_phase(key, sums, gw, gh, px, py, chip) else {
-                continue;
-            };
-            let (dx, dy) = (qx + chip * px, qy + chip * py);
-            d.decodable += 1;
-            let code = decoder.map_or(Code::Plain, Decoder::code);
-            d.syndrome_weights[syndrome(bits, code).count_ones() as usize] += 1;
-            d.fair_coin_passes += decoder.map_or(1, Decoder::syndromes) as f64 / 4_294_967_296.0;
-            if let Some(decoder) = decoder {
-                // The head bits (magic or parity) are those of the packet of the read ID.
-                if decoder.syndrome(bits) >> 16 == 0 {
-                    d.magic_only += 1;
-                }
-                if let Some((codeword, flipped)) = decoder.decode(bits, &zs) {
-                    let z_min = z_min_unflipped(&zs, flipped);
-                    let id = (codeword >> 16) as u32;
-                    d.passing.push(Passing {
-                        dx,
-                        dy,
-                        id,
-                        z_min,
-                        scale: 1.0,
-                        corrected: flipped.count_ones(),
-                        map: IDENTITY,
-                    });
-                }
-                continue;
-            }
-            if (bits >> 48) as u16 != MAGIC {
-                continue;
-            }
-            d.magic_only += 1;
-            let id = (bits >> 16) as u32;
-            if bits as u16 == payload_crc(MAGIC, id) {
-                d.passing.push(Passing {
-                    dx,
-                    dy,
-                    id,
-                    z_min,
-                    scale: 1.0,
-                    corrected: 0,
-                    map: IDENTITY,
-                });
+            if let Some(read) = decode_phase(key, sums, gw, gh, px, py, chip) {
+                each((qx + chip * px, qy + chip * py), read);
             }
         }
     }
