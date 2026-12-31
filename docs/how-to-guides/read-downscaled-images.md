@@ -60,7 +60,7 @@ let found = LevelDetector::new(Level::H).detect(&key, &small, w, h, channels);
 assert_eq!(found.decide(0.0), Decision::Detected(42));
 ```
 
-`H` is the most visible level (about 36 dB PSNR). Below about 45 % of the original size it does not read.
+`H` is the most visible level. Below about 45 % of the original size it does not read.
 
 ## Images already marked at `M`: search the scale
 
