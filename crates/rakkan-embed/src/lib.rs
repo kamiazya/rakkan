@@ -46,6 +46,11 @@ pub mod internals;
 ///
 /// The plain packet at a given amplitude, without the parity code, is [`embed_with`] with
 /// [`Pattern::default`].
+///
+/// # Panics
+///
+/// If `channels < 3`, if `pixels` does not hold `width * height * channels` bytes, or if the
+/// image is not empty and `width` or `height` is `2³²` or more.
 pub fn embed(key: &Key, id: u32, pixels: &mut [u8], width: usize, height: usize, channels: usize) {
     embed_level(key, id, Level::default(), pixels, width, height, channels)
 }
@@ -84,8 +89,9 @@ pub fn embed_with(
 /// (`docs/reference/specification.md`, section 16). `pixels`, and what to check afterwards, are
 /// as in [`embed`].
 ///
-/// Panics if `channels < 3`, if `pixels` does not hold `width * height * channels` bytes, or
-/// if the image is not empty and `width` or `height` is `2³²` or more.
+/// # Panics
+///
+/// For the same arguments as [`embed`].
 pub fn embed_level(
     key: &Key,
     id: u32,

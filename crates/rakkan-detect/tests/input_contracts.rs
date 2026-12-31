@@ -12,7 +12,7 @@ use rakkan_detect::internals::{
     autocorrelation, detect_level_with_maps, detect_scaled, fft, lattices, passing, prefilter,
     warp, warp_homography, Autocorrelation, Homography, Prefilter, Sync,
 };
-use rakkan_detect::{detect, detect_any_level, Decision, Detection, LevelDetector};
+use rakkan_detect::{detect, detect_any_level, scale_grid, Decision, Detection, LevelDetector};
 use rakkan_format::{Key, Level};
 
 /// The message of the panic of `f`; fails if `f` returns.
@@ -123,6 +123,23 @@ fn currently_the_scale_search_on_an_empty_image() {
     assert!(
         panic_message(|| det.detect(&key, &[], 0, 5, 3)).contains("the image must not be empty")
     );
+}
+
+/// A list that would never end is a panic, not a loop that fills the memory: a step that
+/// leaves 1 unchanged, and a minimum so small that the last factors round to themselves. On
+/// both sides of the first case and at the smallest minimum, a step that does move works.
+#[test]
+fn a_scale_grid_that_cannot_reach_the_minimum_is_a_panic() {
+    let tiny = 2f64.powi(-54);
+    for (step, min) in [(tiny, 0.5), (f64::MIN_POSITIVE, 0.5), (0.01, 5e-324)] {
+        let message = panic_message(|| scale_grid(step, min));
+        assert!(message.contains("too small"), "{step:e} {min:e}: {message}");
+    }
+    // The next larger step moves 1 down by one unit in the last place, which is enough here.
+    let next = f64::from_bits(tiny.to_bits() + 1);
+    let below_one = 1.0 - f64::EPSILON / 2.0;
+    assert_eq!(scale_grid(next, below_one), [1.0, below_one]);
+    assert_eq!(scale_grid(0.5, 5e-324).len(), 1075);
 }
 
 /// Scales are checked when the search runs, not when a detector is built: a scale that is
