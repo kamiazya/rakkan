@@ -2,8 +2,9 @@
 //! still write it, and the detectors must still read it. A round trip only shows that the two
 //! agree with each other; this can also fail when both change together.
 //!
-//! It covers one key, five IDs and one almost grey image that is not resized, compressed or
-//! turned. A change can pass here and still lose marks in other images.
+//! It covers one key, five IDs and one almost grey image that is not compressed. At level `H` the
+//! image is also turned, stretched and tilted, and the estimated map is compared with the true
+//! one. A change can pass here and still lose marks in other images.
 //!
 //! The constants were not taken from this code. They were computed from the text of
 //! `docs/reference/specification.md` (sections 2 to 4 and 14) by a separate Python script. If a
@@ -97,5 +98,80 @@ fn the_detectors_still_read_the_marks() {
         let image = marked(minus, amplitude, chip, bytes);
         let found = detect_any_level(&key(), &image, SIDE, SIDE, 3);
         assert_eq!(found.decide(0.0), Decision::Detected(id), "{level:?}");
+    }
+}
+
+/// The square of `side` pixels that the 3 × 3 matrix `[a b 0; c d 0; g h 1]`, given by its first
+/// two columns, makes of `image`: it takes a point relative to the centre of `image` to a point
+/// relative to the centre of the result. The library is not used. Every sample has to lie inside
+/// `image`, so no border is made up.
+fn distorted(image: &[u8], side: usize, [a, b, c, d, g, h]: [f64; 6]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(side * side * 3);
+    for y in 0..side {
+        for x in 0..side {
+            let (qx, qy) = (
+                x as f64 + 0.5 - side as f64 / 2.0,
+                y as f64 + 0.5 - side as f64 / 2.0,
+            );
+            // q = (a x + b y, c x + d y) / (g x + h y + 1), solved for (x, y).
+            let (a, b) = (a - g * qx, b - h * qx);
+            let (c, d) = (c - g * qy, d - h * qy);
+            let det = a * d - b * c;
+            let (sx, sy) = ((d * qx - b * qy) / det, (a * qy - c * qx) / det);
+            let centre = SIDE as f64 / 2.0 - 0.5;
+            let (px, py) = (sx + centre, sy + centre);
+            assert!(px >= 0.0 && py >= 0.0, "({x}, {y}) is outside the image");
+            let (x0, y0) = (px as usize, py as usize);
+            assert!(x0 + 1 < SIDE && y0 + 1 < SIDE, "({x}, {y}) is outside");
+            let (fx, fy) = (px - x0 as f64, py - y0 as f64);
+            for channel in 0..3 {
+                let at = |x: usize, y: usize| image[(y * SIDE + x) * 3 + channel] as f64;
+                let top = at(x0, y0) * (1.0 - fx) + at(x0 + 1, y0) * fx;
+                let bottom = at(x0, y0 + 1) * (1.0 - fx) + at(x0 + 1, y0 + 1) * fx;
+                out.push((top * (1.0 - fy) + bottom * fy).round() as u8);
+            }
+        }
+    }
+    out
+}
+
+/// Level `H` reads a turn by up to 10° either way, a stretch by a tenth and a perspective, and
+/// no entry of the map it reports is wrong by half a chip over half the side. Level `M`, with
+/// the same chips and half the amplitude, reads none of these images. The perspective is strong
+/// for so small an image: without the homography from windows, `H` does not read it either.
+#[test]
+fn level_h_still_reads_turned_stretched_and_tilted_marks() {
+    let turn = |degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        [cos, -sin, sin, cos, 0.0, 0.0]
+    };
+    let cases = [
+        ("turned by 10°", 216, turn(10.0)),
+        ("turned by -10°", 216, turn(-10.0)),
+        ("turned by 5°", 232, turn(5.0)),
+        ("1.1 × the width", 252, [1.1, 0.0, 0.0, 1.0, 0.0, 0.0]),
+        ("1.1 × the height", 252, [1.0, 0.0, 0.0, 1.1, 0.0, 0.0]),
+        ("tilted in x", 216, [1.0, 0.0, 0.0, 1.0, 8e-4, 0.0]),
+        ("tilted in y", 216, [1.0, 0.0, 0.0, 1.0, 0.0, 8e-4]),
+    ];
+    for (name, side, map) in cases {
+        for (id, minus) in MARKS {
+            let read = |(level, amplitude, chip, bytes): (Level, i32, usize, &[usize])| {
+                let image = distorted(&marked(minus, amplitude, chip, bytes), side, map);
+                LevelDetector::new(level).detect(&key(), &image, side, side, 3)
+            };
+            let found = read(LEVELS[2]);
+            assert_eq!(found.decide(0.0), Decision::Detected(id), "{name}, {id:#x}");
+            let best = found.best().expect("a passing hypothesis").map;
+            for (entry, truth) in best.iter().zip(map) {
+                let moved = (entry - truth).abs() * side as f64 / 2.0;
+                assert!(moved < 2.0, "{name}, {id:#x}: {best:?}");
+            }
+            assert_eq!(
+                read(LEVELS[1]).decide(0.0),
+                Decision::NotDetected,
+                "{name}, {id:#x}: level M"
+            );
+        }
     }
 }
