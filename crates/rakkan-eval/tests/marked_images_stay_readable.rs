@@ -12,6 +12,7 @@
 //! or the detector changed (`docs/reference/formats.md`). A changed format becomes a new format.
 //! Do not change the constants to make the test pass.
 
+use rakkan_detect::internals::Sync;
 use rakkan_detect::{detect_any_level, Decision, LevelDetector};
 use rakkan_format::{Key, Level};
 
@@ -136,9 +137,10 @@ fn distorted(image: &[u8], side: usize, [a, b, c, d, g, h]: [f64; 6]) -> Vec<u8>
 }
 
 /// Level `H` reads a turn by up to 10° either way, a stretch by a tenth and a perspective, and
-/// no entry of the map it reports is wrong by half a chip over half the side. Level `M`, with
-/// the same chips and half the amplitude, reads none of these images. The perspective is strong
-/// for so small an image: without the homography from windows, `H` does not read it either.
+/// no entry of the map it reports is wrong by half a chip over half the side. That map has no
+/// perspective terms: for the tilted images only its value at the centre is compared. Without the
+/// synchronization `H` reads none of the turned and stretched images, and without the homography
+/// from windows none of the tilted ones, which are tilted strongly for so small an image.
 #[test]
 fn level_h_still_reads_turned_stretched_and_tilted_marks() {
     let turn = |degrees: f64| {
@@ -156,21 +158,27 @@ fn level_h_still_reads_turned_stretched_and_tilted_marks() {
     ];
     for (name, side, map) in cases {
         for (id, minus) in MARKS {
-            let read = |(level, amplitude, chip, bytes): (Level, i32, usize, &[usize])| {
-                let image = distorted(&marked(minus, amplitude, chip, bytes), side, map);
-                LevelDetector::new(level).detect(&key(), &image, side, side, 3)
-            };
-            let found = read(LEVELS[2]);
+            let (level, amplitude, chip, bytes) = LEVELS[2];
+            let image = distorted(&marked(minus, amplitude, chip, bytes), side, map);
+            let read = |detector: &LevelDetector| detector.detect(&key(), &image, side, side, 3);
+            let mut detector = LevelDetector::new(level);
+            let found = read(&detector);
             assert_eq!(found.decide(0.0), Decision::Detected(id), "{name}, {id:#x}");
             let best = found.best().expect("a passing hypothesis").map;
             for (entry, truth) in best.iter().zip(map) {
                 let moved = (entry - truth).abs() * side as f64 / 2.0;
                 assert!(moved < 2.0, "{name}, {id:#x}: {best:?}");
             }
+            // The distortion has to be large enough to need what is tested.
+            detector.sync = if name.starts_with("tilted") {
+                detector.sync.map(|sync| Sync { windows: 0, ..sync })
+            } else {
+                None
+            };
             assert_eq!(
-                read(LEVELS[1]).decide(0.0),
+                read(&detector).decide(0.0),
                 Decision::NotDetected,
-                "{name}, {id:#x}: level M"
+                "{name}, {id:#x}: read without it"
             );
         }
     }
