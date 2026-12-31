@@ -59,6 +59,10 @@ pub fn embed(key: &Key, id: u32, pixels: &mut [u8], width: usize, height: usize,
 /// chip size and channel: `A · s_k` is added to blue, or with [`Channel::Luma`] the same
 /// `A · s_k` to R, G and B, each clamped to `[0, 255]`; alpha is not touched.
 ///
+/// # Panics
+///
+/// For the same arguments as [`embed`], and if the chip size of `pattern` is 0.
+///
 /// [`Channel::Luma`]: rakkan_format::Channel::Luma
 #[allow(clippy::too_many_arguments)]
 pub fn embed_with(

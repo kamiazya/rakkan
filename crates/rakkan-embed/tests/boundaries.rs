@@ -10,7 +10,7 @@ use rakkan_embed::internals::{
     masked_amplitude, texture_amplitudes, Masking,
 };
 use rakkan_format::internals::{position, signs_coded};
-use rakkan_format::{Channel, Code, Key, Pattern};
+use rakkan_format::{Channel, Code, Key, Level, Pattern};
 use rakkan_kernels::image::tile_pattern::{tile_pattern_masked_pixel, tile_pattern_masked_word};
 
 /// The message of the panic of `f`; fails if `f` returns.
@@ -487,5 +487,28 @@ fn word_offsets_are_exact_below_two_to_the_32() {
             tile_pattern_masked_word(g0, g1, w, 3, 0b111, 4097, 1, 7, word),
             "word {w}"
         );
+    }
+}
+
+/// The least PSNR that `docs/how-to-guides/choose-a-level.md` and `docs/reference/formats.md`
+/// give for each level holds for plain images of every grey value, and is reached to within
+/// 0.1 dB where no value is clamped, so the documents do not promise less than they could.
+#[test]
+fn the_psnr_of_the_levels_is_at_least_the_documented_one() {
+    let (width, height) = (64, 64);
+    for (level, documented) in [(Level::L, 52.9), (Level::M, 42.1), (Level::H, 36.0)] {
+        for grey in 0..=255u8 {
+            let mut pixels = vec![grey; width * height * 3];
+            rakkan_embed::embed_level(&Key::poc(), 42, level, &mut pixels, width, height, 3);
+            let squares: f64 = pixels
+                .iter()
+                .map(|&v| (f64::from(v) - f64::from(grey)).powi(2))
+                .sum();
+            let psnr = 10.0 * (255.0 * 255.0 * pixels.len() as f64 / squares).log10();
+            assert!(psnr >= documented, "{level:?}, {grey}: {psnr} dB");
+            if (4..=251).contains(&grey) {
+                assert!(psnr < documented + 0.1, "{level:?}, {grey}: {psnr} dB");
+            }
+        }
     }
 }

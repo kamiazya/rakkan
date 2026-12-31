@@ -116,7 +116,7 @@ A profile is a versioned record. Every field below must be given; "unspecified" 
 | Transformations `Q` | named condition sets with parameters and weights; the unit of counting (image or trial, F-103) | condition sets of §8 and of `--geometric`, `--downscales`; no weights |
 | Per-ID risks and thresholds | `ε_FA`, `ε_WI`, `ε_AMB`, `ε_MISS` (below) | `ε` per use decided as a policy, values not set (F-151); `10⁻⁶` used as an example (F-036) |
 | Set risks | `ε_FW`, and the set versions of WI and AMB (section 4) | not defined |
-| Visibility | a floor, such as a PSNR or SSIM floor per image | PSNR measured per level (about 53, 42, 36 dB; [formats](formats.md)); no floor required |
+| Visibility | a floor, such as a PSNR or SSIM floor per image | PSNR at least 52.9, 42.1 and 36.0 dB at `L`, `M` and `H` ([formats](formats.md)); no floor required |
 | Runtime | an embedding and detection time budget | measured ([CPU time](../contributing/results/2026-12-12-embedding-cpu-time.md): detection 440–500 ms at `L`, `M` and 8–10 s at `H` on 2048 × 2048); no budget set |
 | Evidence `ℓ` | the kind and confidence required per criterion; the multiplicity rule; tuning and evaluation splits; preregistration | 95 % one-sided and counting by image (F-102, F-103); splits used in [key-specific false passes](../contributing/results/2026-12-05-key-false-passes.md) |
 
@@ -159,7 +159,7 @@ The first concrete profile. It **describes the evidence that exists today** for 
 | Transformations `Q` | the 15 standard conditions of `rakkan-eval --level L` (none, two crops, two resizes as is and two restored, JPEG 95, 85, 75 and 50 in 4:2:0 and 4:4:4; JPEG encoded by `jpeg-encoder` 0.7.1 and decoded by `image` 0.25.10 (zune-jpeg 0.5.15), resizes by `image` 0.25.10 with `FilterType::Triangle`, as named in `crates/rakkan-eval/src/main.rs` and pinned in `Cargo.lock`) and the one unchanged trial per image of `--level L --flips`, unweighted; the unit of counting is the image (F-103) |
 | Per-ID criteria | `c_cs`: no whole-chip shift reads `m(x)` as another packet (counted, F-092). `c_sm`: smoothness of `p(x) ⊕ g` below 88 (counted, F-097). `c_FA`: `FA(x) ≤ ε_FA = U = 1 − 0.05^(1/140) ≈ 0.02117` (measured). `WI`, `AMB` at sub-chip phases and `MISS` are **not** criteria of this profile |
 | Set risks | open mode, `FW(S) ≤ ε_FW = U` (the same value). No set `WI` criterion |
-| Visibility | unspecified (PSNR is measured, about 53 dB; no floor) |
+| Visibility | unspecified (the PSNR is at least 52.9 dB; no floor is required) |
 | Runtime | unspecified |
 | Evidence `ℓ` | `c_cs`, `c_sm`: exact count over all 2³² IDs. `c_FA` and `FW`: the pooled one-sided 95 % zero-event bound of section 3, counted by image (`n = 140`), one statement for every ID and for `A` at once, so no multiplicity correction. No tuning and evaluation split: the thresholds come from the same records. All of it is **exploratory**: none of these records was preregistered for this profile |
 
