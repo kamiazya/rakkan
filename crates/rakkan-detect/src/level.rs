@@ -121,11 +121,12 @@ impl LevelDetector {
     ///   per pixel (measured for 1080 × 1200). The estimate goes down to 45 %, which makes
     ///   about 48 bytes per pixel (computed, not measured).
     ///
-    /// A scale search resamples the image first and needs more, also at `L` and `M`: 9 and 9.5
-    /// bytes per pixel of the largest resampled image, and up to 24 bytes per column of it. That
-    /// image has four times the pixels for a scale of 0.5, which makes about 37 and 39 bytes per
-    /// pixel of the image (measured for 1080 × 1200). At `H` a scale of 0.5 needs about four
-    /// times what is given above (measured for the same size).
+    /// A scale search resamples the image first and needs more, also at `L` and `M`: beside the 1
+    /// byte per pixel of the image, 9 and 9.5 bytes per pixel of the largest resampled image and
+    /// up to 24 bytes per column of it. That image has four times the pixels for a scale of 0.5,
+    /// which makes about 37 and 39 bytes per pixel of the image (measured for 1080 × 1200). At
+    /// `H`, a scale of 0.5 needed about four times as much as no scale search (124 MB against
+    /// 31 MB, measured for noise of 1080 × 1200).
     pub fn detect(
         &self,
         key: &Key,
