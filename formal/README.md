@@ -36,7 +36,7 @@ The sections are those of [the specification](../docs/reference/specification.md
 | R9 | 16, average over keys: how many of the seeds pass, parity | `parity_seeds`, `parity_seeds_high`, `parity_seeds_low`; `parity_usable_seeds`, `parity_usable_seeds_any`, `parity_worst_content` | | | Proven |
 | R11 | 16, average over keys: a single key has no bound | `every_key_passes` | | | Proven |
 
-Rows with the same ID support one property. An ID is never reused: a property that is dropped keeps its row, with the reason, and the numbers may have gaps. A Rust test names the IDs that it tests on a `Properties:` line of its doc comment, and `check.sh` compares these lines with the table.
+Rows with the same ID support one property. An ID is never reused: a property that is dropped keeps its row, with the reason. `R7` and `R10` have not been used here. A Rust test of the table names the IDs that it tests on a `Properties:` line of its doc comment, and `check.sh` compares these lines with the table.
 
 `decode_corrects`, `decode_never_another` and `decode_rejects` take the minimum distance as an explicit hypothesis (`MinDist`); `plain_decode` and `parity_decode` apply them with the proven distances. `check.sh` also has Lean's kernel check every compiled declaration a second time. All theorems use at most Lean's axioms `propext`, `Classical.choice` and `Quot.sound`: no `sorry`, and no proof that trusts the compiler (`native_decide`, `bv_decide`).
 

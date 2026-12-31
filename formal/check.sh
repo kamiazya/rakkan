@@ -60,12 +60,15 @@ for name in $evidence; do
 done
 echo "$(wc -w <<<"$lean") Lean names, $(wc -w <<<"$tests") tests, $(wc -w <<<"$evidence") in the guide"
 # Every property with a test in README.md is on the `Properties:` line of a test, and every ID on
-# such a line is in README.md.
+# such a line is in README.md. A row or a line of another form fails: it would not be looked at.
 ids() { grep -oE 'R[0-9]+' | sort -u; }
-! grep -qE '^[|] *[|0-9]' README.md || fail "a row in the table of README.md has no ID"
+table=$(awk '/^[|] ID [|]/ { on = 1; getline; next } on && /^$/ { exit } on' README.md)
+! grep -vE '^[|] R[0-9]+ [|]' <<<"$table" || fail "a row in the table of README.md does not start with an ID"
 listed=$(awk -F'|' '/^[|] R[0-9]/ { print $2 }' README.md | ids) || fail "no IDs in the table of README.md"
 tested=$(awk -F'|' '/^[|] R[0-9]/ && $6 ~ /[^ ]/ { print $2 }' README.md | ids) || fail "no IDs with a test in README.md"
-noted=$(grep -rhE '^[[:space:]]*/// Properties: ' --include='*.rs' ../crates | ids) || fail "no test has a Properties: line"
+noted=$(grep -rh 'Properties:' --include='*.rs' ../crates) || fail "no test has a Properties: line"
+! grep -vE '^ */// Properties: R[0-9]+(, R[0-9]+)*$' <<<"$noted" || fail "a Properties: line has another form"
+noted=$(ids <<<"$noted")
 for id in $tested; do grep -qx "$id" <<<"$noted" || fail "README.md has tests for $id, but no test has it on its Properties: line"; done
 for id in $noted; do grep -qx "$id" <<<"$listed" || fail "a test has the property $id, which is not in README.md"; done
 echo "$(wc -w <<<"$listed") properties, $(wc -w <<<"$tested") with tests"
