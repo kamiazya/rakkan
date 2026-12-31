@@ -67,6 +67,67 @@ fn embed_then_detect_recovers_the_id() {
     }
 }
 
+/// A second ID in an image that is already marked with the same key and level usually destroys
+/// both marks, as the guide says (`docs/how-to-guides/choose-a-level.md`). It must not read as a third
+/// ID. The same ID embedded again is still read.
+#[test]
+fn a_second_id_at_the_same_level_destroys_both_marks() {
+    let mut rng = Rng(0x5eed_2222);
+    let (w, h) = (256, 256);
+    for level in [Level::L, Level::M] {
+        let detector = LevelDetector::new(level);
+        for case in 0..20 {
+            let key = random_key(&mut rng);
+            let first = rng.next() as u32;
+            let second = rng.next() as u32;
+            assert_ne!(first, second);
+            let mut once = noisy_image(&mut rng, w, h, 3);
+            embed_level(&key, first, level, &mut once, w, h, 3);
+            let read = |img: &[u8]| detector.detect(&key, img, w, h, 3).decide(0.0);
+            assert_eq!(read(&once), Decision::Detected(first), "{level:?} {case}");
+
+            let mut again = once.clone();
+            embed_level(&key, first, level, &mut again, w, h, 3);
+            assert_eq!(read(&again), Decision::Detected(first), "{level:?} {case}");
+
+            let mut twice = once;
+            embed_level(&key, second, level, &mut twice, w, h, 3);
+            assert_eq!(read(&twice), Decision::NotDetected, "{level:?} {case}");
+        }
+    }
+}
+
+/// The pattern of some IDs brightens many more pixels than it darkens, or the reverse. Such a
+/// mark is weaker in an image with strong detail, as the guide says
+/// (`docs/how-to-guides/choose-a-level.md`). If this changes, change the guide.
+#[test]
+fn an_uneven_id_gives_a_weaker_mark() {
+    let key = Key::poc();
+    let brightened = |id: u32| {
+        let mut tile = vec![128u8; 8 * 8 * 3];
+        embed(&key, id, &mut tile, 8, 8, 3);
+        tile.iter().skip(2).step_by(3).filter(|&&b| b > 128).count()
+    };
+    let (uneven, even) = (489070331, 42);
+    assert_eq!((brightened(uneven), brightened(even)), (9, 39));
+
+    let (w, h) = (512, 512);
+    let mut rng = Rng(0x5eed_0939);
+    let mut read_in_10 = |id: u32, noise: i32| {
+        (0..10)
+            .filter(|_| {
+                let mut img: Vec<u8> = (0..w * h * 3)
+                    .map(|_| (128 - noise + rng.below(2 * noise as u64 + 1) as i32) as u8)
+                    .collect();
+                embed(&key, id, &mut img, w, h, 3);
+                detect(&key, &img, w, h, 3).decide(0.0) == Decision::Detected(id)
+            })
+            .count()
+    };
+    assert_eq!((read_in_10(uneven, 3), read_in_10(even, 3)), (10, 10));
+    assert_eq!((read_in_10(uneven, 20), read_in_10(even, 20)), (0, 10));
+}
+
 /// The default `embed` and `detect` are level `L`, checked against
 /// the level's API and against its settings spelled out (parity packet, `A = 1`, blue,
 /// `c = 1`; `wiener`, no correction). The default detector does not read the plain packet

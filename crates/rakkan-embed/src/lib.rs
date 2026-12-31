@@ -38,6 +38,12 @@ pub mod internals;
 /// `pixels` holds `width * height` pixels of `channels` bytes each (3 for RGB, 4 for
 /// RGBA), with blue at index 2. Other channels are not touched.
 ///
+/// **That this returns does not mean that the mark can be read.** The image can be too small or
+/// too detailed, a few IDs cannot be read or give a weak mark, and a second ID in an image that
+/// is already marked with the same key and level usually destroys both marks. Embed in an unmarked image,
+/// and read the ID back from the file you deliver
+/// (`docs/how-to-guides/choose-a-level.md`, "Read back the file you deliver").
+///
 /// The plain packet at a given amplitude, without the parity code, is [`embed_with`] with
 /// [`Pattern::default`].
 pub fn embed(key: &Key, id: u32, pixels: &mut [u8], width: usize, height: usize, channels: usize) {
@@ -75,7 +81,8 @@ pub fn embed_with(
 
 /// Adds the watermark for `id` at a robustness `level`: the packet of [`Level::code`] at
 /// [`Level::amplitude`], with the chip size and channel of [`Level::pattern`]
-/// (`docs/reference/specification.md`, section 16). `pixels` is as in [`embed`].
+/// (`docs/reference/specification.md`, section 16). `pixels`, and what to check afterwards, are
+/// as in [`embed`].
 ///
 /// Panics if `channels < 3`, if `pixels` does not hold `width * height * channels` bytes, or
 /// if the image is not empty and `width` or `height` is `2³²` or more.

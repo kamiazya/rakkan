@@ -67,6 +67,11 @@ A mark that reads from the pixels in memory can still be lost when the image is 
 
 If it is not, see [when the mark is not read](#when-the-mark-is-not-read), and start again from the unmarked original. This checks one file, once: a service that compresses or resizes the image again can still remove the mark.
 
+Two things that `embed` does not report show up here:
+
+- **The image already has a mark of the same key and level, with another ID.** The two marks cancel each other in part, and as a rule neither can be read. In the test `a_second_id_at_the_same_level_destroys_both_marks`, 40 of 40 such synthetic images (256 × 256, 20 at `L` and 20 at `M`) gave `NotDetected`. Keep the unmarked original, and embed each ID in a copy of it.
+- **Some IDs give a weaker mark than others.** With each key, the pattern of some IDs brightens many more pixels than it darkens, or the reverse, and the detector takes a part of such a pattern for the image. With the key `rakkan-poc` at `L`, ID 489070331 brightens 9 of every 64 pixels and darkens the other 55. In the test `an_uneven_id_gives_a_weaker_mark`, it was read in none of 10 images of strong synthetic noise (up to 20 levels up or down, 512 × 512), and ID 42, which brightens 39 of 64, in all 10. In weak noise (up to 3 levels) both were read in all 10. If an ID is not read and the image has no mark yet, try another ID or a stronger level.
+
 ## When the mark is not read
 
 `decide` gives `NotDetected` when the detector could read bits but found no mark with this key, and `Unknown` when it cannot give one answer ([specification](../reference/specification.md), section 6). Neither shows that the image was never marked.
@@ -77,6 +82,8 @@ If it is not, see [when the mark is not read](#when-the-mark-is-not-read), and s
 | `NotDetected` | The reader uses another level or key | Use those of the embedding, or [read without knowing the level](read-without-knowing-the-level.md) |
 | `NotDetected` | The width and height passed to the reader are swapped or wrong, or, at `L`, the channels are in another order (BGR, for example) | Pass the width, the height and the number of channels of the decoded image, with the channels in the order red, green, blue, then alpha if there is one. If the buffer length does not match them, the reader panics instead |
 | `NotDetected` | The image was marked at `M` and downscaled | Resize it back to the original size if you know it, or [search the scale](read-downscaled-images.md), at 70 times the false-detection bound |
+| `NotDetected` | The image was marked twice with the same key and level, with different IDs | Expect both marks to be lost. Embed one ID in the unmarked original |
+| `NotDetected` | The ID gives a [weak mark](#read-back-the-file-you-deliver), and the image has strong detail | Embed another ID in the unmarked original, or use a stronger level |
 | `NotDetected` | The image is too small | Compare it with the size table above. Embed again in a larger original; a stronger level can need a larger image, not a smaller one |
 | `NotDetected` | The image was processed beyond what its level survives | Embed again in the original, at a stronger level |
 | `NotDetected` | There was no mark | Nothing. The detector cannot tell this from a lost mark |
