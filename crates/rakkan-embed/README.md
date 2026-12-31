@@ -27,8 +27,8 @@ The key, the packet and the pattern come from `rakkan-format`. Detection is in
   read by `rakkan_detect::detect_with` without a prefilter.
 - GPU comparison: `bash crates/rakkan-embed/run.sh` from the workspace root. It compares the
   default packet code (parity), the default level against `embed`, the masked embedding, the
-  plain packet code and the values of the generated CRC, then checks that seven broken copies
-  of the shaders fail. It builds `rakkan-gpu` with the feature `gpu`, which adds wgpu, wesl
+  plain packet code, every amplitude on every byte value, and the values of the generated CRC,
+  then checks that eight broken copies of the shaders fail. It builds `rakkan-gpu` with the feature `gpu`, which adds wgpu, wesl
   and pollster and needs Rust 1.97.1 or later. Requirements are listed at the top of `run.sh`.
 - The library depends on none of these. It was checked to build with Rust 1.85.0; CI tests only
   the version in `rust-toolchain.toml`. Below Rust 1.88 it needs `sha2` 0.11.0
