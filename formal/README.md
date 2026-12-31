@@ -16,25 +16,27 @@ This needs [elan](https://github.com/leanprover/elan), which installs the Lean v
 
 The sections are those of [the specification](../docs/reference/specification.md). Status: **proven** is about the Lean definitions, for every input, checked by Lean's kernel; **tested** is about the Rust code, on finitely many inputs; **counted** is an enumeration by a Rust test; **assumed** has neither. The tests of the packet are in `crates/rakkan-format/src/lib.rs`, those of the decoder in `crates/rakkan-detect/src/lib.rs` and `level.rs`, and `formal_model` is `crates/rakkan-detect/tests/formal_model.rs`.
 
-| Specification | Lean | Rust | Test | Status |
-|---|---|---|---|---|
-| 3: CRC-16/CCITT-FALSE as a remainder | `crc`; `crc_isRem` (it is the only remainder), `crc16_check` (check value) | `payload_crc` | `formal_model`; `every_id_matches_the_oracles` compares all `2³²` IDs with a bitwise CRC (does not run by default) | Model proven, Rust tested |
-| 14: parity as a remainder | `parity`; `parity_isRem` | `parity` | `formal_model`; `every_id_matches_the_oracles`, with a long division in Rust | Model proven, Rust tested |
-| 3, 14: the packet; the ID is read back | `packet`; `idOf_packet` | `packet_coded` | `formal_model` | Model proven, Rust tested |
-| 14: both codes are affine in the ID | `packet_xor` | `packet_coded` | `coded_packets` | Model proven, Rust tested |
-| 14: the least distance is the least weight of a nonzero difference | `distances_eq_weights`, `minDist_iff` | | | Proven |
-| 14: minimum distance 4, plain | `plain_minDist`, `plain_attains` | `Decoder` | `minimum_distances_of_the_packet_codes` | Model proven, Rust counted |
-| 14: minimum distance 8, parity | `parity_minDist`, `parity_attains` | `Decoder` | `minimum_distances_of_the_packet_codes` | Model proven, Rust counted |
-| 14: minimum distance 6 of the `[64, 48]` code of the parity alone | | `parity` | `parity_code_has_minimum_distance_six` | Counted, not in Lean |
-| 14: the IDs within `t` bits of a read word | `Within`, `decode`; `mem_candidates`, `decode_eq_some`, `decode_eq_none` | `Decoder::decode` | `formal_model`, for `t` up to 1 (plain) and 3 (parity) | Model proven, Rust tested |
-| 16, guarantee 1: up to `t` wrong bits are corrected | `decode_corrects`; `plain_decode`, `parity_decode` | `Decoder::decode` | `formal_model`, `levels_correct_within_their_radius_and_never_give_another_id_below_the_distance` | Model proven, Rust tested |
-| 16, guarantee 1: up to `d - 1 - t` wrong bits never give another ID | `decode_never_another`, `decode_rejects`; `plain_decode`, `parity_decode` | `Decoder::decode` | the same | Model proven, Rust tested |
-| 4: the chips of a seed | `chips`; `chips_getLsbD` (chip `k` is the top bit of the state after `k + 1` steps), `chips_xor` (linear in the seed), `chips_eq_rows` | `Key::from_seed` | `keys_have_the_chips_of_the_lean_model` | Model proven, Rust tested |
-| 4, 14: the seeds `s` and `s ^ 0xcf3f755e` have the same parity marks, for IDs that differ by `0x2f89e5e9` | `twin_marks` | `signs_coded` | `seeds_whose_masks_differ_by_a_packet_difference_give_the_same_patterns` | Model proven, Rust tested |
-| 16, average over keys: how many of all `2⁶⁴` chip words pass | `Passes`; `uniform_passes`, `uniform_passes_any` | | | Proven |
-| 16, average over keys: how many of the `2³²` seeds pass, plain | `plain_seeds` | | | Proven |
-| 16, average over keys: how many of the seeds pass, parity | `parity_seeds`, `parity_seeds_high`, `parity_seeds_low`; `parity_usable_seeds`, `parity_usable_seeds_any`, `parity_worst_content` | | | Proven |
-| 16, average over keys: a single key has no bound | `every_key_passes` | | | Proven |
+| ID | Specification | Lean | Rust | Test | Status |
+|---|---|---|---|---|---|
+| R5 | 3: CRC-16/CCITT-FALSE as a remainder | `crc`; `crc_isRem` (it is the only remainder), `crc16_check` (check value) | `payload_crc` | `formal_model`; `every_id_matches_the_oracles` compares all `2³²` IDs with a bitwise CRC (does not run by default) | Model proven, Rust tested |
+| R5 | 14: parity as a remainder | `parity`; `parity_isRem` | `parity` | `formal_model`; `every_id_matches_the_oracles`, with a long division in Rust | Model proven, Rust tested |
+| R1 | 3, 14: the packet; the ID is read back | `packet`; `idOf_packet` | `packet_coded` | `formal_model` | Model proven, Rust tested |
+| R2 | 14: both codes are affine in the ID | `packet_xor` | `packet_coded` | `coded_packets` | Model proven, Rust tested |
+| R2 | 14: the least distance is the least weight of a nonzero difference | `distances_eq_weights`, `minDist_iff` | | | Proven |
+| R2 | 14: minimum distance 4, plain | `plain_minDist`, `plain_attains` | `Decoder` | `minimum_distances_of_the_packet_codes` | Model proven, Rust counted |
+| R2 | 14: minimum distance 8, parity | `parity_minDist`, `parity_attains` | `Decoder` | `minimum_distances_of_the_packet_codes` | Model proven, Rust counted |
+| R2 | 14: minimum distance 6 of the `[64, 48]` code of the parity alone | | `parity` | `parity_code_has_minimum_distance_six` | Counted, not in Lean |
+| R3 | 14: the IDs within `t` bits of a read word | `Within`, `decode`; `mem_candidates`, `decode_eq_some`, `decode_eq_none` | `Decoder::decode` | `formal_model`, for `t` up to 1 (plain) and 3 (parity) | Model proven, Rust tested |
+| R3 | 16, guarantee 1: up to `t` wrong bits are corrected | `decode_corrects`; `plain_decode`, `parity_decode` | `Decoder::decode` | `formal_model`, `levels_correct_within_their_radius_and_never_give_another_id_below_the_distance` | Model proven, Rust tested |
+| R4 | 16, guarantee 1: up to `d - 1 - t` wrong bits never give another ID | `decode_never_another`, `decode_rejects`; `plain_decode`, `parity_decode` | `Decoder::decode` | the same | Model proven, Rust tested |
+| R6 | 4: the chips of a seed | `chips`; `chips_getLsbD` (chip `k` is the top bit of the state after `k + 1` steps), `chips_xor` (linear in the seed), `chips_eq_rows` | `Key::from_seed` | `keys_have_the_chips_of_the_lean_model` | Model proven, Rust tested |
+| R6 | 4, 14: the seeds `s` and `s ^ 0xcf3f755e` have the same parity marks, for IDs that differ by `0x2f89e5e9` | `twin_marks` | `signs_coded` | `seeds_whose_masks_differ_by_a_packet_difference_give_the_same_patterns` | Model proven, Rust tested |
+| R8 | 16, average over keys: how many of all `2⁶⁴` chip words pass | `Passes`; `uniform_passes`, `uniform_passes_any` | | | Proven |
+| R9 | 16, average over keys: how many of the `2³²` seeds pass, plain | `plain_seeds` | | | Proven |
+| R9 | 16, average over keys: how many of the seeds pass, parity | `parity_seeds`, `parity_seeds_high`, `parity_seeds_low`; `parity_usable_seeds`, `parity_usable_seeds_any`, `parity_worst_content` | | | Proven |
+| R11 | 16, average over keys: a single key has no bound | `every_key_passes` | | | Proven |
+
+Rows with the same ID support one property. An ID is never reused: a property that is dropped keeps its row, with the reason, and the numbers may have gaps. A Rust test names the IDs that it tests on a `Properties:` line of its doc comment, and `check.sh` compares these lines with the table.
 
 `decode_corrects`, `decode_never_another` and `decode_rejects` take the minimum distance as an explicit hypothesis (`MinDist`); `plain_decode` and `parity_decode` apply them with the proven distances. `check.sh` also has Lean's kernel check every compiled declaration a second time. All theorems use at most Lean's axioms `propext`, `Classical.choice` and `Quot.sound`: no `sorry`, and no proof that trusts the compiler (`native_decide`, `bv_decide`).
 

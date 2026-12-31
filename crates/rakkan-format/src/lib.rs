@@ -544,6 +544,8 @@ mod tests {
     /// Takes minutes, so it does not run by default. Run it when `payload_crc`, `parity` or
     /// the kernel of the CRC changes:
     /// `cargo test --release -p rakkan-format --lib -- --ignored every_id`.
+    ///
+    /// Properties: R5
     #[test]
     #[ignore = "2^32 IDs: run in release when the packet code changes"]
     fn every_id_matches_the_oracles() {
@@ -576,6 +578,7 @@ mod tests {
         assert_eq!(checked, ids);
     }
 
+    /// Properties: R2
     #[test]
     fn coded_packets() {
         for id in [0u32, 1, 0x12345678, 0xFFFFFFFF] {
@@ -608,6 +611,8 @@ mod tests {
     /// enumeration: the syndromes `x^i mod g` of all error patterns of weight up to 2 are
     /// distinct, none of weight 3 equals one of them (so no nonzero codeword has weight 5 or
     /// less), and two weight-3 patterns share a syndrome (a codeword of weight 6).
+    ///
+    /// Properties: R2
     #[test]
     fn parity_code_has_minimum_distance_six() {
         let mut cols = [0u16; 64];
@@ -665,6 +670,8 @@ mod tests {
     /// bits) is a linear map `Q` of the seed difference with rank 31, and its one nonzero
     /// kernel element `0xcf3f755e` has a packet difference as its mask: every pattern of seed
     /// `s ⊕ 0xcf3f755e` and ID `id ⊕ 0x2f89e5e9` equals that of seed `s` and `id`.
+    ///
+    /// Properties: R6
     #[test]
     fn seeds_whose_masks_differ_by_a_packet_difference_give_the_same_patterns() {
         let mask = |s: u32| NonZeroU32::new(s).map_or(0, |s| chips(&Key::from_seed(s)));
@@ -728,6 +735,8 @@ mod tests {
     /// [`Key::from_seed`] against the Lean model of the chips (`formal/RakkanFormal/Chips.lean`).
     /// Its theorem `chips_eq_rows` says that the chips of every seed are the XOR of these rows,
     /// row `i` for bit `i` of the seed. `formal/check.sh` checks that the rows are the same there.
+    ///
+    /// Properties: R6
     #[test]
     fn keys_have_the_chips_of_the_lean_model() {
         const CHIP_ROWS: [u64; 32] = [
