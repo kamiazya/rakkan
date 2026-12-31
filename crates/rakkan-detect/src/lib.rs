@@ -405,14 +405,27 @@ fn search_tile_phases<T: Copy + Into<f64>>(
 
 /// Geometric scale candidates `(1 − step)^i`, from 1 down to the first at or below `min`
 /// (section 11).
+///
+/// The list has about `ln(min) / ln(1 − step)` factors, 70 for `scale_grid(0.01, 0.5)`, and
+/// [`LevelDetector::with_scales`] runs its whole search once for each.
+///
+/// # Panics
+///
+/// If `step` is not between 0 and 1, both excluded, if `min` is not positive, or if a factor
+/// times `1 − step` rounds to the same factor, so that the list would never end. This happens
+/// at 1 for a `step` below about `5.6 · 10⁻¹⁷`, and for a `min` near the smallest `f64`.
 pub fn scale_grid(step: f64, min: f64) -> Vec<f64> {
     assert!(
         step > 0.0 && step < 1.0 && min > 0.0,
         "a step in (0, 1) and a positive minimum"
     );
     let mut grid = vec![1.0];
-    while *grid.last().unwrap() > min {
-        grid.push(grid.last().unwrap() * (1.0 - step));
+    let mut last = 1.0;
+    while last > min {
+        let next = last * (1.0 - step);
+        assert!(next < last, "the step is too small to get below {last}");
+        grid.push(next);
+        last = next;
     }
     grid
 }

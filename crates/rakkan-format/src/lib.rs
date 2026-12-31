@@ -57,6 +57,10 @@ impl std::fmt::Display for InputError {
 impl std::error::Error for InputError {}
 
 /// A watermark key: the seed and the 64 chip bits it determines.
+///
+/// It chooses the pattern of the marks. **It is not a secret that protects them.** The seed has
+/// only 32 bits, few enough to try them all, and someone without the key can still move a mark to
+/// another image (`docs/explanation/what-a-mark-shows.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Key {
     seed: NonZeroU32,
