@@ -349,7 +349,13 @@ impl Residuals {
 ///
 /// The memory it needs and the arguments it panics on are those of [`LevelDetector::detect`].
 pub fn detect(key: &Key, pixels: &[u8], width: usize, height: usize, channels: usize) -> Detection {
-    LevelDetector::new(Level::default()).detect(key, pixels, width, height, channels)
+    // Not through `LevelDetector`: it chooses the search at run time, so a program that only calls
+    // this function would carry the synchronization, which this level does not use.
+    let level = Level::default();
+    let decoder = Decoder::new(level.code(), level.max_errors());
+    let pattern = level.pattern();
+    let plane = pattern.channel.plane(pixels, channels);
+    rows::detect(key, &plane, width, height, pattern.chip, &decoder)
 }
 
 /// Searches all `(8 · chip)²` phases of a plane (`width * height` bytes, row-major) for the
