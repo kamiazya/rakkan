@@ -4,7 +4,7 @@ When an image is resized and you do not know its original size, the mark's tiles
 
 ## Embed at `H`
 
-Level `H` reads downscales to 75 % and 50 % without the original size and without extra cost: its synchronization estimates the scale along with rotation and perspective. In the [downscales report](../contributing/results/2026-12-02-scale-default.md) it read 921 of 1,000 synthetic and 360 of 400 real trials of such downscales, with and without JPEG afterwards.
+Level `H` reads downscales to 75 % and 50 % without the original size: its synchronization estimates the scale along with rotation and perspective, and an image that it finds to be reduced is read a second time with a smaller filter window ([report](../contributing/results/2027-01-02-second-reading.md)). In the [downscales report](../contributing/results/2026-12-02-scale-default.md) it read 921 of 1,000 synthetic and 360 of 400 real trials of such downscales, with and without JPEG afterwards.
 
 ```rust
 use rakkan_detect::{Decision, LevelDetector};

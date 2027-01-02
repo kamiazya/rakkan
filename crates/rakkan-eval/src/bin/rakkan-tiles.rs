@@ -6262,10 +6262,10 @@ mod tests {
             let sums = sync_sums(&plane, tw, th, 4, s, Window::Square, &sync, s == SQUARE);
             let got = sync_read(&sums, &k, s, &decoder);
             if s == SQUARE {
-                assert_eq!(
-                    got,
-                    LevelDetector::new(Level::H).detect(&k, img.as_raw(), tw, th, 3)
-                );
+                // This file does not have the second reading of images that were scaled down.
+                let mut library = LevelDetector::new(Level::H);
+                library.sync = library.sync.map(|s| SyncParams { reread: false, ..s });
+                assert_eq!(got, library.detect(&k, img.as_raw(), tw, th, 3));
             }
             assert!(sums.len() > 1, "{s:?}: no map estimated");
             assert_eq!(got.decide(0.0), Decision::Detected(0x0BAD_CAFE), "{s:?}");

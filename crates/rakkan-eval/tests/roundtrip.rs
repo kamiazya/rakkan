@@ -607,15 +607,14 @@ fn levels_read_a_halved_image_with_the_scale_search() {
 /// which score alike), so this fails if either part is removed. The peak voting and the
 /// harmonic order of `H` (`docs/contributing/results/2026-12-03-lattice-scoring.md`) also reach the halved
 /// tile's lattice (a sublattice covers only part of the tile's harmonics), so the
-/// densest-lattice part is checked without them. The hypotheses and the fair-coin bound are
-/// those of the earlier `H`.
+/// densest-lattice part is checked without them.
 #[test]
 fn level_h_reads_unknown_downscales_without_a_scale_search() {
     let mut rng = Rng(0x5eed_0155);
     let key = Key::poc();
     let (w, h) = (256, 256);
     let level_h = LevelDetector::new(Level::H);
-    assert_eq!(level_h.hypotheses(), 4096);
+    assert_eq!(level_h.hypotheses(), 7168);
     let narrow = {
         let mut d = LevelDetector::new(Level::H);
         d.sync = d.sync.map(|s| Sync {
@@ -730,9 +729,17 @@ fn level_scale_search_counts_its_hypotheses() {
                 n > 20 * base.0.decodable && n <= det.hypotheses(),
                 "{level:?} case {case}: {n}"
             );
-            let per = plain.decoder.syndromes() as f64 / 4_294_967_296.0;
+            // Of the `n` hypotheses, those of a second reading accept one syndrome.
+            let first = {
+                let mut det = det.clone();
+                det.sync = det.sync.map(|s| Sync { reread: false, ..s });
+                det.detect(&key, &img, w, h, 3).decodable
+            };
+            assert!(level == Level::H || first == n, "{level:?} case {case}");
+            let passes = (first * plain.decoder.syndromes() + n - first) as f64 / 4_294_967_296.0;
             assert!(
-                (d.fair_coin_passes - n as f64 * per).abs() < 1e-15,
+                (d.fair_coin_passes - passes).abs() < 1e-15
+                    && d.fair_coin_passes <= det.fair_coin_bound(),
                 "{level:?} case {case}"
             );
             assert!(d.p_value() >= d.fair_coin_passes, "{level:?} case {case}");

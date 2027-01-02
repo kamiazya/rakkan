@@ -14,6 +14,8 @@ Changes since 2026-12-27. The public API is being reduced to [what a caller need
 - `Level::ALL` is a slice: write `for &level in Level::ALL` ([#139](https://github.com/kamiazya/rakkan/pull/139)).
 - `LevelDetector::detect` and `detect_any_level` return the `Detection` alone, without the estimated maps ([#138](https://github.com/kamiazya/rakkan/pull/138)).
 
+- At level `H`, `LevelDetector::hypotheses` returns 7,168 instead of 4,096, and `fair_coin_bound` 6.27 · 10⁻⁵ instead of 6.20 · 10⁻⁵. An image that the detector finds to be scaled down to less than 0.8 times its size is [read a second time](docs/contributing/results/2027-01-02-second-reading.md), without correcting a bit, and both functions count that reading. `fair_coin_bound` is no longer `hypotheses` times one number of accepted error patterns at `H`. Both are multiplied by the number of scales with `with_scales`, as before; `Detection::decodable` can reach the new number. The bound is still an estimate for read bits that are independent fair coins, averaged over keys: not a rate measured on images, and not a statement about one key. The other levels do not change.
+
 ### Added
 
 - `ZeroSeed` implements `Display` and `Error`, so that `?` passes it on ([#139](https://github.com/kamiazya/rakkan/pull/139)).

@@ -6,8 +6,8 @@
 //! Everything here is hand-written `f64` code, including the FFT.
 
 use crate::internals::{prefilter, Decoder, Prefilter};
-use crate::{search, Detection};
-use rakkan_format::{Key, TILE};
+use crate::{detect_values, search, Detection};
+use rakkan_format::{Code, Key, TILE};
 
 /// The map `[a, b, c, d]` that leaves the plane as it is.
 pub const IDENTITY: [f64; 4] = [1.0, 0.0, 0.0, 1.0];
@@ -61,6 +61,23 @@ pub struct Sync {
     /// selected like the others. The homography from windows does not use it. Off (the
     /// default).
     pub vote: bool,
+    /// Read an image that was scaled down a second time: under a map that scales by less
+    /// than [`CORE_MIN_SCALE`] (the square root of its determinant; for the homography, at
+    /// the centre), the phases of the same resampled plane are also searched after the
+    /// prefilter as at chip size 1, a window of 8 × 8 pixels at any chip size, without
+    /// correcting a bit. The first reading stays as it is. Off (the default); level `H` has
+    /// it on (`docs/contributing/results/2027-01-02-second-reading.md`).
+    pub reread: bool,
+}
+
+impl Sync {
+    /// The most searches of all phases one image can get: those with the decoder of the
+    /// detection (the identity, [`Sync::candidates`] maps and the homography), and those of
+    /// [`Sync::reread`], which correct nothing.
+    pub fn searches(&self) -> (usize, usize) {
+        let maps = self.candidates + usize::from(self.windows > 0);
+        (1 + maps, if self.reread { maps } else { 0 })
+    }
 }
 
 impl Default for Sync {
@@ -77,6 +94,7 @@ impl Default for Sync {
             dense: false,
             harmonic: false,
             vote: false,
+            reread: false,
         }
     }
 }
@@ -1744,9 +1762,10 @@ pub fn warp_homography(
 /// decoder) under the identity and the maps of [`estimate`].
 ///
 /// For each map the plane is resampled with [`warp`] (the identity uses it as it is), and
-/// all `(8 · chip)²` phases are searched there. Counts are summed over the maps and each
-/// passing hypothesis records its map, so [`Detection::decide`] applies unchanged to all
-/// `(1 + maps) · (8 · chip)²` hypotheses. Returns the detection and the estimates.
+/// all `(8 · chip)²` phases are searched there, twice under a map that [`Sync::reread`]
+/// applies to. Counts are summed over the searches and each passing hypothesis records its
+/// map, so [`Detection::decide`] applies unchanged to all of them, at most the sum of
+/// [`Sync::searches`] times `(8 · chip)²`. Returns the detection and the estimates.
 #[allow(clippy::too_many_arguments)]
 pub fn detect_synced(
     key: &Key,
@@ -1760,20 +1779,31 @@ pub fn detect_synced(
 ) -> (Detection, Vec<Estimate>) {
     let estimates = estimate(plane, width, height, chip, sync);
     let mut d = Detection::empty();
-    let run = |p: &[u8], w: usize, h: usize| search(key, p, w, h, chip, filter, decoder);
-    for map in std::iter::once(IDENTITY).chain(estimates.iter().map(|e| e.map)) {
-        let found = if map == IDENTITY {
-            run(plane, width, height)
+    let exact = sync
+        .reread
+        .then(|| Decoder::new(decoder.map_or(Code::Plain, Decoder::code), 0));
+    let mut run = |p: &[u8], w: usize, h: usize, map: [f64; 4]| {
+        let found = search(key, p, w, h, chip, filter, decoder);
+        d.absorb(found, |p| crate::Passing { map, ..p });
+        if let Some(exact) = exact.as_ref().filter(|_| det(map).sqrt() < CORE_MIN_SCALE) {
+            let values = prefilter(p, w, h, 1, filter);
+            let found = detect_values(key, &values, w, h, chip, Some(exact));
+            d.absorb(found, |p| crate::Passing { map, ..p });
+        }
+    };
+    run(plane, width, height, IDENTITY);
+    for map in estimates.iter().map(|e| e.map) {
+        if map == IDENTITY {
+            run(plane, width, height, map);
         } else {
             let (warped, w, h) = warp(plane, width, height, map);
-            run(&warped, w, h)
-        };
-        d.absorb(found, |p| crate::Passing { map, ..p });
+            run(&warped, w, h, map);
+        }
     }
     if let (_, Some(h)) = estimate_homography(plane, width, height, chip, sync) {
         if let Some((warped, w, hh)) = warp_homography(plane, width, height, &h) {
             // Recorded by the homography's Jacobian at the centre, `A`.
-            d.absorb(run(&warped, w, hh), |p| crate::Passing { map: h.a, ..p });
+            run(&warped, w, hh, h.a);
         }
     }
     (d, estimates)
@@ -3639,6 +3669,68 @@ mod tests {
             assert!(near(fit.a, truth.a, 5e-3), "{seed}: {fit:?}");
             assert!((fit.g[0] - truth.g[0]).abs() < 3e-5, "{seed}: {fit:?}");
             assert!((fit.g[1] - truth.g[1]).abs() < 3e-5, "{seed}: {fit:?}");
+        }
+    }
+
+    /// Known reads that are lost (`docs/contributing/results/2026-12-31-downscaled-perspective.md`,
+    /// "Reads that are lost"): all seven images of that search that the detector before it read.
+    /// None was reduced. Each carries a texture with a lattice of half the tile's size, under the
+    /// keystone of the mark, and the fit is taken at half the right scale. The second reading
+    /// runs under that wrong fit and reads none of them. This test records the present result,
+    /// not a wish: a change that reads one of these images should update it.
+    #[test]
+    fn known_lost_reads_under_a_texture_of_half_the_tile() {
+        let key = Key::poc();
+        let detector = crate::LevelDetector::new(rakkan_format::Level::H);
+        let sync = detector.sync.expect("level H estimates the lattice");
+        let code = rakkan_format::Level::H.code();
+        let signs = rakkan_format::internals::signs_coded(&key, 0xC0FFEE, code);
+        for (side, texture, noise, seed) in [
+            (640, 12.0, 60.0, 10),
+            (640, 16.0, 50.0, 14),
+            (640, 16.0, 50.0, 18),
+            (640, 16.0, 50.0, 28),
+            (640, 16.0, 50.0, 31),
+            (720, 16.0, 50.0, 10),
+            (720, 16.0, 50.0, 17),
+        ] {
+            let mut rng = Rng(seed);
+            let plane: Vec<u8> = (0..side * side)
+                .map(|i| {
+                    let centred = |v: usize| v as f64 + 0.5 - side as f64 / 2.0;
+                    let (x, y) = (centred(i % side), centred(i / side));
+                    // The inverse of (x, y) / (1 + 1e-4 y), moved to positive coordinates.
+                    let z = 1.0 - 1e-4 * y;
+                    let (px, py) = (x / z + 16384.0, y / z + 16384.0);
+                    let k = rakkan_format::internals::position(
+                        px.floor() as usize,
+                        py.floor() as usize,
+                        4,
+                    );
+                    let cell = |v: f64| v.rem_euclid(16.0).floor() as u64;
+                    let level = Rng(cell(px) * 977 + cell(py) * 131_071 + 16).unit() * 2.0 - 1.0;
+                    let value = 128.0
+                        + 4.0 * signs[k] as f64
+                        + (rng.unit() * 2.0 - 1.0) * noise
+                        + texture * level;
+                    value.round().clamp(0.0, 255.0) as u8
+                })
+                .collect();
+            let case = format!("{side} {texture} {noise} {seed}");
+            let (_, fit) = estimate_homography(&plane, side, side, 4, &sync);
+            let scale = det(fit.expect("a fit").a).sqrt();
+            assert!((scale - 0.5).abs() < 0.01, "{case}: {scale}");
+            let (found, _) = detect_synced(
+                &key,
+                &plane,
+                side,
+                side,
+                4,
+                Prefilter::Wiener,
+                Some(&detector.decoder),
+                &sync,
+            );
+            assert_eq!(found.decide(0.0), crate::Decision::NotDetected, "{case}");
         }
     }
 }

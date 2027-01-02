@@ -52,6 +52,9 @@ impl LevelDetector {
                 dense: true,
                 harmonic: true,
                 vote: true,
+                // Reads more images that were scaled down, above all tilted ones
+                // (`docs/contributing/results/2027-01-02-second-reading.md`).
+                reread: true,
                 ..Sync::default()
             }),
             scales: None,
@@ -69,29 +72,38 @@ impl LevelDetector {
         self
     }
 
-    /// The most hypotheses one image can get: `S · (1 + K + h) · (8c)²`, with `S` the scale
-    /// hypotheses (1 without a scale search), `K` the estimated maps and `h` 1 with the
-    /// homography from windows, 0 without (fewer are searched when fewer maps are estimated
-    /// or no homography is fitted).
+    /// The most hypotheses one image can get: 64 at level `L`, 1,024 at `M` and 7,168 at `H`,
+    /// times the number of scales with a scale search.
+    ///
+    /// At `H` these are `(1 + 3) · 1024` hypotheses of the image as it is and under up to 3
+    /// estimated maps, and `3 · 1024` of the second reading of each map that scales the image
+    /// down to less than 0.8 times its size. An image gets fewer when fewer maps are estimated
+    /// or they scale less.
     pub fn hypotheses(&self) -> usize {
-        let tile = TILE * self.level.pattern().chip;
-        let scales = self.scales.as_ref().map_or(1, Vec::len);
-        scales
-            * (1 + self
-                .sync
-                .map_or(0, |s| s.candidates + usize::from(s.windows > 0)))
-            * tile
-            * tile
+        let (corrected, exact) = self.searches();
+        corrected + exact
     }
 
-    /// The false-positive bound per image if the read bits were independent fair coins:
-    /// [`LevelDetector::hypotheses`] · `N_t` · 2⁻³², with `N_t` the syndromes the decoder
-    /// accepts. An estimate under that model, not a measured rate, and an average over keys
+    /// The most hypotheses read with [`LevelDetector::decoder`], and the most read without
+    /// correcting a bit by [`Sync::reread`].
+    fn searches(&self) -> (usize, usize) {
+        let tile = TILE * self.level.pattern().chip;
+        let each = self.scales.as_ref().map_or(1, Vec::len) * tile * tile;
+        let (corrected, exact) = self.sync.map_or((1, 0), |s| s.searches());
+        (each * corrected, each * exact)
+    }
+
+    /// The false-positive bound per image if the read bits were independent fair coins: the sum
+    /// over [`LevelDetector::hypotheses`] of `N` · 2⁻³², with `N` the syndromes the hypothesis
+    /// accepts: 1 at level `L` and in the second reading of `H`, which correct nothing, and 65
+    /// elsewhere at `M` and `H`. An estimate under that model, not a measured rate, and an
+    /// average over keys
     /// with 64 uniform chips: with one fixed key, some kinds of content pass more often, and so
     /// can the average over the keys that seeds give (`docs/reference/specification.md`,
     /// section 16).
     pub fn fair_coin_bound(&self) -> f64 {
-        (self.hypotheses() * self.decoder.syndromes()) as f64 / 4_294_967_296.0
+        let (corrected, exact) = self.searches();
+        (corrected * self.decoder.syndromes() + exact) as f64 / 4_294_967_296.0
     }
 
     /// Detection on an interleaved 8-bit image (`channels` bytes per pixel, R, G, B first).
@@ -327,14 +339,14 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(h, vec![(64, 1), (1024, 65), (4096, 65)]);
+        assert_eq!(h, vec![(64, 1), (1024, 65), (7168, 65)]);
         let any: Vec<Level> = any_level_detectors().iter().map(|d| d.level).collect();
         assert_eq!(any, vec![Level::L, Level::H], "H's search contains M's");
         let total: f64 = any_level_detectors()
             .iter()
             .map(LevelDetector::fair_coin_bound)
             .sum();
-        assert!((total - (64.0 + 4096.0 * 65.0) / 4_294_967_296.0).abs() < 1e-18);
+        assert!((total - (64.0 + 4096.0 * 65.0 + 3072.0) / 4_294_967_296.0).abs() < 1e-18);
         for &l in Level::ALL {
             assert_eq!(Level::from_name(l.name()), Some(l));
         }
@@ -364,6 +376,7 @@ mod tests {
             dense: true,
             harmonic: true,
             vote: true,
+            reread: true,
         };
         assert_eq!(LevelDetector::new(Level::H).sync, Some(want));
         assert_eq!(MAX_FIT_RMS, 0.01);
@@ -371,6 +384,6 @@ mod tests {
         assert_eq!(LevelDetector::new(Level::L).sync, None);
         // `crate::detect` reads the default level with the search that does not synchronize.
         assert_eq!(LevelDetector::new(Level::default()).sync, None);
-        assert!((LevelDetector::new(Level::H).fair_coin_bound() - 6.199e-5).abs() < 1e-8);
+        assert!((LevelDetector::new(Level::H).fair_coin_bound() - 6.270e-5).abs() < 1e-8);
     }
 }
