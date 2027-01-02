@@ -67,7 +67,7 @@ usage: rakkan-eval (--synthetic COUNT [--size PX] [--image-seed HEX] | --periodi
                    [--level L|M|H [--any-level] | --legacy] [--flips] [--p-value] [--drop-smooth T] [--fit WxH]
                    [--sync-windows N] [--perspective] [--downscales] [--scale-fallback STEP]
                    [--scale-window PX] [--sync-scales MIN,MAX] [--sync-dense]
-                   [--sync-harmonic] [--sync-vote] [--embed-seed HEX] [--detect-seed HEX]
+                   [--sync-harmonic] [--sync-vote] [--sync-reread] [--embed-seed HEX] [--detect-seed HEX]
                    [--rotscale] [--embed-channel blue|luma] [--colour-shifts] [--write-sources]
                    [--shifts] [--chip-grid] [--fixed-px P]
 
@@ -131,8 +131,8 @@ plain packet of spec sections 3 to 6 instead.
   --level LEVEL      a named robustness level (L, M or H): the same as the flags it stands
                      for (--amplitudes, --chip, --channel, --prefilter, --code, --correct and,
                      for H, --sync, --sync-whiten, --sync-min-score, --sync-windows,
-                     --sync-scales, --sync-dense, --sync-harmonic and --sync-vote); not
-                     with any of them or --masking; with --scale-search, the level's search
+                     --sync-scales, --sync-dense, --sync-harmonic, --sync-vote and
+                     --sync-reread); not with any of them or --masking; with --scale-search, the level's search
                      runs at every scale
   --any-level        with --level (or the default, level L): embed at that level, but detect
                      without knowing it, by the pooled searches of all levels; not with
@@ -175,6 +175,8 @@ plain packet of spec sections 3 to 6 instead.
                      tile's harmonics (reciprocal-lattice points) that carry power (level H)
   --sync-vote        also refine the lattices that most autocorrelation peaks vote for, outside
                      the homography's windows (level H)
+  --sync-reread      under a map that scales by less than 0.8, also read after the prefilter of
+                     chip size 1, without correcting a bit (level H)
   --rotscale         run the rotation-and-scale conditions instead: none, JPEG 75 (4:2:0),
                      rotations by ±15, ±20, ±30 and 45 degrees, scales of 50, 60, 70, 80, 120
                      and 140 %, shears of 5 and 10 %, 1.2 times the width, keystones of 4 and
@@ -2544,6 +2546,14 @@ to the local maps, and the phase search also runs under it, so up to {} hypothes
                 n = sync.windows
             );
         }
+        if sync.reread {
+            let _ = writeln!(
+                out,
+                "- Second reading: under a map that scales by less than 0.8, the phase search also runs after the prefilter of \
+chip size 1, without correcting a bit, so up to {} more hypotheses per image",
+                sync.searches().1 * tile * tile
+            );
+        }
         if sync.min_score > 0.0 {
             let _ = writeln!(
                 out,
@@ -2660,16 +2670,15 @@ block of payload positions {:?} (the first 1, 2 or 3); unmarked images are run u
     }
     if let Some(dec) = embedding.decoder.as_ref().filter(|_| !any_level) {
         // Every map of the synchronization, the homography from windows included.
-        let hyps = scales.map_or(1, |s| s.len())
-            * sync.map_or(1, |s| 1 + s.candidates + usize::from(s.windows > 0))
-            * tile
-            * tile;
+        let each = scales.map_or(1, |s| s.len()) * tile * tile;
+        let (corrected, exact) = sync.map_or((1, 0), |s| s.searches());
+        let (hyps, exact) = (each * corrected, each * exact);
         let n = dec.syndromes();
         let _ = writeln!(
             out,
             "- Packet code `{}` (head bits: {}); soft-decision decoder correcting up to {} bits before the check. \
 It accepts {n} syndromes, so if the read bits were fair coins a hypothesis would pass with {n} · 2⁻³² = {:.3e} and an \
-image ({hyps} hypotheses) with about {:.3e}. The magic-only column counts hypotheses whose head bits are \
+image ({hyps} hypotheses{}) with about {:.3e}. The magic-only column counts hypotheses whose head bits are \
 those of the packet of the ID as read, before correction",
             dec.code().name(),
             match dec.code() {
@@ -2679,7 +2688,12 @@ those of the packet of the ID as read, before correction",
             },
             dec.max_errors(),
             n as f64 / 4_294_967_296.0,
-            (hyps * n) as f64 / 4_294_967_296.0
+            if exact > 0 {
+                format!(", and {exact} of the second reading, which accept 1 syndrome")
+            } else {
+                String::new()
+            },
+            (hyps * n + exact) as f64 / 4_294_967_296.0
         );
     }
     if let Some(m) = embedding.masking {
@@ -3009,6 +3023,9 @@ fn level_flags(level: Level) -> Vec<String> {
         if s.vote {
             flags.push("--sync-vote".into());
         }
+        if s.reread {
+            flags.push("--sync-reread".into());
+        }
     }
     flags
 }
@@ -3016,7 +3033,7 @@ fn level_flags(level: Level) -> Vec<String> {
 /// The flags that `--level` stands for, besides `--masking`, which it excludes, and
 /// `--scale-search`, which it allows (the search then runs under the level) but which unsets
 /// the default level when given without `--level`.
-const LEVEL_SET: [&str; 16] = [
+const LEVEL_SET: [&str; 17] = [
     "--chip",
     "--channel",
     "--prefilter",
@@ -3032,6 +3049,7 @@ const LEVEL_SET: [&str; 16] = [
     "--sync-dense",
     "--sync-harmonic",
     "--sync-vote",
+    "--sync-reread",
     "--scale-search",
 ];
 
@@ -3332,12 +3350,15 @@ fn run() -> Result<(), String> {
             }
         },
     };
-    let (harmonic, vote) = (
+    let (harmonic, vote, reread) = (
         args.iter().any(|a| a == "--sync-harmonic"),
         args.iter().any(|a| a == "--sync-vote"),
+        args.iter().any(|a| a == "--sync-reread"),
     );
-    if (harmonic || vote) && get("--sync").is_none() {
-        return Err("--sync-harmonic and --sync-vote need --sync or --level H".into());
+    if (harmonic || vote || reread) && get("--sync").is_none() {
+        return Err(
+            "--sync-harmonic, --sync-vote and --sync-reread need --sync or --level H".into(),
+        );
     }
     if (get("--sync-scales").is_some() || args.iter().any(|a| a == "--sync-dense"))
         && get("--sync").is_none()
@@ -3357,6 +3378,7 @@ fn run() -> Result<(), String> {
                 dense: args.iter().any(|a| a == "--sync-dense"),
                 harmonic,
                 vote,
+                reread,
                 ..Sync::default()
             }),
             _ => return Err(format!("--sync {s}: expected a count of at least 1")),
@@ -4290,7 +4312,7 @@ mod tests {
         assert_eq!(
             level_flags(Level::H).join(" "),
             "--amplitudes 4 --chip 4 --channel luma --prefilter wiener --code parity --correct 1 --sync 2 --sync-whiten 6,3,20 \
---sync-min-score 0.015 --sync-windows 3 --sync-scales 0.45,1.25 --sync-dense --sync-harmonic --sync-vote"
+--sync-min-score 0.015 --sync-windows 3 --sync-scales 0.45,1.25 --sync-dense --sync-harmonic --sync-vote --sync-reread"
         );
         let args = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
         assert!(resolve_level(&mut args("--level H --sync-scales 0.8,1.25")).is_err());
@@ -4603,5 +4625,55 @@ mod tests {
             !read(41, 3_485_183_109, Geo::Rotate(5), true, false, true),
             "read without the harmonic order"
         );
+    }
+
+    /// Level `H` reads a weave that was scaled down only in the second reading, with the smaller
+    /// prefilter window, and that reading adds to the first one: the estimated maps and every
+    /// passing hypothesis of the first stay, it runs under the maps below 0.8 and no other, and
+    /// it accepts one syndrome per hypothesis.
+    #[test]
+    fn level_h_reads_scaled_down_images_a_second_time() {
+        let (key, id) = (Key::poc(), 2_037_059_983);
+        let (_, mut img) = periodic(0x0b_22df, 48, 512);
+        rakkan_embed::embed_level(&key, id, Level::H, &mut img, 512, 512, 3);
+        let tilted = Some(Geo::Keystone(8));
+        for (transform, scaled_down, only_second) in [
+            (Transform::Down(60, false, false), true, true),
+            (Transform::DownGeo(75, tilted, false), true, true),
+            (Transform::None, false, false),
+            (Transform::Down(90, false, false), false, false),
+        ] {
+            let name = transform.name();
+            let (out, _) = transform.apply(&img).expect("the distortion applies");
+            let (w, h) = (out.width() as usize, out.height() as usize);
+            let read = |reread: bool| {
+                let mut d = LevelDetector::new(Level::H);
+                d.sync = d.sync.map(|s| Sync { reread, ..s });
+                detect_level_with_maps(&d, &key, out.as_raw(), w, h, 3)
+            };
+            let ((first, maps), (both, same_maps)) = (read(false), read(true));
+            assert_eq!(maps, same_maps, "{name}");
+            let added = both.decodable - first.decodable;
+            assert!(
+                added % 1024 == 0 && added <= 3 * 1024 && (added > 0) == scaled_down,
+                "{name}: {added}"
+            );
+            let passes = both.fair_coin_passes - first.fair_coin_passes;
+            assert!(
+                (passes - added as f64 / 4_294_967_296.0).abs() < 1e-15,
+                "{name}"
+            );
+            assert!(
+                first.passing.iter().all(|p| both.passing.contains(p)),
+                "{name}"
+            );
+            if only_second {
+                assert_eq!(first.decide(0.0), Decision::NotDetected, "{name}");
+                assert!(both.passing.iter().all(|p| p.corrected == 0), "{name}");
+            }
+            if scaled_down {
+                assert_eq!(both.decide(0.0), Decision::Detected(id), "{name}");
+            }
+        }
     }
 }

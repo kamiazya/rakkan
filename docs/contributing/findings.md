@@ -64,9 +64,9 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 | `g`, `κ = s(g)` | the key's chips, the key syndrome | 64 chips from xorshift32 |
 | family | `seed₀ ⊕ span(d₀ … d_{j−1})`, `n_seed = 2^j` members | `j = 8`, 256 members |
 | `Σ` | maps a reader may meet: shifts of the tile, turns and mirrors | 63 shifts; 511 maps with turns and mirrors |
-| `H` | hypotheses per image | `L` 64, `M` 1,024, `H` ≤ 4,096 |
+| `H` | hypotheses per image | `L` 64, `M` 1,024, `H` ≤ 7,168 (4,096 with correction, 3,072 without) |
 | `a` | share of the `2^k` packets the detector accepts | 1 |
-| `B` | fair-coin term per image | `L` 1.49 · 10⁻⁸, `M` 1.55 · 10⁻⁵, `H` 6.2 · 10⁻⁵ |
+| `B` | fair-coin term per image | `L` 1.49 · 10⁻⁸, `M` 1.55 · 10⁻⁵, `H` 6.27 · 10⁻⁵ |
 | `ε` | tolerated error per trial | example 10⁻⁶ |
 
 ## 1. Codes and distance
@@ -319,14 +319,14 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 ### F-030 The fair-coin term
 - **Statement.** If the read bits of an unmarked image are independent fair coins, a hypothesis passes with probability `N_t · 2^(−r)` and an image with `H` hypotheses with at most `H · N_t · 2^(−r)` (union bound, whatever the dependence between hypotheses).
 - **Status** proved under the fair-coin model · **Adoption** adopted · **Lean** planned: general
-- **Example.** `L` 64 · 1 · 2⁻³² = 1.5 · 10⁻⁸; `M` 1,024 · 65 → 1.55 · 10⁻⁵; `H` 4,096 · 65 → 6.2 · 10⁻⁵.
+- **Example.** `L` 64 · 1 · 2⁻³² = 1.5 · 10⁻⁸; `M` 1,024 · 65 → 1.55 · 10⁻⁵; `H` 4,096 · 65 + 3,072 · 1 → 6.27 · 10⁻⁵.
 - **Evidence.** `docs/reference/specification.md` §6, §14, §16 "Guarantee 2".
 - **Preconditions.** read bits of an unmarked image are fair coins; union bound. **Revisit if:** n/a.
 - **Adoption reason.** adopted: the bound each level states.
 
 ### F-031 The fair-coin term is exact as an average over uniform keys
 - **Statement.** If the key's `n` chips are uniform and the hypotheses are built without the key or the ID, every hypothesis reads `w ⊕ g`, uniform for each fixed content word `w`; so averaged over keys it passes with probability exactly `|accepted set| · 2^(−n)`, for any image and any reader shape, and `B = Σ_f H_f · N_{t_f} · a_f · 2^(−r_f)` over the formats searched.
-- **Status** proved · **Adoption** adopted (the basis of the level bounds) · **Lean** for the packets of the 8 × 8 tile and `t ≤ 1`: `uniform_passes`, `uniform_passes_any` (`formal/README.md`)
+- **Status** proved · **Adoption** adopted (the basis of the level bounds) · **Lean** for the packets of the 8 × 8 tile and `t ≤ 1`, for hypotheses with the same `t`: `uniform_passes`, `uniform_passes_any` (`formal/README.md`); adding the sums of different `t` is derived by hand
 - **Example.** Holds for every tile shape (8 × 8, 4 × 16, 2 × 32, …).
 - **Evidence.** `docs/reference/specification.md` §16 "The fair-coin bound is an average over keys"; `docs/contributing/results/2026-12-04-tile-shapes.md` H "Derived"; `docs/contributing/results/2026-12-05-error-budget.md` §3.2.
 - **Preconditions.** uniform key, hypotheses built without the key or the ID, accepted set fixed before the key. Keys made from 32-bit seeds are not uniform: over all seeds the parity packet passes with up to about `2 · 2⁻³²` at `t = 0` and `68 · 2⁻³²` at `t = 1` on the least favourable content (`parity_worst_content`, `parity_seeds`). **Revisit if:** a stage looks at the key (keyed ranking of candidates), or a statement for one family member is needed (F-058).
@@ -399,7 +399,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 ### F-040 Reading without knowing the level
 - **Statement.** If levels share the code and differ only in what the detector must know (chip size and channel), and the strongest search contains the others' hypotheses, pooling one search per embedding reads exactly what the known level reads, at the sum of their bounds; a header would cost chips or visibility and would not remove the search.
 - **Status** proved (counting); reads measured equal · **Adoption** adopted (decided 2026-12-01: no header; policy `any-level`) · **Lean** —
-- **Example.** `L` + `H`: 4,160 hypotheses, 1.5 · 10⁻⁸ + 6.2 · 10⁻⁵, 1.0002 times `H`.
+- **Example.** `L` + `H`: 7,232 hypotheses, 1.5 · 10⁻⁸ + 6.27 · 10⁻⁵, 1.0002 times `H`.
 - **Evidence.** `docs/reference/specification.md` §16 "Reading without knowing the level"; `docs/contributing/results/2026-12-01-levels.md`.
 - **Preconditions.** the levels share the code and differ only in chip size and channel; `H`'s search contains `M`'s. **Revisit if:** a level with another code, tile or layout is added.
 - **Adoption reason.** adopted (2026-12-01): it reads exactly what the known level reads at 1.0002 times `H`'s bound; a header would cost chips or visibility and still be searched.
@@ -988,6 +988,7 @@ Studies of level `H`'s lattice estimate and of the scale and orientation searche
 | F-121 | Two-stage scale reader at `H` and `M` | measured | not adopted (option) | `ε ≥ 1.9 · 10⁻⁴` at `H` |
 | F-122 | Orientation search, 8 turns and mirrors | measured, counted | not in any level | turned images expected |
 | F-123 | What `H` still misses under rotation and scale | measured | pending | budget for a 45° place |
+| F-159 | A second reading of reduced images with an 8 × 8 window | measured | adopted (`H`) | photographs not used to choose it lose a read |
 
 ### F-108 Lattice synchronization from the autocorrelation
 - **Statement.** Estimating the 2 × 2 linear map from the autocorrelation peaks of the `wiener`-filtered plane and searching the plane resampled under at most `K = 2` estimated maps reads rotations and aspect changes that no hypothesis read before, without false positives in the runs; it fails on textile (periodic) images.
@@ -1117,6 +1118,14 @@ Studies of level `H`'s lattice estimate and of the scale and orientation searche
 - **Preconditions.** `H` of 2026-12-03; range 0.45–1.25. **Revisit if:** the budget allows another place or `64c²` more hypotheses for the second basis near 45°, or the range is widened above 1.25 (not tried).
 - **Adoption reason.** pending: each remedy is a decision about the budget, not about candidates.
 
+### F-159 A second reading of reduced images with an 8 × 8 window
+- **Statement.** Under every map that scales by less than 0.8, reading the same plane again after the prefilter of chip size 1, without correction, and pooling both readings reads more reduced images and adds at most 3,072 hypotheses of one syndrome each. Putting the small window in place of the large one loses reads, since it does not have the property of F-069.
+- **Status** measured (100 synthetic, 40 real and 96 periodic images; 10,032 marked and 17,232 unmarked trials) · **Adoption** adopted (level `H`, 2027-01-02)
+- **Example.** Reduced and tilted images: 2,660 → 3,405 of 4,914, none lost; bound 6.20 → 6.27 · 10⁻⁵. With one corrected bit in the second reading: 763 instead of 568 more reads on the real and periodic sets, and a bound of 10.85 · 10⁻⁵. In place of the first reading: 121 of 5,464 reads lost.
+- **Evidence.** `docs/contributing/results/2027-01-02-second-reading.md`.
+- **Preconditions.** `c = 4`, `wiener`, the maps of F-111 and F-113. Chosen on the 40 real images; no other photograph was measured. **Revisit if:** a photograph outside those loses a read, or a use accepts a bound of 10.85 · 10⁻⁵ for the corrected form.
+- **Adoption reason.** adopted: it lost no read and raises the bound by 1 %; the corrected form reads more but raises it by 75 %.
+
 ## 10. Embedding, reading and channel studies
 
 Studies of what is embedded (chip size, channel, amplitude, masks) and of how a hypothesis is read (prefilter, radius, thresholds). Early studies used the plain packet and the earlier default; their numbers describe that stage.
@@ -1236,11 +1245,11 @@ Options that read more marks than a level does by default, and what they cost. T
 | Homography from windows | keystones: +346, +188, +56 | 3–3.6 times | 4.6 → 6.2 · 10⁻⁵ | in `H` | F-111 |
 | Log-polar candidates | +9 net of 7,140 | +4–7 % | unchanged | removed | F-087 |
 | Peak voting in the windows | 13 more net, 4 lost | +4 % | unchanged | not an option | F-118 |
-| Pooled detector (`--any-level`) | reads every level as its own detector | 218–238 → 243–275 ms (`H` before windows) | 6.2 · 10⁻⁵ for every image | option | F-040 |
+| Pooled detector (`--any-level`) | reads every level as its own detector | 218–238 → 243–275 ms (`H` before windows) | 6.3 · 10⁻⁵ for every image | option | F-040 |
 | Radius `t = 1` instead of 0 | 1,275 against 1,204 real cells | time not measured | `N_t` 1 → 65 | in `M`, `H` | F-012, F-036 |
 | Radius `t = 2` | +60 real cells | time not measured | `M` 5.0 · 10⁻⁴ | in no level | F-130 |
 | `K = 3` | at most 13 trials (before whitening) | not measured | 7.7 · 10⁻⁵ | not built | F-119 |
-| A stronger level at embedding | for example `H` reads rotations and downscales | quality and time | 64, 1,024, 4,096 hypotheses | chosen per use | F-135 |
+| A stronger level at embedding | for example `H` reads rotations and downscales | quality and time | 64, 1,024, 7,168 hypotheses | chosen per use | F-135 |
 
 Options that lower errors or `unknown` at a cost in IDs or reads are in section 12 (F-097, F-099, F-088, F-037). Options refuted or dominated on reads: F-084, F-127, F-086, F-061, F-011, and the `highpass` prefilter (F-128).
 

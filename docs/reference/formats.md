@@ -73,8 +73,8 @@ Texture masking (`rakkan_embed::internals::embed_masked`, section 13) is an expe
 |---|---|---|---|---|---|
 | `L` | `rakkan-poc/parity/c1-blue` | `wiener` | 0 | none | 64 |
 | `M` | `rakkan-poc/parity/c4-luma` | `wiener` | 1 | none | 1,024 |
-| `H` | `rakkan-poc/parity/c4-luma` | `wiener` | 1 | `K = 2`, whitened, windows (section 15) | 4,096 |
-| `any-level` | both parity formats | `wiener` | as `L` and `H` | as `L` and `H` | 4,160 |
+| `H` | `rakkan-poc/parity/c4-luma` | `wiener` | 1; 0 in the second reading | `K = 2`, whitened, windows, a second reading of reduced images (section 15) | 7,168 |
+| `any-level` | both parity formats | `wiener` | as `L` and `H` | as `L` and `H` | 7,232 |
 | `legacy` | `rakkan-poc/plain/c1-blue` | none | 0 | none | 64 |
 
 The scale search (section 11) is an option of a policy, not part of one. The fair-coin bounds of each policy are in section 16.

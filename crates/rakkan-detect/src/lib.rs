@@ -382,7 +382,7 @@ fn z_min_unflipped(zs: &[f64; 64], flipped: u64) -> f64 {
 
 /// The search of [`detect_with`] on a plane of any values. Block sums are taken in `f64`;
 /// for 8-bit values they are exact integers, so they equal integer sums.
-fn detect_values<T: Copy + Into<f64>>(
+pub(crate) fn detect_values<T: Copy + Into<f64>>(
     key: &Key,
     plane: &[T],
     width: usize,
