@@ -1438,9 +1438,9 @@ pub fn estimate_homography(
     // scale, as the reference or as a window's map, spoils the fit (a keystone was lost on a
     // real image). The full range (after the densest-lattice choice) gives them in two cases
     // only: when the default range yields no map, and when its best map is a sublattice of the
-    // full range's best one, as on a reduced image, and that fit is accepted. Content with a
-    // lattice at half the tile's size can pass for a reduced image (results file
-    // 2026-12-31-downscaled-perspective).
+    // full range's best one, as on a reduced image, and that fit is accepted at a scale below
+    // `CORE_MIN_SCALE`. Content with a lattice at half the tile's size can pass for a reduced
+    // image (results file 2026-12-31-downscaled-perspective).
     let narrow = Sync {
         min_scale: sync.min_scale.max(CORE_MIN_SCALE),
         dense: false,

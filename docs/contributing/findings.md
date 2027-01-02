@@ -1035,15 +1035,15 @@ Studies of level `H`'s lattice estimate and of the scale and orientation searche
 - **Example.** Downscales with and without JPEG 75: 921 of 1,000 synthetic, 360 of 400 real, 186 of 200 and 384 of 400 at 1080 × 2400, against 200, 80, 40 and 80 before; 1 previously-read trial lost, 2,203 gained; median 915 → 1,035 ms per untransformed 512 × 512 trial (one thread).
 - **Evidence.** `docs/contributing/results/2026-12-02-scale-default.md`, "The candidates", "Decision".
 - **Preconditions.** Level `H` (has synchronization); `L`'s chips do not survive resampling and `M` has no synchronization. **Revisit if:** n/a.
-- **Adoption reason.** adopted: reads the downscales the scale search read, without extra factors, so the bound and the guarantee of the level are unchanged; the one loss was recovered by F-115.
+- **Adoption reason.** adopted: reads the downscales the scale search read, without extra factors, so the bound and the guarantee of the level are unchanged; the one loss was recovered by F-115. Since 2026-12-31 the fourth rule has an exception for images that look reduced (`docs/contributing/results/2026-12-31-downscaled-perspective.md`).
 
 ### F-114 Variants of the wider range that lost reads
 - **Statement.** Three variants of F-113 lost previously-read trials: dropping nearby estimates of one basis, choosing peaks without separating the ranges, and taking the windows' reference from the wide range.
-- **Status** measured · **Adoption** not adopted
+- **Status** measured · **Adoption** not adopted (the third variant adopted under two conditions, 2026-12-31)
 - **Example.** Dropping nearby estimates lost 3 real keystone reads; without separated peaks both ±3° rotations of one real image and a textile keystone were lost; a wide-range window reference lost a dark image's 4 % keystone.
 - **Evidence.** `docs/contributing/results/2026-12-02-scale-default.md`, "The candidates", (b) rules 2–4.
 - **Preconditions.** Level `H` of 2026-12-02. **Revisit if:** n/a.
-- **Adoption reason.** not adopted: each lost reads that the rule of F-113 keeps.
+- **Adoption reason.** not adopted: each lost reads that the rule of F-113 keeps. The third variant was adopted on 2026-12-31 under two conditions only, that the image looks reduced and that the fit is at a scale below 0.8 (`docs/contributing/results/2026-12-31-downscaled-perspective.md`).
 
 ### F-115 One place kept for the default range
 - **Statement.** When every chosen map lies outside the range 0.8–1.25, giving one of the `K` places to the best map of that range brings back the read the wider range lost, loses none, and keeps the hypotheses and the bound.
