@@ -158,7 +158,9 @@ plain packet of spec sections 3 to 6 instead.
                      passing and ignored hypothesis
   --downscales       run the downscale conditions instead: none, JPEG 75 (4:2:0), and downscales
                      to 75 % and 50 % without the original size, by the Triangle filter and by
-                     Lanczos3, each also followed by JPEG 75 with 4:2:0
+                     Lanczos3, each also followed by JPEG 75 with 4:2:0; with --perspective, downscales to 75, 60
+                     and 50 % alone and followed by keystones of 4 % and 8 % and a left keystone
+                     of 4 %, each also followed by JPEG 75
   --scale-fallback STEP  a second stage: only when the search finds no passing hypothesis,
                      run it again under the scales (1 - STEP)^i below 1 down to the first at or
                      below 0.5; both stages are pooled in the counts and the p-value
@@ -545,6 +547,9 @@ enum Transform {
     /// Lanczos3 instead of the harness's Triangle filter (true), and followed by JPEG 75
     /// with 4:2:0 (true).
     Down(u32, bool, bool),
+    /// A downscale to the percent without the original size, then the distortion if any
+    /// (`--downscales --perspective`), followed by JPEG 75 with 4:2:0 (true).
+    DownGeo(u32, Option<Geo>, bool),
     /// A global colour correction (`--colour-shifts`), followed by JPEG 75 with 4:2:0 (true).
     Tone(Tone, bool),
     /// `(ox, oy)` columns and rows removed at the top left (`--shifts`), followed by JPEG 75
@@ -820,6 +825,27 @@ fn perspective_transforms() -> &'static [Transform] {
         let mut v = vec![Transform::None, Transform::Jpeg(75, true)];
         for jpeg in [false, true] {
             v.extend(PERSPECTIVE.iter().map(|&g| Transform::Geo(g, jpeg)));
+        }
+        v
+    })
+}
+
+/// The conditions of `--downscales --perspective`: downscales to 75, 60 and 50 % without the
+/// original size, each alone and followed by three keystones, without and with JPEG 75.
+fn downscaled_perspective_transforms() -> &'static [Transform] {
+    static LIST: std::sync::OnceLock<Vec<Transform>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        let geos = [
+            None,
+            Some(Geo::Keystone(4)),
+            Some(Geo::Keystone(8)),
+            Some(Geo::KeystoneLeft(4)),
+        ];
+        let mut v = Vec::new();
+        for p in [75, 60, 50] {
+            for g in geos {
+                v.extend([false, true].map(|jpeg| Transform::DownGeo(p, g, jpeg)));
+            }
         }
         v
     })
@@ -1176,6 +1202,11 @@ impl Transform {
                     if jpeg { "+jpeg-75-420" } else { "" }
                 )
             }
+            Transform::DownGeo(p, g, jpeg) => format!(
+                "resize-{p}{}{}",
+                g.map_or(String::new(), |g| format!("+{}", g.name())),
+                if jpeg { "+jpeg-75-420" } else { "" }
+            ),
             Transform::Tone(t, false) => t.name(),
             Transform::Tone(t, true) => format!("{}+jpeg-75-420", t.name()),
             Transform::Shift(ox, oy, false) => format!("shift-{ox}-{oy}"),
@@ -1224,6 +1255,21 @@ impl Transform {
                         jpeg(&small, 75, true)?
                     } else {
                         small
+                    },
+                    None,
+                )
+            }
+            Transform::DownGeo(p, g, with_jpeg) => {
+                let small = imageops::resize(img, w * p / 100, h * p / 100, RESIZE_FILTER);
+                let out = match g {
+                    Some(g) => g.apply(&small),
+                    None => small,
+                };
+                (
+                    if with_jpeg {
+                        jpeg(&out, 75, true)?
+                    } else {
+                        out
                     },
                     None,
                 )
@@ -1888,7 +1934,9 @@ fn transforms(
     perspective: bool,
     downscales: bool,
 ) -> &'static [Transform] {
-    if downscales {
+    if downscales && perspective {
+        downscaled_perspective_transforms()
+    } else if downscales {
         &DOWNSCALE_TRANSFORMS
     } else if perspective {
         perspective_transforms()
@@ -2446,7 +2494,14 @@ ran the second stage",
     if let Some(px) = window {
         let _ = writeln!(out, "- Scale window: each scale `s` searches only the central round({px} · s) pixels per side (at most the image)");
     }
-    if downscales {
+    if downscales && perspective {
+        let _ = writeln!(
+            out,
+            "- Downscale-and-perspective conditions: a downscale to 75, 60 or 50 % without the original size \
+(`resize-P`), alone or followed by a keystone whose top edge is 4 or 8 % shorter, cropped to the columns inside, or whose \
+left edge is 4 % shorter, cropped to the rows inside; bilinear sampling; `+jpeg-75-420` adds JPEG 75 with 4:2:0 at the end"
+        );
+    } else if downscales {
         let _ = writeln!(
             out,
             "- Downscale conditions: none, JPEG 75 (4:2:0), and downscales to 75 % and 50 % without the original size by \
@@ -2520,7 +2575,7 @@ the ring around it ({r} bins out, without its central 3 × 3), minus {}, clamped
             );
         }
     }
-    if perspective {
+    if perspective && !downscales {
         let _ = writeln!(
             out,
             "- Perspective conditions: keystones whose top edge is 2, 4, 6, 8 or 12 % shorter, cropped to the columns \
@@ -3325,10 +3380,8 @@ fn run() -> Result<(), String> {
     {
         return Err("--colour-shifts is not implemented with --geometric, --flips, --perspective, --downscales, --rotscale or --scale-search".into());
     }
-    if downscales && (geometric || flips || perspective) {
-        return Err(
-            "--downscales is not implemented with --geometric, --flips or --perspective".into(),
-        );
+    if downscales && (geometric || flips) {
+        return Err("--downscales is not implemented with --geometric or --flips".into());
     }
     let rotscale = args.iter().any(|a| a == "--rotscale");
     if rotscale && (geometric || flips || perspective || downscales || scales.is_some()) {
