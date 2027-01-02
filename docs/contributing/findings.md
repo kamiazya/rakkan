@@ -326,7 +326,7 @@ Options that were left out or deferred, ordered roughly by how likely a change o
 
 ### F-031 The fair-coin term is exact as an average over uniform keys
 - **Statement.** If the key's `n` chips are uniform and the hypotheses are built without the key or the ID, every hypothesis reads `w ⊕ g`, uniform for each fixed content word `w`; so averaged over keys it passes with probability exactly `|accepted set| · 2^(−n)`, for any image and any reader shape, and `B = Σ_f H_f · N_{t_f} · a_f · 2^(−r_f)` over the formats searched.
-- **Status** proved · **Adoption** adopted (the basis of the level bounds) · **Lean** for the packets of the 8 × 8 tile and `t ≤ 1`: `uniform_passes`, `uniform_passes_any` (`formal/README.md`)
+- **Status** proved · **Adoption** adopted (the basis of the level bounds) · **Lean** for the packets of the 8 × 8 tile and `t ≤ 1`, for hypotheses with the same `t`: `uniform_passes`, `uniform_passes_any` (`formal/README.md`); adding the sums of different `t` is derived by hand
 - **Example.** Holds for every tile shape (8 × 8, 4 × 16, 2 × 32, …).
 - **Evidence.** `docs/reference/specification.md` §16 "The fair-coin bound is an average over keys"; `docs/contributing/results/2026-12-04-tile-shapes.md` H "Derived"; `docs/contributing/results/2026-12-05-error-budget.md` §3.2.
 - **Preconditions.** uniform key, hypotheses built without the key or the ID, accepted set fixed before the key. Keys made from 32-bit seeds are not uniform: over all seeds the parity packet passes with up to about `2 · 2⁻³²` at `t = 0` and `68 · 2⁻³²` at `t = 1` on the least favourable content (`parity_worst_content`, `parity_seeds`). **Revisit if:** a stage looks at the key (keyed ranking of candidates), or a statement for one family member is needed (F-058).
