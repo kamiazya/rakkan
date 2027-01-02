@@ -369,6 +369,8 @@ mod tests {
         assert_eq!(MAX_FIT_RMS, 0.01);
         assert_eq!(LevelDetector::new(Level::M).sync, None);
         assert_eq!(LevelDetector::new(Level::L).sync, None);
+        // `crate::detect` reads the default level with the search that does not synchronize.
+        assert_eq!(LevelDetector::new(Level::default()).sync, None);
         assert!((LevelDetector::new(Level::H).fair_coin_bound() - 6.199e-5).abs() < 1e-8);
     }
 }
