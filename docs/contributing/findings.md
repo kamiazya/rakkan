@@ -1039,7 +1039,7 @@ Studies of level `H`'s lattice estimate and of the scale and orientation searche
 
 ### F-114 Variants of the wider range that lost reads
 - **Statement.** Three variants of F-113 lost previously-read trials: dropping nearby estimates of one basis, choosing peaks without separating the ranges, and taking the windows' reference from the wide range.
-- **Status** measured · **Adoption** not adopted
+- **Status** measured · **Adoption** not adopted (the third variant adopted under two conditions, 2026-12-31)
 - **Example.** Dropping nearby estimates lost 3 real keystone reads; without separated peaks both ±3° rotations of one real image and a textile keystone were lost; a wide-range window reference lost a dark image's 4 % keystone.
 - **Evidence.** `docs/contributing/results/2026-12-02-scale-default.md`, "The candidates", (b) rules 2–4.
 - **Preconditions.** Level `H` of 2026-12-02. **Revisit if:** n/a.
